@@ -55,11 +55,13 @@ export function pickupDeadlinePassed(deadline, now=Date.now()) {
 }
 
 export function verifiedReceivedQuantity(line) {
-  const raw = line.received_quantity ?? line.quantity_received ?? line.received_count ?? line.received;
-  if (typeof raw !== 'number' && typeof raw !== 'string') return null;
-  if (typeof raw === 'string' && !/^\d+$/.test(raw)) return null;
-  const quantity = Number(raw);
-  return Number.isSafeInteger(quantity) && quantity >= 0 ? quantity : null;
+  const values=[line.received_quantity,line.quantity_received,line.received_count,line.received].filter(v=>v!==null&&v!==undefined);
+  if(!values.length) return null;
+  const parsed=values.map(raw=>{
+    if(typeof raw!=='number' && (typeof raw!=='string'||!/^\d+$/.test(raw)))return null;
+    const n=Number(raw);return Number.isSafeInteger(n)&&n>=0?n:null;
+  });
+  return parsed[0]!==null && parsed.every(n=>n===parsed[0])?parsed[0]:null;
 }
 
 export function planPreorderAllocation(rows, capacity, method, manual=[]) {
@@ -88,6 +90,82 @@ export function planPreorderAllocation(rows, capacity, method, manual=[]) {
   } else throw new Error('Invalid allocation method.');
   return {need,remaining};
 }
+
+// Feature-local read-only rehearsal projection. Server composition only; never mount
+// with browser-supplied adapters, authorization, scope, or admission evidence.
+// Proposed consumer envelope, pending reciprocal Foundation acceptance.
+export function createUnifiedOrdersReadRehearsal({mode,scope,reads,authorizeRead,admitSource}) {
+  if (!['fixture','actual'].includes(mode)) throw new Error('Explicit rehearsal mode required.');
+  const exactId = v => typeof v==='string' && v.length>0 && v.trim()===v;
+  if (!scope || !['tenant','environment','outletId'].every(k=>exactId(scope[k])) ||
+      typeof authorizeRead!=='function' || typeof admitSource!=='function') throw new Error('Server-owned rehearsal scope and authority required.');
+  const fixedScope=Object.freeze({...scope});
+  const operations=['customer','credit','orderLine','supplier','poReceipt'];
+  const held=reason=>({mode,status:'UNAVAILABLE',reason,data:null});
+  const qty=v=>Number.isSafeInteger(v)&&v>=0;
+  const decimal=v=>typeof v==='string' && /^-?\d+(\.\d+)?$/.test(v);
+  return Object.freeze({
+    async read(operation,id) {
+      if (!operations.includes(operation)||!exactId(id)) return held('INVALID_TARGET');
+      const target=Object.freeze({operation,id,scope:fixedScope,mode});
+      try {
+        if (await authorizeRead(target)!==true) return held('DENIED');
+        const adapter=reads?.[operation];
+        if(typeof adapter!=='function') return held('SHARED_INTERFACE_NOT_AVAILABLE');
+        const observation=await adapter(target);
+        if(!observation || observation.status!=='COMPLETE' || observation.mode!==mode ||
+           !['tenant','environment','outletId'].every(k=>observation.scope?.[k]===fixedScope[k]) ||
+           !exactId(observation.sourceRef)||!exactId(observation.sourceRevision)||
+           typeof observation.observedAt!=='string'||!Number.isFinite(Date.parse(observation.observedAt)) ||
+           await admitSource(target,observation)!==true) return held('SOURCE_NOT_ADMITTED');
+        const x=observation.data;
+        if (!x || x.id!==id) return held('IDENTITY_MISMATCH');
+        let data;
+        if(operation==='customer'||operation==='supplier') {
+          if(typeof x.name!=='string'||!x.name.trim()) return held('UNKNOWN_NAME');
+          data={id:x.id,name:x.name};
+        } else if(operation==='credit') {
+          if(x.customerId!==id || !decimal(x.amount)||typeof x.currency!=='string'||!/^[A-Z]{3}$/.test(x.currency)) return held('CREDIT_UNKNOWN');
+          data={customerId:id,amount:x.amount,currency:x.currency};
+        } else if(operation==='orderLine') {
+          if(![x.orderId,x.customerId,x.productId].every(exactId)||!(x.variantId===null||exactId(x.variantId))||x.variantVerified!==true ||
+             !['OPEN','COMPLETED','CANCELLED'].includes(x.status)||!['ordered','allocated','pickedUp','cancelled'].every(k=>qty(x[k])) ||
+             x.pickedUp+x.cancelled>x.ordered || x.allocated>x.ordered-x.pickedUp-x.cancelled) return held('ORDER_QUANTITY_UNKNOWN');
+          const outstanding=x.ordered-x.pickedUp-x.cancelled;
+          if(x.status!=='OPEN'&&outstanding!==0) return held('ORDER_STATE_CONFLICT');
+          data={id,orderId:x.orderId,customerId:x.customerId,productId:x.productId,variantId:x.variantId,status:x.status,
+            ordered:x.ordered,allocated:x.allocated,pickedUp:x.pickedUp,cancelled:x.cancelled,outstanding,unallocated:outstanding-x.allocated};
+        } else {
+          if(!exactId(x.supplierId)||x.outletId!==fixedScope.outletId||!['OPEN','RECEIVED','CLOSED'].includes(x.status)||!Array.isArray(x.lines)) return held('PO_UNKNOWN');
+          const seen=new Set();const lines=[];
+          for(const line of x.lines){
+            if(!exactId(line.id)||seen.has(line.id)||!exactId(line.productId)||!(line.variantId===null||exactId(line.variantId))||line.variantVerified!==true||
+               line.unit!=='EACH'||!qty(line.ordered)||!qty(line.received)||line.received>line.ordered) return held('PO_LINE_UNKNOWN_OR_AMBIGUOUS');
+            seen.add(line.id);lines.push({id:line.id,productId:line.productId,variantId:line.variantId,ordered:line.ordered,received:line.received,
+              receiptStatus:line.received===0?'VERIFIED_ZERO':'VERIFIED_POSITIVE'});
+          }
+          data={id,supplierId:x.supplierId,outletId:x.outletId,status:x.status,lines};
+        }
+        if(await authorizeRead(target)!==true) return held('DENIED');
+        return {mode,status:'COMPLETE',data,sourceRef:observation.sourceRef,sourceRevision:observation.sourceRevision,observedAt:observation.observedAt};
+      } catch {return held('SHARED_READ_UNAVAILABLE');}
+    }
+  });
+}
+
+// Existing schema permits one allocation per request. Require matching durable
+// release evidence and deduplicate by request; legacy ambiguous events are review-only.
+const verifiedPreorderMissSql = `e.event_type='NO_PICKUP' AND e.special_order_item_id IS NULL AND EXISTS (
+  SELECT 1 FROM preorder_requests hpr
+  JOIN preorder_products hpp ON hpp.id=hpr.preorder_product_id
+  JOIN preorder_campaigns hpc ON hpc.id=hpp.preorder_campaign_id
+  JOIN preorder_allocations hpa ON hpa.preorder_request_id=hpr.id
+  WHERE hpr.id=e.preorder_request_id AND hpr.customer_id=e.customer_id
+    AND hpc.campaign_type IN ('GENERAL','GW_WEEKLY') AND hpr.status='NO_PICKUP'
+    AND hpa.quantity>0 AND hpa.status='RELEASED' AND hpa.release_reason='NO_PICKUP'
+    AND hpa.ready_at IS NOT NULL AND hpa.pickup_deadline_at IS NOT NULL
+    AND hpa.picked_up_at IS NULL AND hpa.released_at>=hpa.pickup_deadline_at
+    AND e.occurred_at=hpa.released_at)`;
 
 let pool = null;
 
@@ -707,23 +785,7 @@ export function createSpecialOrdersRouter({
     `, [req.params.id]);
     if (!product.rows[0]) return res.status(404).json({ error:'Preorder product not found.' });
 
-    if (String(req.query.refresh_lightspeed || '') === '1') {
-      const stale = await pool.query(`
-        SELECT DISTINCT pr.customer_id,c.lightspeed_customer_id,pm.updated_at
-        FROM preorder_requests pr
-        JOIN customers c ON c.id=pr.customer_id
-        LEFT JOIN preorder_allocations pa ON pa.preorder_request_id=pr.id
-        LEFT JOIN customer_purchase_metrics pm
-          ON pm.customer_id=pr.customer_id AND pm.source='LIGHTSPEED'
-        WHERE pr.preorder_product_id=$1
-          AND pr.status='REQUESTED'
-          AND pa.id IS NULL
-          AND c.lightspeed_customer_id IS NOT NULL
-          AND (pm.updated_at IS NULL OR pm.updated_at < now()-interval '24 hours')
-        LIMIT 40
-      `, [req.params.id]);
-      await Promise.allSettled(stale.rows.map(x => refreshLightspeedPurchaseMetrics(x.customer_id)));
-    }
+    // Suggestions are read-only; purchase metrics are not refreshed from this GET.
 
     const requests = await pool.query(`
       SELECT
@@ -752,10 +814,10 @@ export function createSpecialOrdersRouter({
         SELECT
           count(*) FILTER (WHERE event_type='PICKED_UP') AS picked_up,
           count(*) FILTER (WHERE event_type='LATE_PICKUP') AS late_pickups,
-          count(*) FILTER (WHERE event_type='NO_PICKUP') AS no_pickups,
-          max(occurred_at) FILTER (WHERE event_type='NO_PICKUP') AS last_no_pickup
-        FROM customer_pickup_events
-        WHERE customer_id=pr.customer_id
+          count(DISTINCT e.preorder_request_id) FILTER (WHERE ${verifiedPreorderMissSql}) AS no_pickups,
+          max(e.occurred_at) FILTER (WHERE ${verifiedPreorderMissSql}) AS last_no_pickup
+        FROM customer_pickup_events e
+        WHERE e.customer_id=pr.customer_id
       ) hist ON true
       LEFT JOIN LATERAL (
         SELECT
@@ -787,8 +849,9 @@ export function createSpecialOrdersRouter({
       const pickupPoints = Math.min(20, pickedUp * 3);
       const recencyPoints = lastPurchase && (now-lastPurchase) <= 90*86400000 ? 10 :
                             lastPurchase && (now-lastPurchase) <= 365*86400000 ? 5 : 0;
-      const latePenalty = Math.min(15, late * 4);
-      const missedPenalty = missedPickupPenalty(r, now);
+      // History is advisory only; no automatic customer penalties.
+      const latePenalty = 0;
+      const missedPenalty = 0;
 
       const queueBonus = r.queue_position ? Math.max(0, 8 - Math.min(8, Number(r.queue_position)-1)) : 0;
       const score = Math.max(0, Math.min(100,
@@ -842,7 +905,9 @@ export function createSpecialOrdersRouter({
       SELECT e.*,
              pr.requested_quantity,
              pp.item_description,
-             pc.name AS campaign_name
+             pc.name AS campaign_name,
+             CASE WHEN ${verifiedPreorderMissSql} THEN 'VERIFIED_PREORDER_NONPICKUP'
+                  WHEN e.event_type='NO_PICKUP' THEN 'REVIEW_ONLY' ELSE 'OTHER' END AS reliability_provenance
       FROM customer_pickup_events e
       LEFT JOIN preorder_requests pr ON pr.id=e.preorder_request_id
       LEFT JOIN preorder_products pp ON pp.id=pr.preorder_product_id
@@ -855,11 +920,11 @@ export function createSpecialOrdersRouter({
       SELECT
         count(*) FILTER (WHERE event_type='PICKED_UP')::int AS picked_up,
         count(*) FILTER (WHERE event_type='LATE_PICKUP')::int AS late_pickups,
-        count(*) FILTER (WHERE event_type='NO_PICKUP')::int AS no_pickups,
+        count(DISTINCT e.preorder_request_id) FILTER (WHERE ${verifiedPreorderMissSql})::int AS no_pickups,
         ((SELECT count(*) FROM preorder_requests WHERE customer_id=$1 AND status='CANCELLED') + (SELECT count(*) FROM special_order_items i JOIN special_orders o ON o.id=i.special_order_id WHERE o.customer_id=$1 AND i.status='CANCELLED'))::int AS cancelled_orders,
-        max(occurred_at) FILTER (WHERE event_type='NO_PICKUP') AS last_no_pickup
-      FROM customer_pickup_events
-      WHERE customer_id=$1
+        max(e.occurred_at) FILTER (WHERE ${verifiedPreorderMissSql}) AS last_no_pickup
+      FROM customer_pickup_events e
+      WHERE e.customer_id=$1
     `, [req.params.id]);
     res.json({ summary: summary.rows[0], events: rows });
   });
@@ -2244,7 +2309,7 @@ export function createSpecialOrdersRouter({
       LEFT JOIN preorder_allocations pa ON pa.preorder_request_id=pr.id
       LEFT JOIN LATERAL (
         SELECT
-          count(*) FILTER (WHERE e.event_type='NO_PICKUP')::int AS no_pickups,
+          count(DISTINCT e.preorder_request_id) FILTER (WHERE ${verifiedPreorderMissSql})::int AS no_pickups,
           count(*) FILTER (WHERE e.event_type='LATE_PICKUP')::int AS late_pickups
         FROM customer_pickup_events e WHERE e.customer_id=pr.customer_id
       ) hist ON true
@@ -2325,7 +2390,7 @@ export function createSpecialOrdersRouter({
     try {
       await client.query('BEGIN');
       const q=await client.query(`
-        SELECT pa.*, pr.customer_id, pr.status AS request_status, pp.item_description, pc.pickup_window_days
+        SELECT pa.*, pr.customer_id, pr.status AS request_status, pp.item_description, pc.pickup_window_days, pc.campaign_type
         FROM preorder_allocations pa
         JOIN preorder_requests pr ON pr.id=pa.preorder_request_id
         JOIN preorder_products pp ON pp.id=pr.preorder_product_id
@@ -2373,9 +2438,9 @@ export function createSpecialOrdersRouter({
         await client.query('COMMIT');return res.json(r.rows[0]);
       }
       if(action==='NO_PICKUP'){
-        if(!pickupDeadlinePassed(a.pickup_deadline_at)){
+        if(!['GENERAL','GW_WEEKLY'].includes(a.campaign_type)||!a.ready_at||!Number.isSafeInteger(Number(a.quantity))||Number(a.quantity)<=0||a.picked_up_at||!pickupDeadlinePassed(a.pickup_deadline_at)||req.body?.confirm_uncollected!==true){
           await client.query('ROLLBACK');
-          return res.status(409).json({error:'Pickup deadline has not passed; use cancellation for an explicit cancellation.'});
+          return res.status(409).json({error:'A ready allocated preorder, elapsed deadline and explicit uncollected confirmation are required.'});
         }
         const r=await client.query(`
           UPDATE preorder_allocations SET status='RELEASED',released_at=now(),
@@ -3801,7 +3866,7 @@ export function createSpecialOrdersRouter({
           waiting=result.rows.map(x=>({...x,remaining_needed:Math.max(0,Number(x.quantity||0)-Number(x.current_allocated||0))}));
         }
         const orderedQty=Number(line.quantity ?? line.count ?? line.ordered_quantity ?? line.order_quantity ?? 0)||0;
-        const lsReceivedQty=Number(line.received_quantity ?? line.quantity_received ?? line.received_count ?? line.received ?? 0)||0;
+        const lsReceivedQty=verifiedReceivedQuantity(line);
         lines.push({
           line_id:line.id||null,lightspeed_product_id:lsProductId,
           product_name:product?.name||line.product?.name||line.name||'Product',
