@@ -10,8 +10,8 @@ assert.ok(start >= 0 && end > start);
 const script = source.slice(start,end);
 const good = { splitCompleted:true, fulfillmentIntegrity:{consistent:true}, paymentIntegrity:{consistent:true}, newSale:{id:'fixture-destination',invoiceNumber:'0020'}, originalSale:{invoiceNumber:'0012'} };
 
-async function fixture(data, { ok = true, pickup = true, offline = false } = {}) {
-  const buttons = {'pickup-selected-btn':{}, 'split-selected-btn':{}, result:{}, 'split-destination':{value:''}};
+async function fixture(data, { ok = true, pickup = true, offline = false, destination = '' } = {}) {
+  const buttons = {'pickup-selected-btn':{}, 'split-selected-btn':{}, result:{}, 'split-destination':{value:destination}};
   const requests = [], messages = [];
   const ctx = {
     document: {
@@ -63,3 +63,14 @@ for(const [name,data,opts] of [
     assert.match(r.buttons.result.textContent,/Check/);
   });
 }
+
+test('partial pickup ignores an existing destination selection',async()=>{
+  const r=await fixture(good,{destination:'fixture-other-order'});
+  assert.equal(r.requests.length,1);
+  assert.equal(r.requests[0].body.destinationSaleRef,null);
+  assert.equal(r.messages[0].message.type,'HCT_PICKUP_TO_REGISTER');
+});
+test('split-only retains explicit destination selection',async()=>{
+  const r=await fixture(good,{pickup:false,destination:'fixture-other-order'});
+  assert.equal(r.requests[0].body.destinationSaleRef,'fixture-other-order');
+});
