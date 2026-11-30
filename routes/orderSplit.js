@@ -50,6 +50,65 @@ export async function resolveExactSplitSale(client, saleRef) {
   return { saleId: exact[0].id, matchedBy: 'invoice_number', matchedSale: exact[0] };
 }
 
+// Feature-local review model, NOT a provider client or authorization boundary.
+// Fixture-only until Core/Customer-Sales admit the normalized actual-data contract.
+// The caller must not supply unverified vendor records or browser authority claims.
+export function buildSplitReadReview({ mode, customers, orders, credits = [], complete = false, query = '', selectedCustomerId = null, selectedSaleIds = [], baseSaleId = null } = {}) {
+  if (mode !== 'fixture') throw new Error('Actual shared order evidence not admitted.');
+  if (![customers, orders, credits, selectedSaleIds].every(Array.isArray)) throw new TypeError('Review collections required.');
+  const exactId = value => typeof value === 'string' && value.length > 0 && value === value.trim();
+  const unique = (rows, key) => {
+    const map = new Map();
+    for (const row of rows) {
+      if (!exactId(row?.[key]) || map.has(row[key])) throw new Error('Missing or duplicate canonical identity.');
+      map.set(row[key], row);
+    }
+    return map;
+  };
+  const customerMap = unique(customers, 'customerId');
+  const orderMap = unique(orders, 'saleId');
+  const creditMap = unique(credits, 'customerId');
+  const eligible = [];
+  for (const order of orderMap.values()) {
+    if (!customerMap.has(order.customerId)) throw new Error('Order customer identity not established.');
+    if (!['pending', 'parked'].includes(order.state)) continue;
+    if (!Array.isArray(order.lines)) throw new Error('Order line evidence missing.');
+    const lines = [...unique(order.lines, 'lineId').values()].map(line => {
+      const values = [line.ordered, line.fulfilled, line.outstanding];
+      const known = line.quantityEvidence === 'verified' && values.every(v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) && line.fulfilled + line.outstanding === line.ordered;
+      return { lineId: line.lineId, productId: exactId(line.productId) ? line.productId : null, ordered: known ? line.ordered : null, fulfilled: known ? line.fulfilled : null, outstanding: known ? line.outstanding : null, quantityStatus: known ? 'verified' : 'unknown' };
+    });
+    eligible.push({ saleId: order.saleId, customerId: order.customerId, invoiceNumber: exactId(order.invoiceNumber) ? order.invoiceNumber : null, state: order.state, lines });
+  }
+  const customerRows = [...customerMap.values()].map(customer => ({
+    customerId: customer.customerId,
+    displayName: typeof customer.displayName === 'string' && customer.displayName.trim() ? customer.displayName : 'Name unavailable',
+    orders: eligible.filter(order => order.customerId === customer.customerId)
+  }));
+  const term = String(query).trim().toLowerCase();
+  const visible = customerRows.filter(row => row.displayName.toLowerCase().includes(term)).sort((a,b) => a.displayName.localeCompare(b.displayName) || a.customerId.localeCompare(b.customerId));
+  const customer = selectedCustomerId === null ? null : customerRows.find(row => row.customerId === selectedCustomerId);
+  if (selectedCustomerId !== null && !customer) throw new Error('Selected customer identity not found.');
+  if (new Set(selectedSaleIds).size !== selectedSaleIds.length) throw new Error('Duplicate selected sale.');
+  if (selectedSaleIds.length && !customer) throw new Error('Select exact customer first.');
+  const selected = selectedSaleIds.map(id => {
+    const order = customer?.orders.find(row => row.saleId === id);
+    if (!order) throw new Error('Selected sale is not an eligible order for this customer.');
+    return order;
+  });
+  if (baseSaleId !== null && !selected.some(order => order.saleId === baseSaleId)) throw new Error('Base order must be selected.');
+  const credit = customer ? creditMap.get(customer.customerId) : null;
+  const creditKnown = credit?.status === 'verified' && typeof credit.amount === 'string' && /^-?\\d+(?:\\.\\d+)?$/.test(credit.amount) && typeof credit.currency === 'string' && /^[A-Z]{3}$/.test(credit.currency);
+  return {
+    mode: 'fixture', readOnly: true, executionEnabled: false, complete: complete === true,
+    customers: visible,
+    suggestions: visible.filter(row => row.orders.length > 1).map(row => ({ customerId: row.customerId, displayName: row.displayName, orderCount: row.orders.length })),
+    selectedCustomer: customer ?? null,
+    credit: creditKnown ? { status: 'verified', amount: credit.amount, currency: credit.currency } : { status: 'unknown', amount: null, currency: null },
+    combinePreview: { baseSaleId, selectedSaleIds: selected.map(row => row.saleId), unselectedSaleIds: customer?.orders.filter(row => !selectedSaleIds.includes(row.saleId)).map(row => row.saleId) ?? [], readyForReview: complete === true && selected.length >= 2 && baseSaleId !== null && selected.every(row => row.lines.length > 0 && row.lines.every(line => line.quantityStatus === 'verified' && line.productId !== null)), executionEnabled: false }
+  };
+}
+
 export function createOrderSplitRouter({ domain, token }) {
   const router = express.Router();
 
