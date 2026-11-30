@@ -46,14 +46,20 @@ export function createJanuaryReadRehearsal({domain,token,fetchImpl,scope,plan,au
    let requests=0;
    const reports=[];
    for(const task of tasks){
-     const failures=[];let calls=0;
+     const failures=[];let calls=0,denied=false;
      const admit=async()=>{try{return await authorizeRead({scope:bound,operation:task.operation,targetId:task.id??null})===true}catch{return false}};
-     const unavailable=(status)=>({operation:task.operation,status,requestCount:calls,errors:[...failures],sourceRevisionVerified:false,coverageVerified:false,tenantVerified:false,outletVerified:false,observedAt:null});
+     const unavailable=(status)=>({operation:task.operation,status,requestCount:status==='DENIED'?0:calls,errors:status==='DENIED'?[]:[...failures],sourceRevisionVerified:false,coverageVerified:false,tenantVerified:false,outletVerified:false,observedAt:null});
      if(!await admit()){reports.push(unavailable('DENIED'));continue}
      const transport=Object.freeze({async request(path,options={}){
        if((options.method??'GET')!=='GET'||options.body!==undefined)throw new Error('Rehearsal is GET only');
        if(requests>=maxRequests){const e=Object.assign(new Error('Read budget exhausted'),{code:'REHEARSAL_REQUEST_CAP'});failures.push(errorSummary(e));throw e}
-       if(!await admit())throw new Error('Current read denied');
+       if(!await admit()){denied=true;throw new Error('Current read denied')}
+       // A detail read uses the existing PO reader's collection traversal; the
+       // central authority must separately admit that collection scope.
+       if(task.operation==='purchaseOrder'&&path.split('?')[0]==='/api/2026-04/purchase_orders'){
+         let listAllowed=false;try{listAllowed=await authorizeRead({scope:bound,operation:'purchaseOrders',targetId:null})===true}catch{}
+         if(!listAllowed){denied=true;throw new Error('Collection read denied')}
+       }
        requests++;calls++;
        try{return await canonical.request(path,options)}catch(e){failures.push(errorSummary(e));throw e}
      }});
@@ -76,13 +82,13 @@ export function createJanuaryReadRehearsal({domain,token,fetchImpl,scope,plan,au
          case 'purchaseOrder':{const r=await po.get(task.id);data=r.raw;lines=r.lines.map(l=>l.raw);if(data?.id!==task.id)status='INCOMPLETE';break}
          case 'sale':data=unwrap(await sales.get(task.id));if(data?.id!==task.id)status='INCOMPLETE';break;
        }
-       if(!await admit()){reports.push(unavailable('DENIED'));continue}
+       if(denied||!await admit()){reports.push(unavailable('DENIED'));continue}
        if(status!=='OBSERVED'||data==null){reports.push(unavailable(status==='OBSERVED'?'INCOMPLETE':status));continue}
        reports.push({...unavailable('OBSERVED'),observedAt:clock(),shape:shape(data,operations[task.operation]),
          ...(lines===null?{}:{lineShape:shape(lines,['id','product_id','quantity','quantity_ordered','received_quantity','quantity_received','received_count','received','version','updated_at'])})});
      }catch(e){
        if(failures.length===0)failures.push(errorSummary(e));
-       reports.push(unavailable(await admit()?'UNAVAILABLE':'DENIED'));
+       reports.push(unavailable(!denied&&await admit()?'UNAVAILABLE':'DENIED'));
      }
    }
    return {reports,requestCount:requests,admission:'NOT_ESTABLISHED'};
