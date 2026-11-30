@@ -1,0 +1,7 @@
+product_id,variant_id,name,sku,upc,ean,isbn,supplier_code,store_tag,gtin,manufacturer_part,alias,custom,itf,jan,supplier_id,manufacturer_id,active
+0001,,Sample model kit,KIT-A,012345678905,0012345678905,,SUP-001,001234,00012345678905,M-001,RMS-001,CUSTOM-001,00000000000001,4900000000001,S1,M1,true
+0001,,Sample model kit,,,,,,,,,,CUSTOM-002,,,,,true
+0002,blue,Sample paint,PAINT-B,,,,SHARED,000042,,,,,,,S1,,true
+0003,,Sample accessory,ACC-D,,,,SHARED,,,,,,,,S2,,true
+0004,,Sample rulebook,BOOK-C,,,9780000000002,,,,,,,,,,,true
+0005,,Unlabelled sample,,,,,,,,,,,,,,,true
