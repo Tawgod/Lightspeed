@@ -3,6 +3,7 @@ import {fingerprintLightspeedPayload as hash} from './idempotency.js';
 export const VERSION='HC-INITIAL-COUNT/0.1';
 const require=(ok,code='INVALID_INPUT')=>{if(!ok)throw Object.assign(new Error(code),{code})};
 const str=x=>typeof x==='string'&&x.length>0&&x.length<=512&&x.trim()===x&&!/[\u0000-\u001f\u007f]/.test(x);
+const rawIdentifier=x=>typeof x==='string'&&x.length<=256&&x.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(x);
 const instant=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
 const copy=x=>structuredClone(x);
 const key=x=>JSON.stringify([x.productId,x.variantId]);
@@ -35,7 +36,7 @@ function resolve(result,s,scope,selection=null){
 }
 function entry(row,s,t,source,result){
  require(exact(row,['entryId','identifier','selection','quantity','observedAt'])&&str(row.entryId)&&instant(row.observedAt)&&row.observedAt<=t.at&&row.observedAt>=s.openedAt);
- require((str(row.identifier)&&row.selection===null)||(row.identifier===null&&identity(row.selection)&&exact(row.selection,['productId','variantId'])));
+ require((rawIdentifier(row.identifier)&&row.selection===null)||(row.identifier===null&&identity(row.selection)&&exact(row.selection,['productId','variantId'])));
  const quantity=qty(row.quantity),resolution=resolve(result,s,t.catalogScope,row.selection);
  if(result!==null) require(t.lookupBinding===hash([row.entryId,row.identifier,row.selection,t.catalogScope]),'LOOKUP_BINDING');
  return {entryId:row.entryId,revision:1,original:{...copy(row),quantity,resolution:copy(resolution),actorId:t.actorId,recordedAt:t.at,source},current:{quantity,resolution,removed:false},corrections:[]};
