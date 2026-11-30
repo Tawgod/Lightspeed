@@ -98,7 +98,7 @@ export function buildSplitReadReview({ mode, customers, orders, credits = [], co
   });
   if (baseSaleId !== null && !selected.some(order => order.saleId === baseSaleId)) throw new Error('Base order must be selected.');
   const credit = customer ? creditMap.get(customer.customerId) : null;
-  const creditKnown = credit?.status === 'verified' && typeof credit.amount === 'string' && /^-?\\d+(?:\\.\\d+)?$/.test(credit.amount) && typeof credit.currency === 'string' && /^[A-Z]{3}$/.test(credit.currency);
+  const creditKnown = credit?.status === 'verified' && typeof credit.amount === 'string' && /^-?\d+(?:\.\d+)?$/.test(credit.amount) && typeof credit.currency === 'string' && /^[A-Z]{3}$/.test(credit.currency);
   return {
     mode: 'fixture', readOnly: true, executionEnabled: false, complete: complete === true,
     customers: visible,
