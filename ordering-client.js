@@ -405,7 +405,7 @@ async function loadReceivingPreview(){
         tr.innerHTML=
           '<td>'+(index===0?('<b>'+esc(line.product_name)+'</b><div class="form-note">'+esc(line.sku||'')+'</div>'):'')+'</td>'+
           '<td>'+(index===0?Number(line.ordered_quantity||0):'')+'</td>'+
-          '<td>'+(index===0?Number(line.lightspeed_received_quantity||0):'')+'</td>'+
+          '<td>'+(index===0?(line.lightspeed_received_quantity==null?'Unknown — review required':Number(line.lightspeed_received_quantity)):'')+'</td>'+
           '<td><b>'+esc(w.customer_name||'Customer')+'</b><div class="form-note">'+esc([w.customer_email,w.customer_phone].filter(Boolean).join(' · '))+'</div></td>'+
           '<td>'+Number(w.remaining_needed||0)+' of '+Number(w.quantity||0)+'</td>'+
           '<td>'+Number(w.this_po_allocated||0)+'</td>'+
@@ -418,6 +418,8 @@ async function loadReceivingPreview(){
     const button=document.createElement('button');
     button.textContent='Confirm Special Order Receiving';
     button.style.marginTop='10px';
+    button.disabled=d.lines.some(line=>line.lightspeed_received_quantity==null);
+    if(button.disabled)button.title='Verified received quantities are required.';
     button.onclick=()=>confirmReceiving(poId,d);
     box.appendChild(button);
   }catch(e){showNotice('Could not load receiving review: '+e.message)}
