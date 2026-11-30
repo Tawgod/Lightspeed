@@ -273,13 +273,13 @@ async function loadDestinations() {
     const orders = data.otherOpenWorkOrders || [];
     for (const order of orders) {
       const option = document.createElement('option');
-      option.value = String(order.invoiceNumber || order.id || '');
+      option.value = String(order.id || '');
       option.textContent = 'Add to existing order ' + String(order.invoiceNumber || '') +
         ' (' + String(order.state || '') + ', ' + String(order.lineCount || 0) + ' lines)';
       select.appendChild(option);
     }
     note.textContent = orders.length
-      ? 'Choose an existing open order for this customer, or leave New Order selected.'
+      ? 'Split Only may use an existing order. Partial Pickup always creates a new checkout order.'
       : 'No other open work orders found. A new parked order will be created.';
   } catch (error) {
     note.textContent = 'Could not load existing-order destinations: ' + error.message;
@@ -299,10 +299,10 @@ async function splitSelected(loadRegister = false) {
     const qtyInput = document.querySelector('.split-qty[data-line-id="' + lineItemId + '"]');
     return { lineItemId, quantity: parseInt(qtyInput && qtyInput.value ? qtyInput.value : '1', 10) };
   });
-  const destinationSaleRef = document.getElementById('split-destination')?.value || '';
+  const destinationSaleRef = loadRegister ? '' : (document.getElementById('split-destination')?.value || '');
   const destinationMessage = destinationSaleRef
     ? (loadRegister
-        ? 'Move the selected items to existing order ' + destinationSaleRef + ' and load that order into the register?'
+        ? 'Create a new pickup order and keep the original order?'
         : 'Add the selected items to existing order ' + destinationSaleRef + ' and remove them from this order?')
     : (loadRegister
         ? 'Create a pickup order for the selected items, remove them from the original order, and load the pickup order into the register?'
