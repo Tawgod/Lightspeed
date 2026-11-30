@@ -9,7 +9,7 @@ const start=source.indexOf('const VALID_STATUSES =');
 const end=source.indexOf('let pool = null;',start);
 assert.ok(start>=0 && end>start);
 const block=source.slice(start,end).replace(/^export function /gm,'function ');
-const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed}=vm.runInNewContext(block+'\n({orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed})');
+const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql}=vm.runInNewContext(block+'\n({orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql})');
 const rows=[{id:'1',requested_quantity:5,already_allocated:2},{id:'2',requested_quantity:4,already_allocated:0}];
 const amounts=result=>Array.from(result.need,r=>r.give);
 
@@ -74,4 +74,66 @@ test('cancellations are distinct from missed pickups and do not penalize allocat
   assert.equal(deadlinePassed('2026-11-27T15:01:00Z',now),false);
   assert.equal(deadlinePassed(null,now),false);
   assert.equal(deadlinePassed('invalid',now),false);
+});
+
+const scope={tenant:'fixture-tenant',environment:'isolated',outletId:'001'};
+const envelope=(data,extra={})=>({mode:'fixture',status:'COMPLETE',scope,sourceRef:'fixture-source',sourceRevision:'r1',observedAt:'2026-11-30T12:00:00Z',data,...extra});
+const reader=(reads,extra={})=>rehearse({mode:'fixture',scope,reads,authorizeRead:async()=>true,admitSource:async()=>true,...extra});
+test('shared read consumer exact identity, minimized customer and supplier',async()=>{
+  const x=reader({customer:async()=>envelope({id:'001',name:'Fictional customer',secret:'omit'}),supplier:async()=>envelope({id:'002',name:'Fictional supplier'})});
+  const a=await x.read('customer','001');
+  assert.equal(a.status,'COMPLETE');assert.equal(a.data.id,'001');assert.equal(a.data.secret,undefined);
+  assert.equal((await x.read('customer','1')).reason,'IDENTITY_MISMATCH');
+  assert.equal((await x.read('supplier','002')).data.name,'Fictional supplier');
+  assert.equal((await x.read('createOrder','001')).reason,'INVALID_TARGET');
+  assert.equal(x.write,undefined);
+});
+test('actual mode never accepts fixture or missing shared read adapter',async()=>{
+  const a=reader({customer:async()=>envelope({id:'001',name:'Fake'})},{mode:'actual'});
+  assert.equal((await a.read('customer','001')).reason,'SOURCE_NOT_ADMITTED');
+  assert.equal((await a.read('credit','001')).reason,'SHARED_INTERFACE_NOT_AVAILABLE');
+  const b=reader({customer:async()=>envelope({id:'001',name:'Fake'})},{admitSource:async()=>false});
+  assert.equal((await b.read('customer','001')).reason,'SOURCE_NOT_ADMITTED');
+});
+test('authorization before adapter and after projection; errors redacted',async()=>{
+  let calls=0;
+  const a=reader({customer:async()=>{calls++;return envelope({id:'001',name:'Fake'})}},{authorizeRead:async()=>false});
+  assert.equal((await a.read('customer','001')).reason,'DENIED');assert.equal(calls,0);
+  let checks=0;const b=reader({customer:async()=>envelope({id:'001',name:'Fake'})},{authorizeRead:async()=>++checks===1});
+  assert.equal((await b.read('customer','001')).data,null);
+  const c=reader({customer:async()=>{throw Error('secret')}});
+  assert.equal((await c.read('customer','001')).reason,'SHARED_READ_UNAVAILABLE');
+});
+test('credit verified zero differs from unknown; exact decimal and currency',async()=>{
+  let amount='0.00',currency='USD',customerId='001';
+  const a=reader({credit:async()=>envelope({id:'001',customerId,amount,currency})});
+  assert.equal((await a.read('credit','001')).data.amount,'0.00');
+  amount=null;assert.equal((await a.read('credit','001')).reason,'CREDIT_UNKNOWN');
+  amount='12.34';currency=null;assert.equal((await a.read('credit','001')).reason,'CREDIT_UNKNOWN');
+  currency='USD';customerId='1';assert.equal((await a.read('credit','001')).reason,'CREDIT_UNKNOWN');
+});
+test('order line preserves exact IDs and separate outstanding and unallocated',async()=>{
+  let data={id:'L01',orderId:'O01',customerId:'001',productId:'P01',variantId:'V01',variantVerified:true,status:'OPEN',ordered:5,allocated:2,pickedUp:1,cancelled:1};
+  const a=reader({orderLine:async()=>envelope(data)});
+  const p=await a.read('orderLine','L01');assert.equal(p.data.outstanding,3);assert.equal(p.data.unallocated,1);assert.equal(p.data.variantId,'V01');
+  data={...data,allocated:4};assert.equal((await a.read('orderLine','L01')).reason,'ORDER_QUANTITY_UNKNOWN');
+  data={...data,allocated:0,status:'CANCELLED'};assert.equal((await a.read('orderLine','L01')).reason,'ORDER_STATE_CONFLICT');
+});
+test('closed PO, zero vs unknown, duplicate line and revision admission',async()=>{
+  let lines=[{id:'L01',productId:'P01',variantId:null,variantVerified:true,unit:'EACH',ordered:4,received:0},{id:'L02',productId:'P01',variantId:null,variantVerified:true,unit:'EACH',ordered:4,received:3}];
+  let meta={};const a=reader({poReceipt:async()=>envelope({id:'PO01',supplierId:'S01',outletId:'001',status:'CLOSED',lines},meta)});
+  const p=await a.read('poReceipt','PO01');assert.equal(p.data.lines[0].receiptStatus,'VERIFIED_ZERO');assert.equal(p.data.lines[1].received,3);
+  lines[1].received=null;assert.equal((await a.read('poReceipt','PO01')).reason,'PO_LINE_UNKNOWN_OR_AMBIGUOUS');
+  lines[1].received=3;lines[1].id='L01';assert.equal((await a.read('poReceipt','PO01')).reason,'PO_LINE_UNKNOWN_OR_AMBIGUOUS');
+  lines[1].id='L02';meta={status:'INCOMPLETE'};assert.equal((await a.read('poReceipt','PO01')).reason,'SOURCE_NOT_ADMITTED');
+  meta={sourceRevision:null};assert.equal((await a.read('poReceipt','PO01')).reason,'SOURCE_NOT_ADMITTED');
+});
+test('receipt aliases conflict safely and historical SQL is provenance-bound',()=>{
+  assert.equal(quantity({received_quantity:0,received:1}),null);
+  assert.equal(quantity({received_quantity:0,received:false}),null);
+  assert.equal(quantity({received_quantity:2,received:'2'}),2);
+  for(const clause of ["e.special_order_item_id IS NULL","hpr.customer_id=e.customer_id","hpc.campaign_type IN ('GENERAL','GW_WEEKLY')","hpa.quantity>0","hpa.release_reason='NO_PICKUP'","hpa.picked_up_at IS NULL","e.occurred_at=hpa.released_at"]) assert.ok(missSql.includes(clause));
+  assert.ok(source.includes('count(DISTINCT e.preorder_request_id) FILTER'));
+  assert.ok(source.includes('req.body?.confirm_uncollected!==true'));
+  assert.ok(source.includes('const missedPenalty = 0;'));
 });
