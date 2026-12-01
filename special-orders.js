@@ -240,6 +240,45 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
   });
 }
 
+// Feature adapter for the pinned Core hc.alpha.read/1 contract. The injected
+// sharedGet owns transport/session and returns {status,body}; no vendor client.
+export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}) {
+  if(typeof sharedGet!=='function'||typeof scopeRevision!=='string'||!scopeRevision)throw Error('Shared Core transport and scope revision required');
+  const unavailable=()=>({status:'UNAVAILABLE'});
+  const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
+  const q=v=>typeof v==='string'&&v.trim().length>0&&v.length<=200;
+  const utc=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+  const call=async(context,intent,path,params,project)=>{
+    try{
+      const result=await sharedGet(context,{method:'GET',path:'/api/hc/v1'+path,params});
+      const b=result?.body;
+      if(result?.status!==200||b?.version!=='hc.alpha.read/1'||b.readOnly!==true||b.revision!==scopeRevision||!utc(b.observedAt)||typeof b.complete!=='boolean')return unavailable();
+      const data=project(b.data,b.complete);
+      if(data===null||data===undefined)return unavailable();
+      // An incomplete result is never represented as a complete list or zero.
+      return {status:'COMPLETE',data:{coverage:b.complete?'COMPLETE':'INCOMPLETE',revision:b.revision,observedAt:b.observedAt,value:data}};
+    }catch{return unavailable()}
+  };
+  const unique=(rows,key)=>Array.isArray(rows)&&rows.every(x=>id(x?.[key]))&&new Set(rows.map(x=>x[key])).size===rows.length;
+  const exact=(v,key,target)=>v&&v[key]===target;
+  return Object.freeze({
+    customerSearch:(ctx,i)=>q(i.input.q)?call(ctx,i,'/customers/search',{q:i.input.q,limit:20},(v)=>unique(v,'customerId')?v:null):unavailable(),
+    customerCredit:(ctx,i)=>id(i.input.id)?call(ctx,i,'/customers/'+i.input.id+'/credit',{},(v,complete)=>{
+      if(!exact(v,'customerId',i.input.id)||!['VERIFIED','UNKNOWN','UNAVAILABLE'].includes(v.balanceStatus)||!utc(v.observedAt)||typeof v.sourceRevision!=='string'||!v.sourceRevision)return null;
+      if(v.balanceStatus==='VERIFIED'){
+        if(!v.balance||typeof v.balance.amount!=='string'||! /^-?\d+(\.\d+)?$/.test(v.balance.amount)||! /^[A-Z]{3}$/.test(v.balance.currency))return null;
+      }else if(v.balance!==null||complete)return null;
+      return v;
+    }):unavailable(),
+    productSearch:(ctx,i)=>q(i.input.q)?call(ctx,i,'/catalog/search',{q:i.input.q,limit:20},(v,complete)=>v&&v.complete===complete&&Array.isArray(v.candidates)&&['CANDIDATES','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v.status)?v:null):unavailable(),
+    productInventory:(ctx,i)=>id(i.input.id)&&(i.input.variantId===null||id(i.input.variantId))?call(ctx,i,'/inventory/products/'+i.input.id,{variantId:i.input.variantId??''},(v)=>exact(v,'productId',i.input.id)&&v.variantId===i.input.variantId?v:null):unavailable(),
+    supplierList:(ctx,i)=>call(ctx,i,'/suppliers',{},v=>unique(v,'id')?v:null),
+    poReceipt:(ctx,i)=>id(i.input.id)?call(ctx,i,'/purchase-orders/'+i.input.id,{},(v)=>exact(v,'poId',i.input.id)&&unique(v.lines,'lineId')?{...v,allocationEligible:false}:null):unavailable()
+    // No orderList/orderDetail derivation from sales: per-line pickup and
+    // outstanding quantity evidence is not supplied by the current Core API.
+  });
+}
+
 // Pure feature settings helpers: no persistence, provider calls or authority.
 export function orderSnoozeUntil({now,amount,unit}) {
   if(typeof now!=='number'||!Number.isFinite(now)||!Number.isInteger(amount)||amount<1||amount>365||!['days','weeks','months'].includes(unit))throw Error('Invalid snooze duration');
