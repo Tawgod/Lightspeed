@@ -246,7 +246,7 @@ test('Orders consumes pinned Core routes without vendor or order-effect fallback
  complete=false;data={...data,balanceStatus:'UNKNOWN',balance:null};result=await read('customerCredit',{id:'001'});assert.equal(result.body.value.balance,null);assert.equal(result.body.coverage,'INCOMPLETE');
  complete=true;assert.equal((await read('customerCredit',{id:'001'})).status,502);
  assert.equal((await read('customerCredit',{id:'../001'})).status,503);
- data={poId:'PO1',lines:[{lineId:'L1',received:'0',receivedState:'VERIFIED_ZERO'}]};result=await read('poReceipt',{id:'PO1'});assert.equal(result.body.value.allocationEligible,false);
+ data={poId:'PO1',supplierId:'S1',outletId:'O1',status:'OPEN',sourceRevision:'s1',observedAt:stamp,lines:[{lineId:'L1',productId:'P1',variantId:null,ordered:'1',received:'0',receivedState:'VERIFIED_ZERO',unit:'each'}]};result=await read('poReceipt',{id:'PO1'});assert.equal(result.body.value.allocationEligible,false);
  assert.equal((await read('orderDetail',{id:'001'})).status,503);
  assert.equal((await dispatch.dispatch({operation:'orderCreate',method:'POST',request:{},input:{}})).status,423);
 });
