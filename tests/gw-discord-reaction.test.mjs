@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../special-orders.js',import.meta.url),'utf8');
+const start=source.indexOf('export function planGwDiscordReaction(');
+const end=source.indexOf('\n}',start)+2;
+assert.ok(start>=0&&end>start);
+const guard=source.slice(start,end).replace(/^export /,'');
+const plan=vm.compileFunction(guard+'\nreturn planGwDiscordReaction;')();
+const rstart=source.indexOf("  router.post('/preorders/gw/discord-reaction'");
+const rend=source.indexOf('\n  });',rstart)+6;
+assert.ok(rstart>=0&&rend>rstart);
+const route=source.slice(rstart,rend);
+const now=Date.parse('2026-12-01T12:00:00Z');
+const campaign={status:'OPEN',submissionStatus:'NOT_SUBMITTED',orderDueAt:'2026-12-02T12:00:00Z'};
+const decision=(action,request=null,hasAllocation=false,patch={})=>plan({action,request,hasAllocation,campaign,now,...patch});
+test('new and duplicate open request decisions',()=>{assert.equal(decision('ADD'),'CREATE');assert.equal(decision('REMOVE'),'NOOP');assert.equal(decision('ADD',{status:'REQUESTED'}),'NOOP');assert.equal(decision('REMOVE',{status:'REQUESTED'}),'CANCEL');});
+test('cancelled re-add and existing allocated or terminal requests require review',()=>{for(const status of ['CANCELLED','ALLOCATED','NO_PICKUP','PICKED_UP','COMPLETED'])assert.equal(decision('ADD',{status}),'REVIEW');for(const status of ['ALLOCATED','NO_PICKUP','PICKED_UP','COMPLETED'])assert.equal(decision('REMOVE',{status}),'REVIEW');assert.equal(decision('REMOVE',{status:'CANCELLED'}),'NOOP');for(const action of ['ADD','REMOVE'])assert.equal(decision(action,{status:'REQUESTED'},true),'REVIEW');});
+test('deadline and submission protect new or cancelling effects',()=>{for(const override of [{now:Date.parse(campaign.orderDueAt)},{campaign:{...campaign,orderDueAt:null}},{campaign:{...campaign,status:'ORDERED'}},{campaign:{...campaign,submissionStatus:'SUBMITTED'}}]){assert.equal(decision('ADD',null,false,override),'REVIEW');assert.equal(decision('REMOVE',{status:'REQUESTED'},false,override),'REVIEW');}});
+const ids={message_id:'100000000000000001',discord_user_id:'100000000000000002',discord_username:'fixture'};
+function setup({status=null,allocation=false,customers=[{id:'C'}],campaignPatch={},failMutation=false,wrongIdentity=false,commitFailure=false,priorConfirmation=false}={}){
+ const queries=[];let handler,releases=0;
+ const client={async query(sql,params=[]){queries.push({sql,params});
+  if(sql==='BEGIN'||sql==='ROLLBACK')return {rows:[]};if(sql==='COMMIT'){if(commitFailure)throw Error('uncertain');return {rows:[]};}
+  if(sql.startsWith('SELECT m.*'))return {rows:[{preorder_campaign_id:'CAM',preorder_product_id:'P',campaign_status:'OPEN',external_submission_status:'NOT_SUBMITTED',order_due_at:new Date(Date.now()+86400000),item_description:'Kit',...campaignPatch}]};
+  if(sql.startsWith('SELECT id,name,discord_user_id'))return {rows:customers};
+  if(sql.startsWith('SELECT id,customer_id,preorder_product_id,status'))return {rows:status?[{id:'R',customer_id:wrongIdentity?'OTHER':'C',preorder_product_id:'P',status}]:[]};
+  if(sql.startsWith('SELECT id FROM preorder_allocations'))return {rows:allocation?[{id:'A'}]:[]};
+  if(sql.startsWith('SELECT id FROM notifications'))return {rows:priorConfirmation?[{id:'N'}]:[]};
+  if(sql.startsWith('INSERT INTO preorder_requests')||sql.startsWith('UPDATE preorder_requests'))return {rows:failMutation?[]:[{id:'R'}]};
+  if(sql.startsWith('INSERT INTO preorder_discord_reactions')||sql.startsWith('INSERT INTO notifications')||sql.startsWith('UPDATE notifications'))return {rows:[]};
+  throw Error('Unexpected fixture query');
+ },release(){releases++;}};
+ const router={post(path,requireDb,fn){assert.equal(path,'/preorders/gw/discord-reaction');handler=fn;}};
+ vm.compileFunction(guard+'\n'+route,['router','requireDb','pool'])(router,()=>{}, {connect:async()=>client});
+ const invoke=async(action,patch={})=>{let status=200,body;const res={status(x){status=x;return this},json(x){body=x;return this}};await handler({body:{...ids,action,...patch}},res);return {status,body}};
+ const changes=()=>queries.filter(x=>/^(INSERT INTO preorder_requests|UPDATE preorder_requests|INSERT INTO notifications|UPDATE notifications)/.test(x.sql));
+ return {invoke,queries,changes,releases:()=>releases};
+}
+test('new ADD uses locked transaction, create-only conflict behavior and one confirmation queue',async()=>{const x=setup();const r=await x.invoke('ADD');assert.equal(r.status,200);assert.equal(r.body.changed,true);assert.equal(x.queries[0].sql,'BEGIN');assert.match(x.queries[1].sql,/FOR UPDATE OF pp,pc/);assert.match(x.changes()[0].sql,/ON CONFLICT \(source_key\) DO NOTHING/);assert.equal(x.changes().length,2);assert.equal(x.queries.at(-1).sql,'COMMIT');assert.equal(x.releases(),1);});
+test('duplicate ADD and removed request re-add never update request or queue notifications',async()=>{for(const [status,expected] of [['REQUESTED',200],['CANCELLED',202],['ALLOCATED',202],['NO_PICKUP',202]]){const x=setup({status});const r=await x.invoke('ADD');assert.equal(r.status,expected);assert.equal(r.body.changed,false);assert.equal(x.changes().length,0);assert.equal(x.queries.at(-1).sql,'COMMIT');}});
+test('REMOVE cancels only open unallocated request and queues appropriate prior-confirmation handling',async()=>{for(const priorConfirmation of [false,true]){const x=setup({status:'REQUESTED',priorConfirmation});const r=await x.invoke('REMOVE');assert.equal(r.status,200);assert.match(x.changes()[0].sql,/status='REQUESTED' AND NOT EXISTS/);assert.equal(x.changes().length,2);assert.match(x.changes()[1].sql,priorConfirmation?/DISCORD_GW_ORDER_UPDATE/:/status IN \('REQUESTED','ALLOCATED'\)/);}});
+test('allocated removal, late requests and mismatched identity are review-only',async()=>{for(const options of [{status:'REQUESTED',allocation:true},{status:'ALLOCATED'},{status:'REQUESTED',wrongIdentity:true},{status:'REQUESTED',campaignPatch:{order_due_at:new Date(Date.now()-1000)}}]){const x=setup(options);const r=await x.invoke('REMOVE');assert.equal(r.status,202);assert.equal(r.body.review_required,true);assert.equal(x.changes().length,0);}});
+test('ambiguous or absent customer never chosen automatically',async()=>{for(const customers of [[],[{id:'C'},{id:'D'}]]){const x=setup({customers});const r=await x.invoke('ADD');assert.equal(r.status,202);assert.equal(r.body.matched_customer,false);assert.equal(x.changes().length,0);assert.match(x.queries[2].sql,/LIMIT 2/);}});
+test('numeric or malformed external identity refused before database access',async()=>{const x=setup();const r=await x.invoke('ADD',{message_id:12345});assert.equal(r.status,400);assert.equal(x.queries.length,0);});
+test('concurrent write conflict or uncertain commit rolls back without retry',async()=>{for(const options of [{failMutation:true},{commitFailure:true}]){const x=setup(options);const r=await x.invoke('ADD');assert.equal(r.status,409);assert.equal(r.body.review_required,true);assert.equal(x.queries.filter(q=>q.sql==='BEGIN').length,1);assert.equal(x.queries.at(-1).sql,'ROLLBACK');assert.equal(x.releases(),1);}});
