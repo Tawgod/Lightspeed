@@ -1,12 +1,7 @@
-import {TEST_CONFIG,testDestination} from './shared-ui/isolated-test-config.mjs';
-const tools=[['split','Split / Recall'],['scanner','Product Scanner'],['labels','Avery labels'],['timeclock','Timeclock'],['orders','Special Orders / Preorders'],['product-manager','Product Manager'],['inventory','Inventory Counting'],['po-companion','PO Companion'],['address','Address helpers']];
+import {installAlphaNavigation} from './shared-ui/alpha-navigation.mjs';
+import {captureLocalPreview} from './alpha-capture.mjs';
 const status=document.getElementById('status');
-for(const [key,label] of tools){
-  const button=document.createElement('button');
-  button.type='button';button.textContent=label+' — unavailable';
-  button.disabled=true; // admission and per-feature integration required before enabling
-  document.getElementById('tools').append(button);
-}
+installAlphaNavigation(document.getElementById('tools'));
 document.getElementById('detect').addEventListener('click',async()=>{
   try{
     const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
@@ -14,4 +9,17 @@ document.getElementById('detect').addEventListener('click',async()=>{
     const result=await chrome.tabs.sendMessage(tab.id,{type:'HCT_GET_CONTEXT'},{frameId:0});
     status.textContent=result?.saleRef?'Sale context detected.':result?.purchaseOrderId?'PO context detected.':'No supported order context detected.';
   }catch{status.textContent='Open or refresh an active Lightspeed tab, then retry.';}
+});
+const capture=document.getElementById('capture-preview');
+const preview=document.getElementById('capture-result');
+capture.addEventListener('click',async()=>{
+  capture.disabled=true;preview.replaceChildren();
+  try{
+    const result=await captureLocalPreview(chrome);
+    status.textContent=result.requiresSelection?'Multiple supplier products detected. Selection is not available in this preview.':'Local supplier preview only. No catalog match or saved proposal.';
+    if(!result.requiresSelection)for(const [key,value] of Object.entries(result.fields)){
+      const row=document.createElement('p');row.textContent=key+': '+(value||'Not supplied');preview.append(row);
+    }
+  }catch{status.textContent='Supplier capture unavailable. Open an HTTPS supplier product page and retry.';}
+  finally{capture.disabled=false;}
 });
