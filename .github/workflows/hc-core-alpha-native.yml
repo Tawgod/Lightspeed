@@ -2,7 +2,7 @@ name: Core alpha native focused
 on:
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125]
-    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js']
+    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js']
 permissions:
   contents: read
 jobs:
@@ -42,23 +42,24 @@ jobs:
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProofIndex.js)" = 1da64d04c02827bc8d8878c2953fe018703ce1c2
       - uses: actions/checkout@v4
         with:
-          ref: 9156aacd9b89f62232821304bbaf25184fc03286
+          ref: 18e7b9b972a56f5e019642ed1d857bc980806bd5
           path: .security-source
           persist-credentials: false
       - name: Verify Security exact dependency blobs
         run: |
-          test "$(git -C .security-source rev-parse HEAD)" = 9156aacd9b89f62232821304bbaf25184fc03286
-          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = e889ae4d06d2f71cc2a81cc5500fc280352e605b
-          test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = bfdd5788a91112de6b4a83c83ba8b1c94daace55
+          test "$(git -C .security-source rev-parse HEAD)" = 18e7b9b972a56f5e019642ed1d857bc980806bd5
+          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = 40e232f48a3bca52b9736c6434abeb39c127ff1b
+          test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 9b672f6edfa5bfb98b1096d817a50b51de97534f
       - uses: actions/checkout@v4
         with:
-          ref: e4c6dd016b1fc15deba292f05637a8e7476d7980
+          ref: 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
           path: .inventory-source
           persist-credentials: false
       - name: Verify exact Inventory dependency
         run: |
-          test "$(git -C .inventory-source rev-parse HEAD)" = e4c6dd016b1fc15deba292f05637a8e7476d7980
-          test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaProjection.js)" = 64b6607c4313357dd7cbca16b326a04a8d7eb1a8
+          test "$(git -C .inventory-source rev-parse HEAD)" = 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
+          test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaProjection.js)" = 182d04482cf074050974a00e9ec24fac7e1b8326
+          test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaEvidenceBinding.js)" = 2df801643fbd6f484b2ce217833f72d414045921
       - uses: actions/checkout@v4
         with:
           ref: eb4736866fc613c7d73745452277731e2dcc7aec
@@ -77,5 +78,5 @@ jobs:
           test "$(git -C .purchasing-source rev-parse HEAD)" = 1dbb566bf8f5d246b98917c661ea02f0e227c161
           test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = ee28ddd0479bc9baa07ed82afefcc209aa51a451
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
-      - name: Focused native Customer and Purchasing owner composition
-        run: node --test tests/alpha-domain-owner-read.test.mjs
+      - name: Focused native continuous session and Inventory binding integration
+        run: node --test tests/alpha-protected-read.test.mjs
