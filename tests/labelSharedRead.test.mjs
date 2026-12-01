@@ -22,3 +22,33 @@ test('PO mismatches and unavailable special association rejected',()=>{
  const s={lineId:'L01',qty:1,envelope:wrap(product)};
  for(const patch of [{poId:'OTHER'},{poEnvelope:wrap(poEnvelope.data,{complete:false})},{selections:[s,s]},{selections:[{...s,lineId:'missing'}]},{selections:[{...s,soQty:1,customerName:'Fictional Customer'}]},{selections:[{...s,envelope:wrap({...product,productId:'P02'})}]}])assert.throws(()=>po({poId:'PO01',poEnvelope,selections:[s],...patch}),TypeError);
 });
+
+import {prepareSelectedSharedLabels as selected,prepareSelectedSharedPoLabels as selectedPo} from '../Templates/label-shared-read.mjs';
+test('selected products use exact shared paths, preserve variant and skip zero quantities',async()=>{
+ const calls=[];const readShared=async path=>{calls.push(path);return wrap(product)};
+ const r=await selected({readShared,selections:[{...target,qty:2},{productId:'SKIP',variantId:'V1',qty:0}]});
+ assert.deepEqual(calls,['/api/hc/v1/products/P01?variantId=']);assert.equal(r.items[0].sku,'0000123');
+});
+test('ordinary PO uses exact detail and deduplicates reads, not distinct print lines',async()=>{
+ const calls=[];const readShared=async path=>{calls.push(path);return path.includes('purchase-orders')?poEnvelope:wrap(product)};
+ const r=await selectedPo({readShared,poId:'PO01',ordinaryOnlyConfirmed:true,selections:[{lineId:'L01',qty:3},{lineId:'L02',qty:1}]});
+ assert.deepEqual(calls,['/api/hc/v1/purchase-orders/PO01','/api/hc/v1/products/P01?variantId=']);assert.deepEqual(r.items.map(x=>x.qty),[3,1]);
+});
+test('denied read has no retry, fallback or later product read',async()=>{
+ const calls=[];const denied=new Error('FORBIDDEN');const readShared=async path=>{calls.push(path);throw denied};
+ await assert.rejects(selected({readShared,selections:[{...target,qty:1},{productId:'P02',variantId:null,qty:1}]}),e=>e===denied);
+ assert.equal(calls.length,1);
+});
+test('ordinary PO requires explicit confirmation before read; unknown line stops product requests',async()=>{
+ const calls=[];const readShared=async path=>{calls.push(path);return poEnvelope};
+ const base={readShared,poId:'PO01',selections:[{lineId:'missing',qty:1}]};
+ await assert.rejects(selectedPo(base),TypeError);assert.equal(calls.length,0);
+ await assert.rejects(selectedPo({...base,ordinaryOnlyConfirmed:true}),TypeError);
+ assert.deepEqual(calls,['/api/hc/v1/purchase-orders/PO01']);
+});
+test('mismatched revision and malformed canonical ID stop without renderer request',async()=>{
+ const calls=[];const readShared=async path=>{calls.push(path);return path.includes('purchase-orders')?poEnvelope:wrap(product,{revision:'R2'})};
+ await assert.rejects(selectedPo({readShared,poId:'PO01',ordinaryOnlyConfirmed:true,selections:[{lineId:'L01',qty:1}]}),TypeError);
+ assert.equal(calls.length,2);
+ await assert.rejects(selected({readShared,selections:[{productId:'../P01',variantId:null,qty:1}]}),TypeError);assert.equal(calls.length,2);
+});
