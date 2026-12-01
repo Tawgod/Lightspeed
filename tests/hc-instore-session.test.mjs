@@ -26,3 +26,37 @@ test('isolated persistent session lifecycle',async t=>{
  await t.test('concurrent logout during employee recheck blocks verification',async()=>{token=(await login()).token;let release,entered;const waiting=new Promise(r=>entered=r),gate=new Promise(r=>release=r);const slow=createHcInstoreSession({...options(),identity:{...identity,checkActive:async id=>{entered();await gate;return identity.checkActive(id);}}});const check=slow.verify(trusted,token);await waiting;assert.equal((await service.logout(trusted,token)).status,'LOGGED_OUT');release();assert.equal((await check).status,'NOT_VERIFIED');});
  }finally{store.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+import {createServer} from 'node:https';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {X509Certificate} from 'node:crypto';
+import {createHcSecureIdentityProvider} from '../timeclock/hcSecureIdentity.js';
+import {createHcSecureIdentityHttp} from '../timeclock/hcSecureIdentityHttp.js';
+import {createHcInstoreTimeclockClient} from '../services/security/hcInstoreTimeclockClient.mjs';
+test('existing Timeclock PIN through native mTLS into shared durable test session',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'hc-session-tls-'));let server,store;
+ try{
+  const ssl=(...args)=>execFileSync('openssl',args,{cwd:dir,stdio:'ignore'});
+  ssl('req','-x509','-newkey','rsa:2048','-nodes','-keyout','ca.key','-out','ca.crt','-days','1','-subj','/CN=Fictional CA');
+  for(const n of ['server','client']){
+   ssl('req','-newkey','rsa:2048','-nodes','-keyout',n+'.key','-out',n+'.csr','-subj','/CN='+n);
+   writeFileSync(join(dir,n+'.ext'),n==='server'?'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n':'extendedKeyUsage=clientAuth\n');
+   ssl('x509','-req','-in',n+'.csr','-CA','ca.crt','-CAkey','ca.key','-CAcreateserial','-out',n+'.crt','-days','1','-extfile',n+'.ext');
+  }
+  const read=n=>readFileSync(join(dir,n)),ca=read('ca.crt'),cert=read('client.crt'),key=read('client.key');
+  const peerFingerprint=new X509Certificate(cert).fingerprint256;
+  const credential='fixture-only-service-credential-00000001',audience='fictional-alpha';
+  const employeeId='9223372036854775807';let active=true,requests=0;
+  const provider=createHcSecureIdentityProvider({environment:{HC_SECURE_IDENTITY_ENABLED:'true',HC_SECURE_IDENTITY_EMPLOYEE_IDS:JSON.stringify([employeeId]),HC_SECURE_IDENTITY_SERVICE_SECRET:credential,HC_SECURE_IDENTITY_THROTTLE_SECRET:'fixture-only-throttle-credential-0000001',HC_SECURE_IDENTITY_AUDIENCE:audience},pinHash:p=>'fictional:'+p,verifyTransport:async({transport})=>transport.authorized===true&&transport.fingerprint===peerFingerprint,pool:{async query(q){if(q.text.startsWith('INSERT'))return {rowCount:1,rows:[{admitted:true}]};return active&&q.values[0]===employeeId&&(q.values.length===1||q.values[1]==='fictional:1234')?{rowCount:1,rows:[{id:employeeId,active:true}]}:{rowCount:0,rows:[]};}}});
+  const handler=createHcSecureIdentityHttp({enabled:true,provider,peerFingerprint});
+  server=createServer({key:read('server.key'),cert:read('server.crt'),ca,requestCert:true,rejectUnauthorized:true},(req,res)=>{requests++;handler(req,res);});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const client=createHcInstoreTimeclockClient({enabled:true,origin:'https://127.0.0.1:'+server.address().port,ca,cert,key,credential,audience});
+  const path=join(dir,'sessions.db'),trusted={},scope={tenant:'fictional',environment:'test',site:'shop',device:'desk',audience:'tools',generation:'1'};
+  store=storeAt(path);const options=()=>({enabled:true,identity:client,store,verifyContext:async req=>req===trusted?scope:null,admitLogin:async()=>true});let session=createHcInstoreSession(options()),token;
+  await t.test('untrusted request does not reach Timeclock, invalid PIN denied',async()=>{assert.equal((await session.login({}, {employeeId,pin:'1234'})).status,'NOT_VERIFIED');assert.equal(requests,0);assert.equal((await session.login(trusted,{employeeId,pin:'9999'})).status,'NOT_VERIFIED');assert.equal(requests,1);});
+  await t.test('actual identity path creates session and rechecks active on reuse after reopen',async()=>{const r=await session.login(trusted,{employeeId,pin:'1234'});assert.equal(r.status,'AUTHENTICATED');assert.equal(r.employee.id,employeeId);token=r.token;store.close();store=storeAt(path);session=createHcInstoreSession(options());assert.equal((await session.verify(trusted,token)).employee.id,employeeId);assert.equal(requests,3);});
+  await t.test('Timeclock current employee denial permanently revokes the test session',async()=>{active=false;assert.equal((await session.verify(trusted,token)).status,'NOT_VERIFIED');active=true;assert.equal((await session.verify(trusted,token)).status,'NOT_VERIFIED');assert.equal(requests,4);});
+ }finally{if(server)await new Promise(resolve=>server.close(resolve));store?.close();rmSync(dir,{recursive:true,force:true});}
+});
