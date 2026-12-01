@@ -282,8 +282,9 @@ export function mountSplitSharedReview({root,get}={}) {
   base.addEventListener('change',()=>{if(destroyed)return;baseId=combineIds.size>=2&&combineIds.has(base.value)?base.value:'';updateCombine();});
   const clearOrders=()=>{clearCombine();selectedCustomer=null;orderResult=null;customerLabel.textContent='Select a customer';resetSelect(sale,'Select order');credit.textContent='Customer credit: not reviewed';lines.replaceChildren();};
   const clearAll=()=>{searchResult=null;resetSelect(customer,'Select customer');clearOrders();};
+  const clearPrivate=()=>{query.value='';clearAll();};
   const message=e=>({SESSION_REQUIRED:'Session required. Sign in through the shared employee session.',FORBIDDEN:'Access denied. Ask a manager if access is needed.',REVISION_CHANGED:'Order information changed. Search again.',IDENTITY_MISMATCH:'Order identity could not be verified. Search again.',INVALID_QUERY:'Enter a valid customer name.',INVALID_SHARED_RESPONSE:'Shared response could not be verified.'})[e?.code]||'Shared information unavailable. Try again when service is available.';
-  const invalidate=e=>{clearAll();status.textContent=message(e);};
+  const invalidate=e=>{clearPrivate();status.textContent=message(e);};
   const isAccessFailure=e=>['SESSION_REQUIRED','FORBIDDEN','REVISION_CHANGED','IDENTITY_MISMATCH','INVALID_SHARED_RESPONSE'].includes(e?.code);
   clearAll();
   async function search(value){
@@ -353,7 +354,7 @@ export function mountSplitSharedReview({root,get}={}) {
   query.addEventListener('input',()=>{if(destroyed)return;++generation;clearAll();status.textContent='Search for a customer.';});
   customer.addEventListener('change',()=>{void selectCustomer(customer.value);});
   sale.addEventListener('change',()=>{void selectOrder(sale.value);});
-  return Object.freeze({search,selectCustomer,selectOrder,clear(){if(destroyed)return;++generation;clearAll();status.textContent='Search for a customer.';},destroy(){if(destroyed)return;destroyed=true;++generation;clearAll();root.replaceChildren();}});
+  return Object.freeze({search,selectCustomer,selectOrder,clear(){if(destroyed)return;++generation;clearPrivate();status.textContent='Search for a customer.';},destroy(){if(destroyed)return;destroyed=true;++generation;clearPrivate();status.textContent='';root.replaceChildren();}});
 }
 
 // Existing isolated fixture route may explicitly render the shared review UI
