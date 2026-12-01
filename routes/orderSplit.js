@@ -152,6 +152,78 @@ export function createSplitFixtureRouter({ enabled = false } = {}) {
   return router;
 }
 
+// Consumes the Core hc.alpha.read/1 projection through an injected, approved
+// same-session GET adapter. No URL, credentials, identity or vendor transport.
+// Unmounted; the caller owns actual Security admission and runtime composition.
+export function createSplitSharedReadConsumer({ get } = {}) {
+  if (typeof get !== 'function') throw new TypeError('Shared GET adapter required.');
+  const id = x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(x);
+  const utc = x => typeof x === 'string' && Number.isFinite(Date.parse(x)) && new Date(x).toISOString() === x;
+  const decimal = x => typeof x === 'string' && /^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(x);
+  const fail = code => { throw Object.assign(new Error(code), {code}); };
+  const exact = x => { if (!id(x)) fail('INVALID_ID'); return x; };
+  const source = x => typeof x?.sourceRevision === 'string' && x.sourceRevision.trim() && utc(x.observedAt);
+  const distinct = (rows,key) => Array.isArray(rows) && rows.length <= 500 && rows.every(x=>id(x?.[key])) && new Set(rows.map(x=>x[key])).size===rows.length;
+  async function read(path) {
+    const response = await get('/api/hc/v1' + path);
+    if (response?.status === 401) fail('SESSION_REQUIRED');
+    if (response?.status === 403) fail('FORBIDDEN');
+    if (response?.status !== 200) fail('READ_UNAVAILABLE');
+    const e = response.body;
+    if (e?.version !== 'hc.alpha.read/1' || e.readOnly !== true || typeof e.revision !== 'string' || !e.revision.trim() || typeof e.complete !== 'boolean' || !utc(e.observedAt) || !Object.hasOwn(e,'data') || Object.hasOwn(e,'error')) fail('INVALID_SHARED_RESPONSE');
+    return e;
+  }
+  const customer = x => ({customerId:x.customerId,displayName:typeof x.name==='string'&&x.name.trim()?x.name:'Name unavailable'});
+  return Object.freeze({
+    async searchCustomers(query) {
+      if (typeof query !== 'string' || !query.trim() || query.length > 256 || /[\u0000-\u001f\u007f]/u.test(query)) fail('INVALID_QUERY');
+      const e=await read('/customers/search?q='+encodeURIComponent(query)+'&limit=100');
+      if (!distinct(e.data,'customerId')) fail('INVALID_SHARED_RESPONSE');
+      return {revision:e.revision,observedAt:e.observedAt,complete:e.complete,customers:e.data.map(customer).sort((a,b)=>a.displayName.localeCompare(b.displayName)||a.customerId.localeCompare(b.customerId)),requiresSelection:true,executionEnabled:false};
+    },
+    async customerOrders(customerId) {
+      exact(customerId);
+      const c=await read('/customers/'+customerId);
+      if(c.data?.customerId!==customerId) fail('IDENTITY_MISMATCH');
+      const e=await read('/sales/search?customerId='+customerId+'&limit=100');
+      if(c.revision!==e.revision) fail('REVISION_CHANGED');
+      if(!distinct(e.data,'saleId')||e.data.some(x=>x.customerId!==customerId)) fail('IDENTITY_MISMATCH');
+      const orders=e.data.map(x=>({saleId:x.saleId,customerId,invoiceNumber:typeof x.invoiceNumber==='string'?x.invoiceNumber:null,state:typeof x.state==='string'?x.state:null,status:typeof x.status==='string'?x.status:null,eligibility:'unverified'}));
+      // State labels are not evidence of action eligibility. Exclude known
+      // terminal states from the candidate list without treating others as safe.
+      const candidates=orders.filter(x=>![x.state,x.status].some(v=>['closed','voided','completed','cancelled','canceled','return'].includes(String(v).toLowerCase())));
+      return {customer:customer(c.data),revision:e.revision,observedAt:e.observedAt,complete:c.complete&&e.complete,orders:candidates,executionEnabled:false};
+    },
+    async orderDetail(customerId,saleId,expectedRevision) {
+      exact(customerId);exact(saleId);
+      if(typeof expectedRevision!=='string'||!expectedRevision.trim())fail('REVISION_REQUIRED');
+      const s=await read('/sales/'+saleId);
+      if(s.revision!==expectedRevision)fail('REVISION_CHANGED');
+      if(s.data?.saleId!==saleId||s.data?.customerId!==customerId||!source(s.data)||!distinct(s.data.lines,'lineId'))fail('IDENTITY_MISMATCH');
+      const f=await read('/sales/'+saleId+'/fulfillments');
+      if(f.revision!==expectedRevision)fail('REVISION_CHANGED');
+      if(!distinct(f.data,'fulfillmentId')||f.data.some(x=>x.saleId!==saleId||!source(x)))fail('IDENTITY_MISMATCH');
+      const lines=s.data.lines.map(x=>{
+        if(!id(x.productId)||!(x.variantId===null||id(x.variantId))||!(x.quantity===null||decimal(x.quantity)))fail('INVALID_SHARED_RESPONSE');
+        return {lineId:x.lineId,productId:x.productId,variantId:x.variantId,quantity:x.quantity,unit:typeof x.unit==='string'?x.unit:null,fulfilled:null,outstanding:null,quantityStatus:'unknown'};
+      });
+      return {saleId,customerId,revision:s.revision,sourceRevision:s.data.sourceRevision,observedAt:s.data.observedAt,complete:s.complete&&f.complete,lines,fulfillmentCount:f.data.length,eligibility:'unverified',executionEnabled:false};
+    },
+    async customerCredit(customerId,expectedRevision) {
+      exact(customerId);
+      if(typeof expectedRevision!=='string'||!expectedRevision.trim())fail('REVISION_REQUIRED');
+      const e=await read('/customers/'+customerId+'/credit'), x=e.data;
+      if(e.revision!==expectedRevision)fail('REVISION_CHANGED');
+      if(x?.customerId!==customerId||!source(x))fail('IDENTITY_MISMATCH');
+      const b=x.balance;
+      if(x.balanceStatus==='VERIFIED'&&e.complete&&decimal(b?.amount)&&/^[A-Z]{3}$/.test(b?.currency)&&typeof b.basis==='string'&&b.basis.trim())return {status:'VERIFIED',amount:b.amount,currency:b.currency,basis:b.basis,sourceRevision:x.sourceRevision,observedAt:x.observedAt,executionEnabled:false};
+      if(['UNKNOWN','UNAVAILABLE'].includes(x.balanceStatus)&&b===null&&!e.complete)return {status:x.balanceStatus,amount:null,currency:null,executionEnabled:false};
+      if(x.balanceStatus==='VERIFIED'&&!e.complete&&decimal(b?.amount)&&/^[A-Z]{3}$/.test(b?.currency)&&typeof b.basis==='string'&&b.basis.trim())return {status:'UNKNOWN',amount:null,currency:null,executionEnabled:false};
+      fail('INVALID_SHARED_RESPONSE');
+    }
+  });
+}
+
 export function createOrderSplitRouter({ domain, token }) {
   const router = express.Router();
 
