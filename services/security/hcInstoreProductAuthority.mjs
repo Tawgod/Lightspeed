@@ -1,4 +1,4 @@
-// Isolated product and Catalog lookup consumer of the canonical shared session. No route or live grants.
+// Isolated product, Catalog lookup and Inventory read consumer of the canonical shared session. No route or live grants.
 import {randomBytes} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
 const operation='catalog.product.read';
@@ -41,6 +41,19 @@ function lookupData(op,input,data){
   default:return false;
  }
 }
+const inventoryFields=['productId','variantId','outletId','quantity','unit','asOf','wholesaleValue','retailValue'];
+const utc=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
+const decimal=x=>typeof x==='string'&&/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(x);
+const inventoryMoney=x=>x===null||exact(x,moneyKeys)&&decimal(x.amount)&&typeof x.currency==='string'&&/^[A-Z]{3}$/.test(x.currency)&&queryText(x.basis);
+function inventoryProjection(p,t,g){
+ if(!exact(p,['revision','complete','observedAt','data'])||p.revision!==g.scope.revision||typeof p.complete!=='boolean'||!utc(p.observedAt))return false;
+ const d=p.data;
+ if(!known(d,inventoryFields)||!inventoryFields.slice(0,6).every(k=>Object.hasOwn(d,k))||!Object.keys(d).every(k=>g.fields.includes(k))||d.productId!==t.id||d.variantId!==t.variantId||d.outletId!==g.scope.location||!id(d.outletId))return false;
+ if(d.unit!==null&&!queryText(d.unit)||d.asOf!==null&&(!utc(d.asOf)||Date.parse(d.asOf)>Date.parse(p.observedAt)))return false;
+ if(d.quantity===null){if(p.complete||['wholesaleValue','retailValue'].some(k=>Object.hasOwn(d,k)&&d[k]!==null))return false;}
+ else if(!decimal(d.quantity)||!queryText(d.unit)||!utc(d.asOf))return false;
+ return ['wholesaleValue','retailValue'].every(k=>!Object.hasOwn(d,k)||inventoryMoney(d[k]));
+}
 const scope=x=>exact(x,coreKeys)&&coreKeys.every(k=>literal(x[k]))&&x.environment==='test';
 const context=x=>exact(x,contextKeys)&&contextKeys.every(k=>literal(x[k]))&&x.environment==='test';
 function permits(data,t,g){
@@ -69,7 +82,7 @@ function permits(data,t,g){
 // readScope and readGrant are trusted server-only adapters. They must independently
 // read current admitted source and policy, not echo client input or cached grants.
 // bindRequest is one-shot, per incoming request; discard it after response.
-export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant}={}){
+export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant,readInventoryScope,readInventoryGrant,readInventoryEvidence}={}){
  const ready=enabled===true&&typeof session?.verify==='function'&&typeof readScope==='function'&&typeof readGrant==='function';
  return Object.freeze({bindRequest(req,token){
   let initial,initialRoute,candidateGrants,stage='new',failure=null,approved=null;
@@ -83,10 +96,12 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    if(s?.status!=='AUTHENTICATED')return fail('SESSION_REQUIRED');
    if(!employee(s.employee?.id)||s.employee.active!==true||!context(s.scope))return fail();
    const ctx=structuredClone(s.scope),actor=s.employee.id;
-   const mapped=structuredClone(await readScope({employeeId:actor,context:structuredClone(ctx)}));
+   const inventory=route==='inventory.read';
+   if(inventory&&[readInventoryScope,readInventoryGrant,readInventoryEvidence].some(f=>typeof f!=='function'))return fail('UNAVAILABLE');
+   const mapped=structuredClone(await (inventory?readInventoryScope:readScope)({employeeId:actor,context:structuredClone(ctx)}));
    if(mapped===null||mapped===undefined)return fail('UNAVAILABLE');
    if(!exact(mapped,['site','scope'])||mapped.site!==ctx.site||!scope(mapped.scope)||mapped.scope.tenant!==ctx.tenant)return fail();
-   const query={employeeId:actor,context:ctx,scope:mapped.scope,operation,target:structuredClone(t)};
+   const query={employeeId:actor,context:ctx,scope:mapped.scope,operation:inventory?'inventory.snapshot.read':operation,target:structuredClone(t)};
    let g;
    if(lookupOps.has(route)){
     if(typeof readQueryGrant!=='function')return fail('UNAVAILABLE');
@@ -96,6 +111,10 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
     // FULL_QUERY is independently resolved coverage of the exact query universe,
     // including existence, status and completeness. A candidate grant alone is insufficient.
     if(!exact(g,[...Object.keys(request),'revision','allowed','restricted','visibility'])||!Object.keys(request).every(k=>equal(g[k],request[k]))||!literal(g.revision)||g.allowed!==true||g.restricted!==false||g.visibility!=='FULL_QUERY')return fail();
+   }else if(inventory){
+    g=structuredClone(await readInventoryGrant(structuredClone(query)));
+    if(g==null)return fail('UNAVAILABLE');
+    if(!exact(g,[...Object.keys(query),'revision','allowed','restricted','fields'])||!Object.keys(query).every(k=>equal(g[k],query[k]))||!literal(g.revision)||g.allowed!==true||g.restricted!==false||!unique(g.fields,k=>inventoryFields.includes(k))||!inventoryFields.slice(0,6).every(k=>g.fields.includes(k)))return fail();
    }else{
     g=await targetGrant(query);if(!g)return null;
    }
@@ -123,18 +142,26 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
   const result=()=>({binding,scope:structuredClone(initial.scope)});
   async function authorize(request,q){
    try{
-    if(failure||request!==req||!(q?.operation==='product.read'?target(q.input):queryInput(q?.operation,q?.input)))return fail();
+    if(failure||request!==req||!(['product.read','inventory.read'].includes(q?.operation)?target(q.input):queryInput(q?.operation,q?.input)))return fail();
     const phase=q.phase,t=structuredClone(q.input);
     if(phase==='before'){
      if(stage!=='new'||q.previous!==null)return fail();
      initialRoute=q.operation;
     }else if(q.operation!==initialRoute||!matches(q.previous)||!equal(t,initial.target))return fail();
-    if(phase==='provider'&&(lookupOps.has(initialRoute)||!['before','provider'].includes(stage))||phase==='beforeAdmission'&&stage!==(lookupOps.has(initialRoute)?'before':'provider')||phase==='disclose'&&stage!=='projected'||!['before','provider','beforeAdmission','disclose'].includes(phase))return fail();
+    if(phase==='provider'&&(lookupOps.has(initialRoute)||!['before','provider'].includes(stage))||phase==='beforeAdmission'&&stage!==(lookupOps.has(initialRoute)?'before':'provider')||phase==='disclose'&&stage!==(initialRoute==='inventory.read'?'beforeAdmission':'projected')||!['before','provider','beforeAdmission','disclose'].includes(phase))return fail();
     const g=await current(t,initialRoute);if(!g)return null;
     if(phase==='disclose'){
      const p=q.projection;
      if(!exact(p,['revision','complete','observedAt','data']))return fail();
-     if(lookupOps.has(initialRoute)){
+     if(initialRoute==='inventory.read'){
+      const detached=structuredClone(p);
+      if(!inventoryProjection(detached,t,g))return fail();
+      // Inventory-owned independent current observation, not an echo of p.
+      const e=structuredClone(await readInventoryEvidence({scope:structuredClone(g.scope),target:structuredClone(t)}));
+      if(e==null)return fail('UNAVAILABLE');
+      if(!exact(e,['verified','scope','projection'])||e.verified!==true||!equal(e.scope,g.scope)||!equal(e.projection,detached))return fail();
+      if(!await current(t,initialRoute))return null;
+     }else if(lookupOps.has(initialRoute)){
       if(p.revision!==g.scope.revision||p.complete!==approved.complete||typeof p.observedAt!=='string'||new Date(p.observedAt).toISOString()!==p.observedAt||!equal(p.data,approved)||!await checkCandidates(p.data,g))return fail();
      }else if(!equal(p,approved)||!permits(p.data,t,g))return fail();
     }
@@ -143,7 +170,7 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
   }
   async function authorizeProjection(q){
    try{
-    if(failure||stage!=='beforeAdmission'||q?.operation!==initialRoute||!equal(q.input,initial.target)||!matches(q.authority)){fail();return false;}
+    if(failure||initialRoute==='inventory.read'||stage!=='beforeAdmission'||q?.operation!==initialRoute||!equal(q.input,initial.target)||!matches(q.authority)){fail();return false;}
     if(lookupOps.has(initialRoute)){
      const data=structuredClone(q.data),g=await current(initial.target,initialRoute);
      if(!g||!await checkCandidates(data,g)){fail();return false;}
