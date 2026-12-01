@@ -5,12 +5,17 @@ import {productCompleteness} from './completeness.js';
 
 // Keep PIN and signed session strictly in this review window's memory.
 // Never write credentials to extension storage or send them to suppliers.
-const SCANNER_API='https://special-orders-test-production.up.railway.app/api/scanner';
+// Alpha admission pending. Chrome Addon owns route configuration and shared session.
+ // Keep capture/local review available; never issue legacy requests or collect a PIN.
+ async function scannerRequest(){throw new Error('Shared Scanner service unavailable in this candidate.');}
 const signInForm=document.getElementById('employee-sign-in');
 const pinField=document.getElementById('employee-pin');
 const employeeStatus=document.getElementById('employee-status');
 const signInButton=document.getElementById('sign-in');
 const signOutButton=document.getElementById('sign-out');
+pinField.disabled=true;
+signInButton.disabled=true;
+employeeStatus.textContent='Shared employee access is not connected. Local supplier capture only.';
 let scannerSession=null;
 let draftAvailable=false;
 let supplierRecords=[];
@@ -36,14 +41,14 @@ async function loadProductProposals(){
   if(!scannerSession || scannerSession.expiresAt<=Date.now()){proposalList.textContent='Sign in to view proposed items.';return;}
   proposalList.textContent='Loading…';
   try{
-    const response=await fetch(SCANNER_API+'/product-proposals',{cache:'no-store',headers:{Authorization:'Bearer '+scannerSession.token}});
+    const response=await scannerRequest('/product-proposals',{cache:'no-store',headers:{Authorization:'Bearer '+scannerSession.token}});
     if(!response.ok)throw new Error('Could not load product review queue ('+response.status+').');
     const data=await response.json();
     proposalList.replaceChildren();
     if(!data.proposals?.length){proposalList.textContent='No pending product proposals.';return;}
     let testEnabled=false;
     try{
-      const capability=await fetch(SCANNER_API+'/product-test-creation/status',{
+      const capability=await scannerRequest('/product-test-creation/status',{
         cache:'no-store',headers:{Authorization:'Bearer '+scannerSession.token}});
       if(capability.ok)testEnabled=(await capability.json()).enabled===true;
     }catch{}
@@ -63,7 +68,7 @@ async function loadProductProposals(){
           action.disabled=true;
           proposalStatus.textContent='Checking duplicates and testing product creation…';
           try{
-            const response=await fetch(SCANNER_API+'/product-proposals/'+entry.id+'/test-create',{
+            const response=await scannerRequest('/product-proposals/'+entry.id+'/test-create',{
               method:'POST',cache:'no-store',
               headers:{'Content-Type':'application/json',Authorization:'Bearer '+scannerSession.token},
               body:JSON.stringify({confirmation:'CREATE TEST PRODUCT',expectedSku:entry.product_sku||entry.supplier_sku||''})
@@ -90,7 +95,7 @@ submitProposalButton.addEventListener('click',async()=>{
   submitProposalButton.disabled=true;
   proposalStatus.textContent='Rechecking duplicates and submitting review request…';
   try{
-    const response=await fetch(SCANNER_API+'/product-proposals',{
+    const response=await scannerRequest('/product-proposals',{
       method:'POST',cache:'no-store',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+scannerSession.token},
       body:JSON.stringify({supplierId,product,sourceUrl})
@@ -114,7 +119,7 @@ function resolveSupplier(){
 async function lookupSuppliers(){
   if(!scannerSession||scannerSession.expiresAt<=Date.now())return;
   try{
-    const response=await fetch(SCANNER_API+'/suppliers',{headers:{Authorization:'Bearer '+scannerSession.token},cache:'no-store'});
+    const response=await scannerRequest('/suppliers',{headers:{Authorization:'Bearer '+scannerSession.token},cache:'no-store'});
     if(!response.ok)throw new Error('Supplier lookup failed ('+response.status+')');
     const result=await response.json();
     supplierRecords=Array.isArray(result.suppliers)?result.suppliers:[];
@@ -156,7 +161,7 @@ signInForm.addEventListener('submit',async event=>{
   signInButton.disabled=true;
   employeeStatus.textContent='Verifying employee…';
   try {
-    const response=await fetch(SCANNER_API+'/session',{
+    const response=await scannerRequest('/session',{
       method:'POST',cache:'no-store',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({pin})
@@ -218,7 +223,7 @@ async function loadPreorderCampaigns(){
   if(!scannerSession||scannerSession.expiresAt<=Date.now()){preorderStatus.textContent='Sign in to load campaigns.';return;}
   preorderStatus.textContent='Loading available campaigns…';
   try{
-    const response=await fetch(SCANNER_API+'/preorder-campaigns',{headers:{Authorization:'Bearer '+scannerSession.token},cache:'no-store'});
+    const response=await scannerRequest('/preorder-campaigns',{headers:{Authorization:'Bearer '+scannerSession.token},cache:'no-store'});
     if(!response.ok)throw new Error('Could not retrieve campaigns ('+response.status+').');
     const result=await response.json();
     verifiedCampaigns=Array.isArray(result.campaigns)?result.campaigns:[];
@@ -242,7 +247,7 @@ async function refreshStagedItems(){
   panel.replaceChildren();
   if(!preorderSelect.value||!scannerSession)return;
   try{
-    const response=await fetch(SCANNER_API+'/preorder-campaigns/'+encodeURIComponent(preorderSelect.value)+'/staged',{
+    const response=await scannerRequest('/preorder-campaigns/'+encodeURIComponent(preorderSelect.value)+'/staged',{
       headers:{Authorization:'Bearer '+scannerSession.token},cache:'no-store'
     });
     if(!response.ok)throw new Error('Staged items could not be loaded.');
@@ -271,7 +276,7 @@ stagePreorderButton.addEventListener('click',async()=>{
   if(!campaign){preorderStatus.textContent='Select a valid existing campaign.';return;}
   const draft=(await chrome.storage.local.get('scannerDraft')).scannerDraft;
   try{
-    const response=await fetch(SCANNER_API+'/preorder-campaigns/'+encodeURIComponent(preorderSelect.value)+'/staged',{
+    const response=await scannerRequest('/preorder-campaigns/'+encodeURIComponent(preorderSelect.value)+'/staged',{
       method:'POST',cache:'no-store',
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+scannerSession.token},
       body:JSON.stringify({supplierId:supplierVerifiedId,product:currentProduct(),sourceUrl:draft?.sourceUrl||''})
@@ -453,7 +458,7 @@ async function checkExistingProducts(){
     const product=currentProduct();
     // Search all supplier associations, not just the selected supplier, to avoid duplicate products.
     const body=toSpecialOrderMatchRequest(product);
-    const response=await fetch(SCANNER_API+'/matches',{
+    const response=await scannerRequest('/matches',{
       method:'POST',cache:'no-store',
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+scannerSession.token},
       body:JSON.stringify(body)
