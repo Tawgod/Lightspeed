@@ -305,6 +305,20 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
   });
 }
 
+// Existing single-request schema: Discord reactions may create/cancel an
+// unallocated open request only. Re-add or allocated/terminal changes require
+// explicit employee review; this is not a shared permission or receipt service.
+export function planGwDiscordReaction({action,campaign,request=null,hasAllocation=false,now}={}){
+ if(!['ADD','REMOVE'].includes(action)||!Number.isFinite(now)||typeof hasAllocation!=='boolean')return 'REVIEW';
+ if(request&&request.status==='CANCELLED'&&action==='REMOVE')return hasAllocation?'REVIEW':'NOOP';
+ if(!request&&action==='REMOVE')return 'NOOP';
+ if(request?.status==='REQUESTED'&&!hasAllocation&&action==='ADD')return 'NOOP';
+ if(hasAllocation||request&&request.status!=='REQUESTED')return 'REVIEW';
+ const cutoff=campaign?.orderDueAt==null?NaN:new Date(campaign.orderDueAt).getTime();
+ if(campaign?.status!=='OPEN'||campaign.submissionStatus!=='NOT_SUBMITTED'||!Number.isFinite(cutoff)||now>=cutoff)return 'REVIEW';
+ return action==='ADD'?'CREATE':'CANCEL';
+}
+
 // Pure feature settings helpers: no persistence, provider calls or authority.
 export function orderSnoozeUntil({now,amount,unit}) {
   if(typeof now!=='number'||!Number.isFinite(now)||!Number.isInteger(amount)||amount<1||amount>365||!['days','weeks','months'].includes(unit))throw Error('Invalid snooze duration');
@@ -2115,58 +2129,81 @@ export function createSpecialOrdersRouter({
 
   router.post('/preorders/gw/discord-reaction', requireDb, async (req,res)=>{
     const body=req.body||{};
-    const messageId=String(body.message_id||'').trim();
-    const discordUserId=String(body.discord_user_id||'').trim();
-    const discordUsername=String(body.discord_username||'').trim();
-    const action=String(body.action||'').toUpperCase();
-    if(!messageId||!discordUserId||!['ADD','REMOVE'].includes(action))return res.status(400).json({error:'message_id, discord_user_id, and ADD/REMOVE action are required.'});
-    const mapped=await pool.query(
-      "SELECT m.*,pp.item_description,pp.gw_single_item_name,pp.gw_case_pack_size FROM preorder_discord_messages m JOIN preorder_products pp ON pp.id=m.preorder_product_id WHERE m.message_id=$1",
-      [messageId]
-    );
-    const m=mapped.rows[0];
-    if(!m)return res.status(404).json({error:'Discord message is not mapped to a GW preorder item.'});
-    const customerResult=await pool.query("SELECT id,name,discord_user_id FROM customers WHERE discord_user_id=$1 LIMIT 1",[discordUserId]);
-    const customer=customerResult.rows[0]||null;
-    await pool.query(
-      "INSERT INTO preorder_discord_reactions (preorder_campaign_id,preorder_product_id,message_id,discord_user_id,discord_username,customer_id,action) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-      [m.preorder_campaign_id,m.preorder_product_id,messageId,discordUserId,discordUsername||null,customer?.id||null,action]
-    );
-    if(!customer)return res.status(202).json({ok:true,matched_customer:false});
-    const sourceKey='discord-gw:'+messageId+':'+discordUserId;
-    if(action==='ADD'){
-      await pool.query(
-        "INSERT INTO preorder_requests (preorder_product_id,customer_id,requested_quantity,status,notes,source_key) VALUES ($1,$2,1,'REQUESTED',$3,$4) "+
-        "ON CONFLICT (source_key) DO UPDATE SET status='REQUESTED',requested_quantity=1,notes=EXCLUDED.notes",
-        [m.preorder_product_id,customer.id,'Discord reaction by '+(discordUsername||discordUserId),sourceKey]
+    const messageId=body.message_id;
+    const discordUserId=body.discord_user_id;
+    const snowflake=v=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v);
+    const discordUsername=typeof body.discord_username==='string'?body.discord_username.trim().slice(0,256):'';
+    const action=typeof body.action==='string'?body.action.toUpperCase():'';
+    if(!snowflake(messageId)||!snowflake(discordUserId)||!['ADD','REMOVE'].includes(action))return res.status(400).json({error:'Exact message_id, discord_user_id, and ADD/REMOVE action are required.'});
+    let client;
+    try{
+      client=await pool.connect();
+      await client.query('BEGIN');
+      // Serialize with the existing product/campaign allocation transaction.
+      const mapped=await client.query(
+        "SELECT m.*,pp.item_description,pp.gw_single_item_name,pp.gw_case_pack_size,pc.status AS campaign_status,pc.external_submission_status,pc.order_due_at FROM preorder_discord_messages m JOIN preorder_products pp ON pp.id=m.preorder_product_id AND pp.preorder_campaign_id=m.preorder_campaign_id JOIN preorder_campaigns pc ON pc.id=m.preorder_campaign_id AND pc.campaign_type='GW_WEEKLY' WHERE m.message_id=$1 FOR UPDATE OF pp,pc",
+        [messageId]
       );
-      await pool.query(
-        "INSERT INTO notifications (preorder_campaign_id,customer_id,channel,recipient,status,message,not_before) "+
-        "VALUES ($1,$2,'DISCORD_GW_ORDER_CONFIRMATION',$3,'PENDING','GW preorder confirmation',now()+interval '10 minutes') "+
-        "ON CONFLICT (preorder_campaign_id,customer_id,channel) WHERE preorder_campaign_id IS NOT NULL AND customer_id IS NOT NULL AND channel='DISCORD_GW_ORDER_CONFIRMATION' AND status IN ('PENDING','QUEUED') "+
-        "DO UPDATE SET status='PENDING',not_before=now()+interval '10 minutes',error=NULL",
-        [m.preorder_campaign_id,customer.id,discordUserId]
+      const m=mapped.rows[0];
+      if(!m){await client.query('ROLLBACK');return res.status(404).json({error:'Discord message is not mapped to a GW preorder item.'});}
+      const customerResult=await client.query("SELECT id,name,discord_user_id FROM customers WHERE discord_user_id=$1 LIMIT 2",[discordUserId]);
+      const customer=customerResult.rows.length===1?customerResult.rows[0]:null;
+      await client.query(
+        "INSERT INTO preorder_discord_reactions (preorder_campaign_id,preorder_product_id,message_id,discord_user_id,discord_username,customer_id,action) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        [m.preorder_campaign_id,m.preorder_product_id,messageId,discordUserId,discordUsername||null,customer?.id||null,action]
       );
-    }else{
-      const priorConfirmation=await pool.query(
-        "SELECT id FROM notifications WHERE preorder_campaign_id=$1 AND customer_id=$2 AND channel='DISCORD_GW_ORDER_CONFIRMATION' AND status='SENT' LIMIT 1",
-        [m.preorder_campaign_id,customer.id]
-      );
-      await pool.query("UPDATE preorder_requests SET status='CANCELLED',notes=COALESCE(notes,'')||' | Discord reaction removed' WHERE source_key=$1",[sourceKey]);
-      if(priorConfirmation.rows[0]){
-        const removed=(m.gw_case_pack_size>1?(m.gw_single_item_name||m.item_description):m.item_description);
-        await pool.query(
-          "INSERT INTO notifications (preorder_campaign_id,customer_id,channel,recipient,status,message,metadata,not_before) "+
-          "VALUES ($1,$2,'DISCORD_GW_ORDER_UPDATE',$3,'PENDING','GW preorder update',$4::jsonb,now()) "+
-          "ON CONFLICT (preorder_campaign_id,customer_id,channel) WHERE preorder_campaign_id IS NOT NULL AND customer_id IS NOT NULL AND channel='DISCORD_GW_ORDER_UPDATE' AND status IN ('PENDING','QUEUED') "+
-          "DO UPDATE SET status='PENDING',metadata=EXCLUDED.metadata,not_before=now(),error=NULL",
-          [m.preorder_campaign_id,customer.id,discordUserId,JSON.stringify({removed_item:removed})]
+      if(!customer){await client.query('COMMIT');return res.status(202).json({ok:true,matched_customer:false,review_required:true,reason:customerResult.rows.length?'AMBIGUOUS_CUSTOMER':'CUSTOMER_NOT_LINKED'});}
+      const sourceKey='discord-gw:'+messageId+':'+discordUserId;
+      const prior=await client.query('SELECT id,customer_id,preorder_product_id,status FROM preorder_requests WHERE source_key=$1 FOR UPDATE',[sourceKey]);
+      const request=prior.rows[0]||null;
+      const same=(a,b)=>String(a)===String(b);
+      const mismatched=request&&(!same(request.customer_id,customer.id)||!same(request.preorder_product_id,m.preorder_product_id));
+      const allocations=request?await client.query('SELECT id FROM preorder_allocations WHERE preorder_request_id=$1 FOR UPDATE',[request.id]):{rows:[]};
+      const decision=mismatched?'REVIEW':planGwDiscordReaction({action,campaign:{status:m.campaign_status,submissionStatus:m.external_submission_status,orderDueAt:m.order_due_at},request,hasAllocation:allocations.rows.length>0,now:Date.now()});
+      if(decision==='REVIEW'||decision==='NOOP'){
+        await client.query('COMMIT');
+        return res.status(decision==='REVIEW'?202:200).json({ok:true,matched_customer:true,customer_id:customer.id,action,review_required:decision==='REVIEW',changed:false});
+      }
+      if(decision==='CREATE'){
+        const created=await client.query(
+          "INSERT INTO preorder_requests (preorder_product_id,customer_id,requested_quantity,status,notes,source_key) VALUES ($1,$2,1,'REQUESTED',$3,$4) ON CONFLICT (source_key) DO NOTHING RETURNING id",
+          [m.preorder_product_id,customer.id,'Discord reaction by '+(discordUsername||discordUserId),sourceKey]
+        );
+        if(created.rows.length!==1)throw Error('Concurrent reaction state changed; review required.');
+        await client.query(
+          "INSERT INTO notifications (preorder_campaign_id,customer_id,channel,recipient,status,message,not_before) "+
+          "VALUES ($1,$2,'DISCORD_GW_ORDER_CONFIRMATION',$3,'PENDING','GW preorder confirmation',now()+interval '10 minutes') "+
+          "ON CONFLICT (preorder_campaign_id,customer_id,channel) WHERE preorder_campaign_id IS NOT NULL AND customer_id IS NOT NULL AND channel='DISCORD_GW_ORDER_CONFIRMATION' AND status IN ('PENDING','QUEUED') "+
+          "DO UPDATE SET status='PENDING',not_before=now()+interval '10 minutes',error=NULL",
+          [m.preorder_campaign_id,customer.id,discordUserId]
         );
       }else{
-        await pool.query("UPDATE notifications SET status='SUPPRESSED',suppression_reason='No current items after pre-confirmation removal',suppressed_at=now() WHERE preorder_campaign_id=$1 AND customer_id=$2 AND channel='DISCORD_GW_ORDER_CONFIRMATION' AND status IN ('PENDING','QUEUED') AND NOT EXISTS (SELECT 1 FROM preorder_requests pr JOIN preorder_products pp ON pp.id=pr.preorder_product_id WHERE pp.preorder_campaign_id=$1 AND pr.customer_id=$2 AND pr.status='REQUESTED')",[m.preorder_campaign_id,customer.id]);
+        const cancelled=await client.query("UPDATE preorder_requests SET status='CANCELLED',notes=COALESCE(notes,'')||' | Discord reaction removed' WHERE id=$1 AND status='REQUESTED' AND NOT EXISTS (SELECT 1 FROM preorder_allocations pa WHERE pa.preorder_request_id=preorder_requests.id) RETURNING id",[request.id]);
+        if(cancelled.rows.length!==1)throw Error('Concurrent request state changed; review required.');
+        const priorConfirmation=await client.query(
+          "SELECT id FROM notifications WHERE preorder_campaign_id=$1 AND customer_id=$2 AND channel='DISCORD_GW_ORDER_CONFIRMATION' AND status='SENT' LIMIT 1",
+          [m.preorder_campaign_id,customer.id]
+        );
+        if(priorConfirmation.rows[0]){
+          const removed=(m.gw_case_pack_size>1?(m.gw_single_item_name||m.item_description):m.item_description);
+          await client.query(
+            "INSERT INTO notifications (preorder_campaign_id,customer_id,channel,recipient,status,message,metadata,not_before) "+
+            "VALUES ($1,$2,'DISCORD_GW_ORDER_UPDATE',$3,'PENDING','GW preorder update',$4::jsonb,now()) "+
+            "ON CONFLICT (preorder_campaign_id,customer_id,channel) WHERE preorder_campaign_id IS NOT NULL AND customer_id IS NOT NULL AND channel='DISCORD_GW_ORDER_UPDATE' AND status IN ('PENDING','QUEUED') "+
+            "DO UPDATE SET status='PENDING',metadata=EXCLUDED.metadata,not_before=now(),error=NULL",
+            [m.preorder_campaign_id,customer.id,discordUserId,JSON.stringify({removed_item:removed})]
+          );
+        }else{
+          await client.query("UPDATE notifications SET status='SUPPRESSED',suppression_reason='No current items after pre-confirmation removal',suppressed_at=now() WHERE preorder_campaign_id=$1 AND customer_id=$2 AND channel='DISCORD_GW_ORDER_CONFIRMATION' AND status IN ('PENDING','QUEUED') AND NOT EXISTS (SELECT 1 FROM preorder_requests pr JOIN preorder_products pp ON pp.id=pr.preorder_product_id WHERE pp.preorder_campaign_id=$1 AND pr.customer_id=$2 AND pr.status IN ('REQUESTED','ALLOCATED'))",[m.preorder_campaign_id,customer.id]);
+        }
       }
-    }
-    res.json({ok:true,matched_customer:true,customer_id:customer.id,action});
+      await client.query('COMMIT');
+      return res.json({ok:true,matched_customer:true,customer_id:customer.id,action,changed:true});
+    }catch(error){
+      if(client)try{await client.query('ROLLBACK')}catch{}
+      // Do not retry a possibly committed transaction or queue a second effect.
+      return res.status(409).json({error:'GW reaction outcome unconfirmed; inspect request and notification history before retrying.',review_required:true});
+    }finally{client?.release();}
   });
   router.get('/preorders/gw/campaigns/:id/discord-preview', requireDb, async (req,res)=>{
     try{
