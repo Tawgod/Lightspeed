@@ -227,6 +227,9 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
         const outcome=await service(context,intent);
         if(method==='GET'){
           if(await authorize(context,intent)!==true)return fail(403,'OPERATION_DENIED');
+          if(outcome?.status==='DENIED')return fail(403,'OPERATION_DENIED');
+          if(outcome?.status==='INVALID_REQUEST')return fail(400,'INVALID_INPUT');
+          if(outcome?.status==='INVALID_RESPONSE')return fail(502,'SHARED_READ_INVALID_RESPONSE');
           if(outcome?.status!=='COMPLETE'||outcome.data===undefined||outcome.data===null)return fail(503,'SHARED_READ_UNAVAILABLE');
           return {status:200,body:outcome.data};
         }
@@ -248,16 +251,25 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
   const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
   const q=v=>typeof v==='string'&&v.trim().length>0&&v.length<=200;
   const utc=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+  const invalid=()=>({status:'INVALID_RESPONSE'});
   const call=async(context,intent,path,params,project)=>{
+    let result;
+    try{result=await sharedGet(context,{method:'GET',path:'/api/hc/v1'+path,params})}catch{return unavailable()}
     try{
-      const result=await sharedGet(context,{method:'GET',path:'/api/hc/v1'+path,params});
       const b=result?.body;
-      if(result?.status!==200||b?.version!=='hc.alpha.read/1'||b.readOnly!==true||b.revision!==scopeRevision||!utc(b.observedAt)||typeof b.complete!=='boolean')return unavailable();
+      if(b?.version!=='hc.alpha.read/1'||b.readOnly!==true)return invalid();
+      if(result.status!==200){
+        if(result.status===403&&b.error?.code==='FORBIDDEN')return {status:'DENIED'};
+        if(result.status===400&&b.error?.code==='INVALID_REQUEST')return {status:'INVALID_REQUEST'};
+        if(result.status===503&&b.error?.code==='READ_UNAVAILABLE')return unavailable();
+        return invalid();
+      }
+      if(b.revision!==scopeRevision||!utc(b.observedAt)||typeof b.complete!=='boolean')return invalid();
       const data=project(b.data,b.complete);
-      if(data===null||data===undefined)return unavailable();
+      if(data===null||data===undefined)return invalid();
       // An incomplete result is never represented as a complete list or zero.
       return {status:'COMPLETE',data:{coverage:b.complete?'COMPLETE':'INCOMPLETE',revision:b.revision,observedAt:b.observedAt,value:data}};
-    }catch{return unavailable()}
+    }catch{return invalid()}
   };
   const unique=(rows,key)=>Array.isArray(rows)&&rows.every(x=>id(x?.[key]))&&new Set(rows.map(x=>x[key])).size===rows.length;
   const exact=(v,key,target)=>v&&v[key]===target;
