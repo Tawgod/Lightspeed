@@ -80,3 +80,33 @@ denial('F08 delivery outlet mismatch',receiptOp,({o})=>o.observation.deliveries[
 denial('F08 omitted delivery line cannot masquerade as complete',receiptOp,({o})=>o.observation.deliveries[0].lines.pop(),/DELIVERY_COVERAGE/);
 denial('F08 unverified variant',receiptOp,({o})=>o.observation.deliveries[0].lines[0].variantVerified=false,/LINE_IDENTITY_UNVERIFIED/);
 test('F08 absent dependencies and operation substitution rejected',async()=>{assert.throws(()=>createPurchaseOrderReceiptEvidence(),/Trusted/);const s=setup();assert.throws(()=>s.adapter.admissions[op]({operation:receiptOp}),/OPERATION_MISMATCH/);assert.equal(s.adapter.admissions['purchaseOrder.list'],undefined)});
+
+// F08 PO list source admission is optional, never grants whole-query visibility.
+function listSetup(change=()=>{}){
+ const operation='purchaseOrder.list',input={},authority={binding:'LIST-REQUEST',scope:{tenant:'T',environment:'test',location:'O',sourceRef:'ACCOUNT-REF',revision:'SCOPE-R1'}};
+ const raw=[{id:'VENDOR-01',private:'canary'},{id:'VENDOR-02'}],observedAt='2026-12-01T20:30:00.000Z',scope={tenant:'T',environment:'test',providerAccount:'A',outletId:'O'};
+ const o={verified:true,operation,input:{},binding:authority.binding,scope:{...authority.scope},rawDigest:hash(raw),observation:{available:true,complete:true,scope:{...scope},sourceRef:'ACCOUNT-REF',sourceRevision:'LIST-R1',observedAt,evidenceRef:'LIST-PROOF',rows:raw.map((r,i)=>({providerId:r.id,poId:'000'+(i+1),supplierId:'0002',outletId:'O',scope:{...scope},status:i?'CANCELLED':'OPEN',sourceRevision:'PO-R'+(i+1),observedAt,evidenceRef:'ROW-'+i,mappingVerified:true}))}};
+ const state={raw,o,authority,input};change(state);
+ const unused=()=>{throw Error('Unexpected detail mapping/observation')};
+ const adapter=createPurchaseOrderReceiptEvidence({readMapping:unused,readObservation:unused,readListObservation:async()=>o,fingerprint:hash,clock:()=>Date.parse('2026-12-01T20:31:00.000Z'),maxObservationAgeMs:120000});
+ return {adapter,invoke:()=>adapter.admissions[operation]({operation,input,raw,authority})};
+}
+test('F08 list admits exact mapped summaries, cancelled display only, no proof or quantity disclosure',async()=>{const s=listSetup(),r=await s.invoke();assert.equal(r.complete,true);assert.equal(r.data[0].poId,'0001');assert.equal(r.data[1].status,'CANCELLED');assert.equal(r.data[1].sourceRevision,'PO-R2');assert.deepEqual(Object.keys(r.data[0]).sort(),['observedAt','outletId','poId','sourceRevision','status','supplierId']);assert.doesNotMatch(JSON.stringify(r),/VENDOR|canary|LIST-PROOF|allocationEligible/);assert.equal(s.adapter.mappings['purchaseOrder.list'],undefined);assert.ok(Object.isFrozen(r.data[0]))});
+test('F08 independently complete empty list differs from incomplete empty list',async()=>{for(const complete of [true,false]){const r=await listSetup(({raw,o})=>{raw.length=0;o.rawDigest=hash(raw);o.observation.rows=[];o.observation.complete=complete}).invoke();assert.equal(r.complete,complete);assert.deepEqual(r.data,[])}});
+test('F08 incomplete list preserves explicit coverage',async()=>assert.equal((await listSetup(({o})=>o.observation.complete=false).invoke()).complete,false));
+const listDeny=(name,mut,reason)=>test('F08 list '+name,async()=>assert.rejects(listSetup(mut).invoke(),reason));
+listDeny('unexpected filters',({input})=>input.outletId='O',/INVALID_LIST_TARGET/);
+listDeny('wrong digest',({o})=>o.rawDigest='OTHER',/LIST_OBSERVATION_UNAVAILABLE/);
+listDeny('wrong binding',({o})=>o.binding='OTHER',/LIST_OBSERVATION_UNAVAILABLE/);
+listDeny('wrong source reference',({o})=>o.observation.sourceRef='OTHER',/LIST_SCOPE_OR_TIME/);
+listDeny('unavailable observation',({o})=>o.observation.available=false,/LIST_SCOPE_OR_TIME/);
+listDeny('stale collection',({o})=>o.observation.observedAt='2026-12-01T20:00:00.000Z',/LIST_SCOPE_OR_TIME/);
+listDeny('duplicate raw ID',({raw})=>raw[1].id=raw[0].id,/LIST_RAW_IDENTITY_INVALID/);
+listDeny('omitted provider row',({o})=>o.observation.rows.pop(),/LIST_COVERAGE_OR_IDENTITY/);
+listDeny('duplicate canonical PO',({o})=>o.observation.rows[1].poId='0001',/LIST_COVERAGE_OR_IDENTITY/);
+listDeny('wrong outlet cannot be filtered silently',({o})=>o.observation.rows[1].outletId='OTHER',/LIST_ROW_SCOPE_OR_TIME/);
+listDeny('wrong provider account',({o})=>o.observation.rows[1].scope.providerAccount='OTHER',/LIST_ROW_SCOPE_OR_TIME/);
+listDeny('unverified row mapping',({o})=>o.observation.rows[1].mappingVerified=false,/LIST_ROW_SCOPE_OR_TIME/);
+listDeny('future row',({o})=>o.observation.rows[1].observedAt='2026-12-01T20:30:30.000Z',/LIST_ROW_SCOPE_OR_TIME/);
+listDeny('unreviewed status',({o})=>o.observation.rows[1].status='DISPATCHED',/LIST_ROW_SCOPE_OR_TIME/);
+listDeny('duplicate evidence reference',({o})=>o.observation.rows[1].evidenceRef='ROW-0',/SOURCE_ASSOCIATION_AMBIGUOUS/);
