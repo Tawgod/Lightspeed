@@ -45,6 +45,10 @@ def run(browser, prefix, public_origin):
             assert '000123' in page.locator('tbody').inner_text()
             page.get_by_role('link',name='Clear',exact=True).click()
             assert page.locator('tbody tr').count() == 2
+            page.get_by_role('navigation').get_by_role('link', name='Downloads', exact=True).click()
+            assert page.url == origin+prefix+'/downloads/'
+            assert page.get_by_role('button',name='Download Chrome Addon').is_disabled()
+            assert page.get_by_text('No approved installation package is available in this preview.').is_visible()
             assert not page.context.cookies()
             assert not errors and not external and not failures, (errors,external,failures)
             page.close()
@@ -53,7 +57,7 @@ def run(browser, prefix, public_origin):
         proc.terminate(); proc.wait(timeout=5)
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),args=['--no-sandbox'])
+    browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None,args=['--no-sandbox'])
     try:
         run(browser,'/HobbyCorner','https://timcorp-preview.invalid')
         run(browser,'','https://hobbycorner-preview.invalid')
