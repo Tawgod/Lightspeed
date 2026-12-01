@@ -1,4 +1,4 @@
-import {parseDelimited,classifyDocument,validateIntakeTemplate,previewDocumentRows,DOCUMENT_FIELDS,DOCUMENT_INTAKE_VERSION} from './document-intake.mjs';
+import {parseDelimited,classifyDocument,suggestColumnMapping,validateIntakeTemplate,previewDocumentRows,DOCUMENT_FIELDS,DOCUMENT_INTAKE_VERSION} from './document-intake.mjs';
 const $=id=>document.getElementById(id);
 let rows=[],mapping=[],sourceType='TSV',fileName='',epoch=0;
 const status=text=>$('intake-status').textContent=text;
@@ -22,7 +22,7 @@ function inspect(){
   sourceType=delimiter()==='\t'?'TSV':'CSV';
   const suggestion=classifyDocument({filename:fileName,headers:rows[0],text:$('source-text').value});
   $('document-type').value=suggestion.suggestedType;
-  renderMap();status('Detected '+(rows.length-1)+' data rows. Suggested type: '+suggestion.suggestedType+'. Confirm type and map columns.');
+  const mapped=suggestColumnMapping(rows[0]);renderMap(mapped.suggestions);status('Detected '+(rows.length-1)+' data rows. Suggested type: '+suggestion.suggestedType+'. Confirm type and suggested mappings. '+mapped.ambiguous.length+' ambiguous field mappings require selection.');
  }catch(e){rows=[];status('Cannot inspect: '+e.message);}
 }
 function getTemplate(){
@@ -46,6 +46,7 @@ $('document-type').addEventListener('change',clearPreview);$('template-name').ad
 $('inspect').addEventListener('click',inspect);$('preview').addEventListener('click',preview);
 $('document-file').addEventListener('change',async()=>{
  const g=++epoch,f=$('document-file').files[0];if(!f)return;
+ rows=[];renderMap();clearPreview();fileName='';$('source-text').value='';
  if(f.size>2000000||!/\.(csv|tsv|txt)$/i.test(f.name)){status('Choose a CSV, TSV or text file under 2 MB.');return;}
  try{const value=await f.text();if(g!==epoch)return;fileName=f.name;$('source-text').value=value;if(/\.csv$/i.test(f.name))$('delimiter').value='comma';if(/\.tsv$/i.test(f.name))$('delimiter').value='tab';inspect();}catch{if(g===epoch)status('File could not be read.');}
 });
