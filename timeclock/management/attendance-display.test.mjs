@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseAmPm,formatAttendanceTime,previewManualEntryAmPm} from './attendance-display.mjs';
+test('noon and midnight are distinct',()=>{assert.equal(parseAmPm('12:00 AM'),'00:00');assert.equal(parseAmPm('12:00 PM'),'12:00');});
+test('ordinary AM PM input',()=>{assert.equal(parseAmPm('9:00 AM'),'09:00');assert.equal(parseAmPm(' 05:30 pm '),'17:30');});
+test('reject missing meridiem and invalid clock values',()=>{for(const v of ['17:30','00:00 AM','13:00 PM','9:60 AM','9:00','9:0 AM',null])assert.throws(()=>parseAmPm(v));});
+test('display Central time with meridiem and zone',()=>{assert.match(formatAttendanceTime('2027-01-04T15:00:00Z'),/9:00\s+AM\s+CST/);assert.match(formatAttendanceTime('2027-07-04T22:30:00Z'),/5:30\s+PM\s+CDT/);});
+test('fold display distinguishes repeated wall time',()=>{assert.match(formatAttendanceTime('2026-11-01T06:30:00Z'),/1:30\s+AM\s+CDT/);assert.match(formatAttendanceTime('2026-11-01T07:30:00Z'),/1:30\s+AM\s+CST/);});
+const input={employeeId:'42',startDate:'2027-01-04',startTime:'9:00 AM',endDate:'2027-01-04',endTime:'5:30 PM',reason:'Historical entry'};
+test('manual AM PM proposal reuses canonical validator',()=>{const r=previewManualEntryAmPm(input);assert.equal(r.workedMinutes,510);assert.equal(r.proposal.clockIn,'2027-01-04T15:00:00.000Z');assert.equal(r.proposal.clockOut,'2027-01-04T23:30:00.000Z');});
+test('overnight and unpaid break',()=>{assert.equal(previewManualEntryAmPm({...input,startTime:'10:00 PM',endDate:'2027-01-05',endTime:'2:00 AM',unpaidBreakMinutes:30}).workedMinutes,210);});
+test('DST gap and fold still enforced',()=>{assert.throws(()=>previewManualEntryAmPm({...input,startDate:'2026-03-08',endDate:'2026-03-08',startTime:'2:30 AM',endTime:'4:00 AM'}),/does not exist/);assert.throws(()=>previewManualEntryAmPm({...input,startDate:'2026-11-01',endDate:'2026-11-01',startTime:'1:30 AM',endTime:'2:30 AM'}),/twice/);});
