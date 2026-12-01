@@ -67,3 +67,38 @@ export function createJanuaryFulfillmentEvidenceWriter({environment='test',enabl
    try{return await engine.run({context,request:Object.freeze({key:request.key})})}catch{return unknown()}
  }});
 }
+
+// Single-record local persistence descriptor for an existing Core typed store.
+// Prepared command and original approval come from the feature owner. This
+// adapter never rebuilds an intent on retry, creates storage, or calls a vendor.
+export function createJanuaryLocalRecordDescriptor({operation,fingerprint,validateRecord,inspectRecord,resolvePrepared,effectOperation,fields,executionScope,...core}={}){
+  const type=operations[operation];
+  if(!Object.hasOwn(operations,operation)||![fingerprint,validateRecord,inspectRecord,resolvePrepared].every(f=>typeof f==='function')||!literal(effectOperation)||!Array.isArray(fields)||!fields.length||!fields.every(literal)||new Set(fields).size!==fields.length)fail();
+  const allowed=new Set(fields),copy=x=>structuredClone(x),same=(a,b)=>fingerprint(a)===fingerprint(b);
+  const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&[Object.prototype,null].includes(Object.getPrototypeOf(x));
+  function plan(c){
+    if(c?.scope!==executionScope||!Array.isArray(c.targets)||c.targets.length!==1||!Array.isArray(c.effects)||c.effects.length!==1||!Array.isArray(c.expectedRevisions)||c.expectedRevisions.length!==1||!exact(c.payload,['before','after']))fail();
+    const target=c.targets[0],effect=c.effects[0],expected=c.expectedRevisions[0],{before,after}=c.payload;
+    if(!exact(target,['type','id'])||target.type!==type||!literal(target.id)||!same(effect.target,target)||!same(expected.target,target)||effect.operation!==effectOperation||!Array.isArray(effect.fields)||!effect.fields.length||new Set(effect.fields).size!==effect.fields.length||!effect.fields.every(f=>allowed.has(f))||!record(after))fail();
+    if(operation.endsWith('.create')?before!==null||expected.revision!==null:!record(before)||!Number.isSafeInteger(expected.revision)||expected.revision<1)fail();
+    fingerprint(c.payload); // same strict JSON boundary as Core
+    const keys=new Set([...Object.keys(before??{}),...Object.keys(after)]);
+    const changed=[...keys].filter(k=>!before||!Object.hasOwn(before,k)||!Object.hasOwn(after,k)||!same(before[k],after[k])).sort();
+    if(!changed.length||!same(changed,[...effect.fields].sort())||!changed.every(k=>allowed.has(k)))fail();
+    if(validateRecord(copy({operation,target,before,after,actor:c.actor,tenant:c.tenant,location:effect.location}))!==true)fail();
+    return {target,before,after,revision:expected.revision};
+  }
+  function locked(c,evidence){
+    const p=plan(c);
+    if(!Array.isArray(evidence)||evidence.length!==1||!same(evidence[0].target,p.target))fail();
+    const row=evidence[0].row;
+    if(p.revision===null?row!==null:row?.revision!==p.revision||!same(row.record,p.before))fail();
+    return p;
+  }
+  return Object.freeze({...core,executionScope,effectOperations:Object.freeze([effectOperation]),effectFields:Object.freeze({[effectOperation]:Object.freeze([...fields])}),receiptSchema:{version:'customer.january.record',fields:['id','revision']},
+    resolvePrepared:async q=>{const b=await resolvePrepared(q);plan(b?.execution);return b},
+    verifyExecution:({command,evidence})=>{try{locked(command,evidence);return true}catch{return false}},
+    apply:async(tx,c,evidence)=>{const p=locked(c,evidence);const revision=p.revision===null?await tx.insertDomain({...p.target,record:copy(p.after)}):await tx.replaceDomain({...p.target,expectedRevision:p.revision,record:copy(p.after)});if(!Number.isSafeInteger(revision)||revision!==(p.revision??0)+1)fail();return {id:p.target.id,revision}},
+    projectResult:async(receipt,{command})=>{const p=plan(command);if(receipt?.id!==p.target.id||receipt.revision!==(p.revision??0)+1)fail();const row=await inspectRecord({tenant:command.tenant,target:copy(p.target),revision:receipt.revision});if(row?.revision!==receipt.revision||!same(row.record,p.after))fail();return {id:receipt.id,revision:receipt.revision}}
+  });
+}
