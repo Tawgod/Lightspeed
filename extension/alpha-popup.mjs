@@ -1,5 +1,5 @@
 import {installAlphaNavigation} from './shared-ui/alpha-navigation.mjs';
-import {captureLocalPreview} from './alpha-capture.mjs';
+import {APPROVED_SUPPLIER_ORIGINS,captureLocalPreview} from './alpha-capture.mjs';
 const status=document.getElementById('status');
 installAlphaNavigation(document.getElementById('tools'));
 document.getElementById('detect').addEventListener('click',async()=>{
@@ -12,6 +12,7 @@ document.getElementById('detect').addEventListener('click',async()=>{
 });
 const capture=document.getElementById('capture-preview');
 const preview=document.getElementById('capture-result');
+if(!APPROVED_SUPPLIER_ORIGINS.length){capture.disabled=true;capture.textContent='Supplier preview — awaiting approved sites';}
 capture.addEventListener('click',async()=>{
   capture.disabled=true;preview.replaceChildren();
   try{
@@ -21,5 +22,5 @@ capture.addEventListener('click',async()=>{
       const row=document.createElement('p');row.textContent=key+': '+(value||'Not supplied');preview.append(row);
     }
   }catch{status.textContent='Supplier capture unavailable. Open an HTTPS supplier product page and retry.';}
-  finally{capture.disabled=false;}
+  finally{capture.disabled=!APPROVED_SUPPLIER_ORIGINS.length;}
 });
