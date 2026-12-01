@@ -30,7 +30,7 @@ export function createAlphaDomainDispatch({admissions,mappings}={}){
   mapDomainTarget:q=>requireAdapter(m,q.operation)(q)
  });
 }
-export function createAlphaReadComposition({environment='test',authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget,domainAdapters,catalogProduct,provider}={}){
+export function createAlphaReadComposition({environment='test',authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget,domainAdapters,catalogProduct,provider,authorityFailure}={}){
  const dispatch=domainAdapters===undefined?null:createAlphaDomainDispatch(domainAdapters);
  if(dispatch){if(admitDomain!==undefined||mapDomainTarget!==undefined)throw TypeError('Use one domain dispatch contract');({admitDomain,mapDomainTarget}=dispatch)}
  if(environment!=='test'||[authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget].some(f=>typeof f!=='function')||typeof provider?.fetchImpl!=='function')throw TypeError('Test composition requires explicit trusted callbacks and isolated transport');
@@ -43,7 +43,7 @@ export function createAlphaReadComposition({environment='test',authorize,createC
    if(typeof productAdmission!=='function')throw TypeError('Catalog product admission callback required');
  }
  return createAlphaSharedReadHandler({
-   environment,
+   environment,authorityFailure,
    authorize:(req,q)=>held.has(q.operation)?null:authorize(req,q),
    getLookup:catalog.getLookup,
    ...(dispatch?{assertAvailable:q=>{if(!(productAdmission&&q.operation==='product.read'))return dispatch.assertAvailable(q)}}:{}),
@@ -51,4 +51,25 @@ export function createAlphaReadComposition({environment='test',authorize,createC
    admit:q=>lookupOps.has(q.operation)?catalog.admit(q):productAdmission&&q.operation==='product.read'?productAdmission(q):admitDomain(q),
    createSources:createAlphaReadSources(provider)
  });
+}
+
+// Per-request isolated runtime seam. The Security owner supplies session-token
+// extraction and a one-shot authority factory; no credential parsing here.
+export function createAlphaProtectedReadHandler({enabled=false,environment='test',authority,readSessionToken,composition}={}){
+ if(environment!=='test')throw TypeError('Isolated test runtime only');
+ const unavailable=res=>{res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(JSON.stringify({version:'hc.alpha.read/1',readOnly:true,error:{code:'READ_UNAVAILABLE'}}))};
+ if(enabled!==true)return async(_req,res)=>unavailable(res);
+ const keys=['createCatalogAlphaLookup','createCatalogAlphaTargetMapping','readCurrent','readMapping','domainAdapters','catalogProduct','provider'];
+ if(typeof authority?.bindRequest!=='function'||typeof readSessionToken!=='function'||!composition||Object.keys(composition).some(k=>!keys.includes(k))||keys.some(k=>!Object.hasOwn(composition,k)))throw TypeError('Explicit owner dependencies required');
+ const deps=Object.freeze({...composition});
+ return async(req,res)=>{
+  let handler;
+  try{
+   const token=await readSessionToken(req);
+   const bound=authority.bindRequest(req,token);
+   if(!bound||['authorize','authorizeProjection','getFailure'].some(k=>typeof bound[k]!=='function'))return unavailable(res);
+   handler=createAlphaReadComposition({...deps,environment,authorize:bound.authorize,authorizeProjection:bound.authorizeProjection,authorityFailure:bound.getFailure});
+  }catch{return unavailable(res)}
+  return handler(req,res);
+ };
 }

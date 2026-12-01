@@ -222,8 +222,8 @@ const err=(res,status,code)=>send(res,status,{version:'hc.alpha.read/1',readOnly
 // returning a current server-bound scope + authority binding or null. Not a
 // credential parser. admit is DOMAIN-owned; it must independently verify source
 // identity/coverage/currentness, field rights and canonical projection.
-export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},environment='test'}={}){
- if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function')throw TypeError('Central authority and domain adapters required');
+export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},authorityFailure,environment='test'}={}){
+ if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function'||(authorityFailure!==undefined&&typeof authorityFailure!=='function'))throw TypeError('Central authority and domain adapters required');
  return async(req,res)=>{
    let route,input;
    try{if(req.method!=='GET')return err(res,405,'METHOD_NOT_ALLOWED');
@@ -273,6 +273,13 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
      const payload=JSON.stringify(response);
      await check('disclose',route.operation,input,JSON.parse(JSON.stringify({revision:response.revision,complete:response.complete,observedAt:response.observedAt,data})));
      res.writeHead(200,noStore);return res.end(payload);
-   }catch{return err(res,denied?403:503,denied?'FORBIDDEN':'READ_UNAVAILABLE')}
+   }catch{
+     // Only the trusted request-bound Security callback may classify authority failure.
+     let failure;try{failure=authorityFailure?.()}catch{failure='UNAVAILABLE'}
+     if(failure==='SESSION_REQUIRED')return err(res,401,'SESSION_REQUIRED');
+     if(failure==='DENIED')return err(res,403,'FORBIDDEN');
+     if(failure==='UNAVAILABLE')return err(res,503,'READ_UNAVAILABLE');
+     return err(res,denied?403:503,denied?'FORBIDDEN':'READ_UNAVAILABLE');
+   }
  };
 }
