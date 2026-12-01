@@ -1,0 +1,103 @@
+{
+  "expected": {
+    "scope": {
+      "tenant": "T",
+      "environment": "test",
+      "providerAccount": "A",
+      "outletId": "O"
+    },
+    "poId": "0001",
+    "supplierId": "0002",
+    "sourceRevision": "R1",
+    "minimumObservedAt": "2026-12-01T20:00:00.000Z",
+    "maximumObservedAt": "2026-12-01T21:00:00.000Z"
+  },
+  "po": {
+    "scope": {
+      "tenant": "T",
+      "environment": "test",
+      "providerAccount": "A",
+      "outletId": "O"
+    },
+    "available": true,
+    "complete": true,
+    "poId": "0001",
+    "supplierId": "0002",
+    "sourceRevision": "R1",
+    "observedAt": "2026-12-01T20:30:00.000Z",
+    "status": "OPEN",
+    "evidenceRef": "PO",
+    "lines": [
+      {
+        "productId": "0003",
+        "variantId": "0004",
+        "variantVerified": true,
+        "unit": "EACH",
+        "lineId": "L01",
+        "supplierSku": "00042",
+        "ordered": "4",
+        "received": "2",
+        "receivedState": "VERIFIED_POSITIVE",
+        "evidenceRef": "P-L01"
+      },
+      {
+        "productId": "0003",
+        "variantId": "0004",
+        "variantVerified": true,
+        "unit": "EACH",
+        "lineId": "L02",
+        "supplierSku": "00042",
+        "ordered": "4",
+        "received": "3",
+        "receivedState": "VERIFIED_POSITIVE",
+        "evidenceRef": "P-L02"
+      }
+    ]
+  },
+  "deliveries": {
+    "scope": {
+      "tenant": "T",
+      "environment": "test",
+      "providerAccount": "A",
+      "outletId": "O"
+    },
+    "available": true,
+    "complete": true,
+    "poId": "0001",
+    "supplierId": "0002",
+    "sourceRevision": "R1",
+    "observedAt": "2026-12-01T20:30:00.000Z",
+    "evidenceRef": "DEL",
+    "deliveries": [
+      {
+        "deliveryId": "D01",
+        "outletId": "O",
+        "evidenceRef": "D-EVIDENCE",
+        "lines": [
+          {
+            "productId": "0003",
+            "variantId": "0004",
+            "variantVerified": true,
+            "unit": "EACH",
+            "deliveryLineId": "DL01",
+            "poLineId": "L01",
+            "received": "2",
+            "receivedState": "VERIFIED_POSITIVE",
+            "evidenceRef": "E-DL01"
+          },
+          {
+            "productId": "0003",
+            "variantId": "0004",
+            "variantVerified": true,
+            "unit": "EACH",
+            "deliveryLineId": "DL02",
+            "poLineId": "L02",
+            "received": "3",
+            "receivedState": "VERIFIED_POSITIVE",
+            "evidenceRef": "E-DL02"
+          }
+        ]
+      }
+    ]
+  }
+}
