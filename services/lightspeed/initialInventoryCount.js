@@ -1,6 +1,6 @@
-// HC-INITIAL-COUNT/0.1: pure server-side domain functions, not an endpoint or auth engine.
+// HC-INITIAL-COUNT/0.2: pure server-side domain functions, not an endpoint or auth engine.
 import {fingerprintLightspeedPayload as hash} from './idempotency.js';
-export const VERSION='HC-INITIAL-COUNT/0.1';
+export const VERSION='HC-INITIAL-COUNT/0.2';
 const require=(ok,code='INVALID_INPUT')=>{if(!ok)throw Object.assign(new Error(code),{code})};
 const str=x=>typeof x==='string'&&x.length>0&&x.length<=512&&x.trim()===x&&!/[\u0000-\u001f\u007f]/.test(x);
 const rawIdentifier=x=>typeof x==='string'&&x.length<=256&&x.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(x);
@@ -32,7 +32,7 @@ function resolve(result,s,scope,selection=null){
   return {status:'EXACT_UNIQUE',productId:c.productId,variantId:c.variantId,name:c.name,...evidence};
  }
  if(result.status==='NO_MATCH')require(result.complete===true&&result.candidates.length===0,'CATALOG_RESULT');
- return {status:result.status,...evidence};
+ return {status:result.status,...evidence,...(result.status==='AMBIGUOUS'?{candidates:result.candidates.filter(c=>identity(c)&&c.active===true).map(c=>({productId:c.productId,variantId:c.variantId}))}:{})};
 }
 function entry(row,s,t,source,result){
  require(exact(row,['entryId','identifier','selection','quantity','observedAt'])&&str(row.entryId)&&instant(row.observedAt)&&row.observedAt<=t.at&&row.observedAt>=s.openedAt);
@@ -62,12 +62,28 @@ export function transition(s,c,t){
   d.rows.forEach((r,i)=>insert(entry(r,s,{...t,lookupBinding:t.lookupBindings?.[i]},{kind:'csv',sourceId:t.sourceId,batchId:d.batchId,fileDigest:d.fileDigest,row:i+1},t.resolutions[i])));
   next.imports.push({batchId:d.batchId,fileDigest:d.fileDigest,semantic,entryIds:copy(affected),actorId:t.actorId,sourceId:t.sourceId,recordedAt:t.at});
  }else if(c.type==='correct'){
-  require(exact(d,['entryId','expectedRevision','action','quantity','reason'])&&str(d.entryId)&&str(d.reason)&&Number.isSafeInteger(d.expectedRevision)&&['quantity','remove','resolve'].includes(d.action));
+  require(d&&exact(d,d.action==='select'?['entryId','expectedRevision','action','quantity','reason','selection']:['entryId','expectedRevision','action','quantity','reason'])&&str(d.entryId)&&str(d.reason)&&Number.isSafeInteger(d.expectedRevision)&&['quantity','remove','resolve','select','revalidate'].includes(d.action));
   const e=next.entries.find(x=>x.entryId===d.entryId);require(e&&e.revision===d.expectedRevision&&!e.current.removed,'STALE_ENTRY');
   const before=copy(e.current);
   if(d.action==='quantity'){require(d.quantity!==null,'INVALID_QUANTITY');e.current.quantity=qty(d.quantity)}
   else if(d.action==='remove'){require(d.quantity===null);e.current.removed=true}
-  else {require(d.quantity===null&&e.current.resolution.status!=='EXACT_UNIQUE','RESOLUTION_NOT_PENDING');require(t.lookupBinding===hash([e.entryId,e.original.identifier,e.original.selection,t.catalogScope]),'LOOKUP_BINDING');const r=resolve(t.resolution,s,t.catalogScope,e.original.selection);require(r.status==='EXACT_UNIQUE','UNRESOLVED');e.current.resolution=r}
+  else if(d.action==='select'){
+   require(d.quantity===null&&e.current.resolution.status==='AMBIGUOUS'&&e.original.selection===null&&identity(d.selection)&&exact(d.selection,['productId','variantId']),'SELECTION_REVIEW');
+   require(t.catalogScope&&e.current.resolution.revision===t.catalogScope.revision&&e.current.resolution.sourceRef===t.catalogScope.sourceRef&&e.current.resolution.environment===t.catalogScope.environment,'STALE_CATALOG');
+   require(e.current.resolution.candidates.some(c=>key(c)===key(d.selection)),'SELECTION_REVIEW');
+   require(t.lookupBinding===hash([e.entryId,e.original.identifier,e.original.selection,e.revision,d.selection,t.catalogScope]),'LOOKUP_BINDING');
+   const r=resolve(t.resolution,s,t.catalogScope,d.selection);require(r.status==='EXACT_UNIQUE','UNRESOLVED');e.current.resolution=r;e.current.reviewedSelection=copy(d.selection);
+  }else if(d.action==='revalidate'){
+   require(d.quantity===null&&e.current.resolution.status==='EXACT_UNIQUE','UNRESOLVED');
+   const selection=e.current.reviewedSelection??e.original.selection;
+   require(t.lookupBinding===hash([e.entryId,e.original.identifier,e.original.selection,e.revision,selection,t.catalogScope]),'LOOKUP_BINDING');
+   const r=resolve(t.resolution,s,t.catalogScope,selection);
+   require(r.status==='EXACT_UNIQUE'&&key(r)===key(e.current.resolution),'MAPPING_CHANGED');e.current.resolution=r;
+  }else{
+   require(d.quantity===null&&!['EXACT_UNIQUE','AMBIGUOUS'].includes(e.current.resolution.status),'SELECTION_REVIEW');
+   require(t.lookupBinding===hash([e.entryId,e.original.identifier,e.original.selection,t.catalogScope]),'LOOKUP_BINDING');
+   const r=resolve(t.resolution,s,t.catalogScope,e.original.selection);require(r.status==='EXACT_UNIQUE','UNRESOLVED');e.current.resolution=r;
+  }
   require(hash(before)!==hash(e.current),'NO_CHANGE');e.revision++;
   e.corrections.push({requestId:c.requestId,revision:e.revision,action:d.action,reason:d.reason,actorId:t.actorId,recordedAt:t.at,before,after:copy(e.current)});affected=[e.entryId];
  }else{
@@ -75,8 +91,11 @@ export function transition(s,c,t){
   require(d.expectedRevision===s.revision,'STALE_SESSION');
   require(next.entries.some(e=>!e.current.removed)&&next.entries.every(e=>e.current.removed||e.current.resolution.status==='EXACT_UNIQUE'),'UNRESOLVED_OR_EMPTY');
   const items=consolidate(next).items.map(({productId,variantId,counted})=>({productId,variantId,counted})).sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
-  const manifest={tenant:s.tenant,sessionId:s.sessionId,outletId:s.outletId,revision:s.revision+1,items};
-  next.state='finalized';next.finalization={actorId:t.actorId,recordedAt:t.at,revision:s.revision+1,requestId:c.requestId,manifest,digest:hash(manifest)};
+  const catalogScope=t.catalogScope;
+  require(catalogScope&&['tenant','environment','location','sourceRef','revision'].every(k=>str(catalogScope[k]))&&catalogScope.tenant===s.tenant&&catalogScope.location===s.outletId,'CATALOG_SCOPE');
+  require(next.entries.every(e=>e.current.removed||['environment','sourceRef','revision'].every(k=>e.current.resolution[k]===catalogScope[k])),'STALE_CATALOG');
+  const manifest=manifestFor(next,s.revision+1,catalogScope,items);
+  next.state='finalized';next.finalization={actorId:t.actorId,recordedAt:t.at,revision:s.revision+1,requestId:c.requestId,manifest,digest:manifestDigest(manifest)};
  }
  next.revision++;
  const receipt={sessionId:s.sessionId,revision:next.revision,requestId:c.requestId,state:next.state,affected};
@@ -133,10 +152,17 @@ export function csv(v){
  for(const [scope,t] of [['overall',v.overallTotals],['filtered',v.filteredTotals]]){emit({kind:'summary',scope,unknownValueRows:t.unknownValueRows});for(const g of t.currencies)for(const k of ['overage','shortage','net'])emit({kind:'total',scope,direction:k,currency:g.currency,value:g[k]})}
  return lines.join('\r\n')+'\r\n';
 }
+function manifestFor(s,revision,catalogScope,items){
+ const entries=s.entries.filter(e=>!e.current.removed).map(e=>({entryId:e.entryId,revision:e.revision,digest:hash({original:e.original,current:e.current,corrections:e.corrections})})).sort((a,b)=>a.entryId<b.entryId?-1:a.entryId>b.entryId?1:0);
+ // Chunk-independent per-entry hashes avoid hashing the entire count in one bounded payload.
+ const fold=values=>values.reduce((digest,value)=>hash([digest,value]),hash([]));
+ return {tenant:s.tenant,sessionId:s.sessionId,outletId:s.outletId,revision,catalogScope:copy(catalogScope),items,entryCount:entries.length,entryDigest:fold(entries)};
+}
+function manifestDigest(m){const {items,...meta}=m;return items.reduce((digest,item)=>hash([digest,item]),hash(meta))}
 export function applicationManifest(s){
  require(s.state==='finalized'&&s.finalization?.revision===s.revision,'FINALIZATION_REQUIRED');
- const f=s.finalization,m=f.manifest;require(hash(m)===f.digest,'MANIFEST_MISMATCH');
+ const f=s.finalization,m=f.manifest;require(manifestDigest(m)===f.digest,'MANIFEST_MISMATCH');
  const items=consolidate(s).items.map(({productId,variantId,counted})=>({productId,variantId,counted})).sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
- require(hash({tenant:s.tenant,sessionId:s.sessionId,outletId:s.outletId,revision:s.revision,items})===f.digest,'MANIFEST_MISMATCH');
+ require(manifestDigest(manifestFor(s,s.revision,m.catalogScope,items))===f.digest,'MANIFEST_MISMATCH');
  return {manifest:copy(m),digest:f.digest,executable:false,retryAllowed:false};
 }
