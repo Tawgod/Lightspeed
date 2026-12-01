@@ -21,7 +21,9 @@
     <h2 id="lookup-heading">Product lookup</h2>
     <p class="hc-field-note" id="lookup-mode">Shared Catalog connection pending. No live lookup is enabled in this candidate.</p>
     <form id="identifier-lookup" autocomplete="off">
-      <label for="scan-identifier">Scan barcode or enter identifier</label>
+      <label for="scan-search-mode">Search by</label>
+      <select id="scan-search-mode" class="hc-input" disabled><option value="identifier">Barcode / identifier</option><option value="name">Product name</option></select>
+      <label for="scan-identifier">Scan barcode or enter search value</label>
       <input id="scan-identifier" class="hc-input" type="text" spellcheck="false" maxlength="256" required disabled>
       <button class="hc-button" type="submit" disabled>Find product</button>
     </form>
