@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {centralInstant,previewManualEntry as p} from './manual-entry-preview.mjs';
+const input={employeeId:'42',startDate:'2027-01-04',startTime:'09:00',endDate:'2027-01-04',endTime:'17:30',reason:'Historical attendance'};
+test('Central standard and daylight time convert correctly',()=>{assert.equal(centralInstant('2027-01-04','09:00'),'2027-01-04T15:00:00.000Z');assert.equal(centralInstant('2027-07-04','09:00'),'2027-07-04T14:00:00.000Z');});
+test('manual historical entry defaults to no unpaid deduction',()=>{const r=p(input);assert.equal(r.workedMinutes,510);assert.equal(r.proposal.breakMinutes,0);assert.equal(r.status,'preview');});
+test('only explicit unpaid breaks reduce worked minutes',()=>{assert.equal(p({...input,unpaidBreakMinutes:30}).workedMinutes,480);for(const n of [-1,511,1.5,'30'])assert.throws(()=>p({...input,unpaidBreakMinutes:n}));});
+test('overnight requires explicit next date',()=>{assert.equal(p({...input,startTime:'22:00',endDate:'2027-01-05',endTime:'02:00'}).workedMinutes,240);assert.throws(()=>p({...input,startTime:'22:00',endTime:'02:00'}));});
+test('DST spring gap rejected and elapsed time correct',()=>{assert.throws(()=>centralInstant('2026-03-08','02:30'),/does not exist/);assert.equal(p({...input,startDate:'2026-03-08',startTime:'01:30',endDate:'2026-03-08',endTime:'03:30'}).workedMinutes,60);});
+test('DST fold requires explicit choice, both instants preserved',()=>{assert.throws(()=>centralInstant('2026-11-01','01:30'),/twice/);assert.equal(centralInstant('2026-11-01','01:30','earlier'),'2026-11-01T06:30:00.000Z');assert.equal(centralInstant('2026-11-01','01:30','later'),'2026-11-01T07:30:00.000Z');assert.equal(p({...input,startDate:'2026-11-01',startTime:'01:30',startChoice:'earlier',endDate:'2026-11-01',endTime:'01:30',endChoice:'later'}).workedMinutes,60);});
+test('invalid calendar/time/choice rejected',()=>{for(const args of [['2027-02-29','09:00'],['2027-01-04','24:00'],['2027-01-04','9:00'],['2027-01-04','09:00','earlier'],['2027-01-04','09:00','bogus']])assert.throws(()=>centralInstant(...args));});
+test('overlapping entry blocks proposal; correction can exclude itself',()=>{const entries=[{id:'1',employeeId:'42',clockIn:'2027-01-04T15:30:00Z',clockOut:'2027-01-04T16:30:00Z'}];assert.deepEqual(p(input,entries).conflicts,['1']);assert.equal(p(input,entries).status,'conflict');assert.equal(p(input,entries,'1').status,'preview');});
