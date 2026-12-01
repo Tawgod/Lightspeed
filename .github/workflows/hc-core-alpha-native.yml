@@ -25,13 +25,13 @@ jobs:
           node --version
       - uses: actions/checkout@v4
         with:
-          ref: 29754ab4d57f8ae95147f8bf15403d0e7d6b132e
+          ref: d3a910ff46bc8fc74828f30be01449fc3368b874
           path: .catalog-source
           persist-credentials: false
       - name: Verify Catalog exact dependency blobs
         run: |
-          test "$(git -C .catalog-source rev-parse HEAD)" = 29754ab4d57f8ae95147f8bf15403d0e7d6b132e
-          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 6a38a5c319d732458cdbf130225ef2bbe24c61ad
+          test "$(git -C .catalog-source rev-parse HEAD)" = d3a910ff46bc8fc74828f30be01449fc3368b874
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 28658b9e341fd68b5603d6c463622792038ff7de
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetMapping.js)" = 227c24e43441b2fcb760013205b5eed57f7382fb
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = e83f7945b5da39420dc229889ab566059323114c
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProductProjection.js)" = d0b10511df045b50248aef4a1919de0eb070781b
@@ -42,14 +42,15 @@ jobs:
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProofIndex.js)" = 1da64d04c02827bc8d8878c2953fe018703ce1c2
       - uses: actions/checkout@v4
         with:
-          ref: 18e7b9b972a56f5e019642ed1d857bc980806bd5
+          ref: 020f7151699d900a0d695d8593c4dd3448d45db2
           path: .security-source
           persist-credentials: false
       - name: Verify Security exact dependency blobs
         run: |
-          test "$(git -C .security-source rev-parse HEAD)" = 18e7b9b972a56f5e019642ed1d857bc980806bd5
-          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = 40e232f48a3bca52b9736c6434abeb39c127ff1b
-          test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 9b672f6edfa5bfb98b1096d817a50b51de97534f
+          test "$(git -C .security-source rev-parse HEAD)" = 020f7151699d900a0d695d8593c4dd3448d45db2
+          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = 10761f5ee9d900fdef29841d601bda0d7e2d5920
+          test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 3c19b05298227f49a17bdd13331d0c682c498dfb
+          test "$(git -C .security-source hash-object services/security/hcContinuousSessionSqlite.mjs)" = 15eed7ca2c92ba35d490b61e32f92e3b2baa16f4
       - uses: actions/checkout@v4
         with:
           ref: 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
@@ -78,5 +79,5 @@ jobs:
           test "$(git -C .purchasing-source rev-parse HEAD)" = 1dbb566bf8f5d246b98917c661ea02f0e227c161
           test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = ee28ddd0479bc9baa07ed82afefcc209aa51a451
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
-      - name: Focused retrieval receipt and affected domain handler
-        run: node --test tests/alpha-domain-owner-read.test.mjs
+      - name: Focused native durable continuous session and shared Catalog resolver
+        run: node --test tests/alpha-protected-read.test.mjs
