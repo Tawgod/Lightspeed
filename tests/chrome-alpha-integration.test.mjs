@@ -87,3 +87,35 @@ test('context accepts only exact popup sender and read-only message',()=>{
  assert.equal(context(ls+'/sales/0012',[],{type:'HCT_GET_CONTEXT'},{id:'other',url:'chrome-extension://fixture/alpha-popup.html'}),undefined);
  assert.equal(context(ls+'/sales/0012',[],{type:'HCT_GET_CONTEXT'},{id:'fixture',url:'chrome-extension://fixture/popup.html'}),undefined);
 });
+
+import {openSplitOverlayShell} from '../extension/shared-ui/split-overlay-shell.mjs';
+function overlayDocument(){
+ const listeners=new Map();
+ const doc={activeElement:null,createElement(tag){
+  const node={tag,style:{},attrs:{},children:[],handlers:{},isConnected:true,
+   setAttribute(k,v){this.attrs[k]=v;},append(...children){for(const c of children){c.parent=this;this.children.push(c);}},
+   addEventListener(k,v){this.handlers[k]=v;},focus(){doc.activeElement=this;},
+   remove(){this.isConnected=false;if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
+  };return node;
+ },getElementById(id){return this.body.children.find(x=>x.id===id)||null;},
+ addEventListener(k,v){listeners.set(k,v);},removeEventListener(k,v){if(listeners.get(k)===v)listeners.delete(k);}
+ };
+ doc.body=doc.createElement('body');doc.activeElement=doc.createElement('button');
+ return {doc,listeners};
+}
+test('PR22 overlay shell restores focus and closes exactly once',()=>{
+ const {doc,listeners}=overlayDocument();const previous=doc.activeElement;let closed=0;
+ const shell=openSplitOverlayShell(doc,{onClose:()=>closed++});assert.ok(shell);
+ const overlay=doc.body.children[0],panel=overlay.children[0],button=panel.children[0].children[1];
+ assert.equal(panel.attrs.role,'dialog');assert.equal(doc.activeElement,button);
+ assert.equal(openSplitOverlayShell(doc),null);
+ overlay.handlers.click({target:panel});assert.equal(closed,0);
+ listeners.get('keydown')({key:'Escape',preventDefault(){}});shell.close();
+ assert.equal(closed,1);assert.equal(doc.body.children.length,0);assert.equal(doc.activeElement,previous);assert.equal(listeners.size,0);
+});
+test('overlay backdrop and explicit close work without creating a frame or URL',()=>{
+ const {doc}=overlayDocument();let shell=openSplitOverlayShell(doc);assert.equal(shell.content.children.length,0);
+ let overlay=doc.body.children[0];overlay.handlers.click({target:overlay});assert.equal(doc.body.children.length,0);
+ shell=openSplitOverlayShell(doc);overlay=doc.body.children[0];overlay.children[0].children[0].children[1].handlers.click();
+ assert.equal(doc.body.children.length,0);
+});
