@@ -296,6 +296,30 @@
   </div>
   <div id="productResults"></div><div id="supplierResults"></div><div id="departmentResults"></div>
 </div>
+<!-- Host-mounted fictional preview; no automatic script or legacy action. -->
+<section id="specialOrderReviewPreview" class="panel" hidden>
+  <div class="section-heading"><div><h2>Order aging review</h2><p class="form-note">Fictional preview only. Changes to thresholds and snoozes are not saved.</p></div></div>
+  <div class="toolbar">
+    <label>Search <input id="reviewQuery" type="search" placeholder="Customer, item, SKU or order ID"></label>
+    <label>Status <select id="reviewStatus"><option value="">All statuses</option><option value="PREORDER">PREORDER</option><option value="OOS">OOS</option><option value="READY_TO_ORDER">READY TO ORDER</option><option value="ORDERED">ORDERED</option><option value="BACKORDERED">BACKORDERED</option><option>RECEIVED</option><option>HELD</option><option>CUSTOMER_NOTIFIED</option><option>COMPLETED</option><option>CANCELLED</option></select></label>
+    <label>Supplier <select id="reviewSupplier"></select></label>
+    <label><input type="checkbox" id="reviewAttention"> Attention only</label>
+    <label><input type="checkbox" id="reviewShowSnoozed"> Include snoozed</label>
+    <label>Sort <select id="reviewSort"><option value="attention">Review priority</option><option value="age">Oldest first</option><option value="customer">Customer</option></select></label>
+  </div>
+  <details><summary>Preview aging settings</summary>
+    <div class="toolbar">
+      <label>Applies to <select id="reviewSettingsSupplier"></select></label>
+      <label>Status <select id="reviewSettingsStatus"><option value="PREORDER">PREORDER</option><option value="OOS">OOS</option><option value="READY_TO_ORDER">READY TO ORDER</option><option value="ORDERED">ORDERED</option><option value="BACKORDERED">BACKORDERED</option></select></label>
+      <label>Review after (days) <input id="reviewDays" type="number" min="0" max="730"></label>
+      <label>Overdue after (days) <input id="reviewOverdueDays" type="number" min="0" max="730"></label>
+      <button type="button" id="reviewApplyThreshold">Preview thresholds</button>
+      <button type="button" id="reviewInherit">Use global defaults</button>
+    </div>
+  </details>
+  <p id="reviewNotice" role="status"></p><p id="reviewSummary"></p>
+  <div style="overflow:auto"><table><thead><tr><th>Customer</th><th>Item</th><th>SKU</th><th>Status</th><th>Supplier</th><th>Original age (days)</th><th>Review</th><th>Snoozed until (UTC)</th><th>Preview action</th></tr></thead><tbody id="reviewRows"></tbody></table></div>
+</section>
 <div class="panel">
   <div class="toolbar">
     <select id="statusFilter" onchange="loadOrders()">
