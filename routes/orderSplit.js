@@ -142,9 +142,13 @@ export function renderSplitFixture() {
     "const el=id=>document.getElementById(id);\nfunction option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}\nfunction review(){return buildSplitReadReview({...fixture,selectedCustomerId:el('customer').value||null});}\nfunction customers(){const select=el('customer');select.replaceChildren();option(select,'','Select customer');for(const c of buildSplitReadReview({...fixture,query:el('query').value}).customers)option(select,c.customerId,c.displayName+' — '+c.customerId);sales();}\nfunction sales(){const select=el('sale');select.replaceChildren();option(select,'','Select order');const r=review();for(const o of r.selectedCustomer?.orders||[])option(select,o.saleId,o.invoiceNumber+' — '+o.state);el('credit').textContent=r.credit.status==='verified'?'Customer credit: '+r.credit.amount+' '+r.credit.currency:'Customer credit: unavailable';lines();}\nfunction lines(){el('lines').replaceChildren();el('result').textContent='';const order=review().selectedCustomer?.orders.find(o=>o.saleId===el('sale').value);el('recall').disabled=!order;el('pickup').disabled=!order;if(!order)return;for(const l of order.lines){const label=document.createElement('label');label.textContent=l.productId+' — ordered '+l.ordered+', fulfilled '+l.fulfilled+', outstanding '+l.outstanding+'; pickup quantity ';const input=document.createElement('input');input.type='number';input.min='0';input.max=String(l.outstanding);input.step='1';input.value='0';input.dataset.lineId=l.lineId;label.append(input);el('lines').append(label);}}\nel('query').addEventListener('input',customers);el('customer').addEventListener('change',sales);el('sale').addEventListener('change',lines);\nel('recall').addEventListener('click',()=>{el('result').textContent=JSON.stringify({simulated:true,registerIntent:'Recall to Register',saleId:el('sale').value,executionEnabled:false},null,2);});\nel('pickup').addEventListener('click',()=>{try{const selections=[...el('lines').querySelectorAll('input')].map(i=>({lineId:i.dataset.lineId,quantity:Number(i.value)})).filter(x=>x.quantity!==0);el('result').textContent=JSON.stringify(simulateSplitPickup(review(),el('sale').value,selections),null,2);}catch(e){el('result').textContent=e.message;}});\ncustomers();" + '</script></html>';
 }
 
-export function createSplitFixtureRouter() {
+export function createSplitFixtureRouter({ enabled = false } = {}) {
   const router = express.Router();
-  router.get('/fixture', (_req,res) => res.type('html').send(renderSplitFixture()));
+  router.get('/fixture', (_req,res) => {
+    res.set('Cache-Control', 'no-store');
+    if (enabled !== true) return res.status(404).end();
+    return res.type('html').send(renderSplitFixture());
+  });
   return router;
 }
 
