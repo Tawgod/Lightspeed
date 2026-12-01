@@ -3,6 +3,7 @@ import {request} from 'node:https';
 const base='/api/timeclock/integrations/hc-secure/';
 const unavailable=()=>Object.freeze({status:'UNAVAILABLE'});
 const denied=()=>Object.freeze({status:'NOT_VERIFIED'});
+const inactive=()=>Object.freeze({status:'INACTIVE'});
 const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x)&&BigInt(x)<=9223372036854775807n;
 const exact=(x,keys)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const material=x=>typeof x==='string'&&x.length>0?x:Buffer.isBuffer(x)&&x.length>0?Buffer.from(x):null;
@@ -30,9 +31,12 @@ export function createHcInstoreTimeclockClient({enabled=false,origin,ca,cert,key
       try{
        const raw=Buffer.concat(chunks).toString('utf8'),value=JSON.parse(raw);
        if(JSON.stringify(value)!==raw)return finish(unavailable());
-       if(res.statusCode===403)return finish(exact(value,['error'])&&value.error==='Employee verification denied.'?denied():unavailable());
+       // Legacy authorize denials conflate throttling, DB failure and inactive.
+       // Only the authenticated explicit inactive observation can revoke a session.
+       if(res.statusCode===403)return finish(operation==='verify-pin'&&exact(value,['error'])&&value.error==='Employee verification denied.'?denied():unavailable());
        const e=value?.employee;
-       if(!exact(value,['employee'])||!exact(e,['id','active','employeeNumber'])||e.id!==employeeId||e.active!==true||e.employeeNumber!==null)return finish(unavailable());
+       if(!exact(value,['employee'])||!exact(e,['id','active','employeeNumber'])||e.id!==employeeId||typeof e.active!=='boolean'||e.employeeNumber!==null)return finish(unavailable());
+       if(e.active===false)return finish(operation==='authorize'?inactive():unavailable());
        return finish(Object.freeze({status:'VERIFIED',employee:Object.freeze({id:e.id,active:true,employeeNumber:null})}));
       }catch{return finish(unavailable());}
      });
