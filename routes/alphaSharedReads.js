@@ -79,6 +79,7 @@ function inputFor(route,params){
 }
 // Only admitted domain projections may cross this boundary. Fixed allowlists
 // below prevent arbitrary raw vendor values, nested properties, or PII spill.
+const sourceFields={sourceRevision:'text',observedAt:'text'};
 const schemas={
  lookup:{status:'status',complete:'boolean',candidates:[{productId:'id',variantId:'nullableId',name:'text',active:'boolean'}]},
  name:{status:'status',complete:'boolean',candidates:[{productId:'id',variantId:'nullableId',name:'text',active:'boolean'}]},
@@ -87,19 +88,20 @@ const schemas={
  inventory:{productId:'id',variantId:'nullableId',outletId:'id',quantity:'decimal',unit:'text',asOf:'text',wholesaleValue:'money',retailValue:'money'},
  categories:[{id:'id',name:'text',parentId:'nullableId'}],brands:[{id:'id',name:'text'}],tags:[{id:'id',name:'text'}],suppliers:[{id:'id',name:'text'}],
  customerSearch:[{customerId:'id',name:'text'}],customer:{customerId:'id',name:'text'},
- credit:{customerId:'id',balance:'money'},
- purchaseOrders:[{poId:'id',status:'text',supplierId:'id',outletId:'id'}],
- purchaseOrder:{poId:'id',status:'text',supplierId:'id',outletId:'id',lines:[{lineId:'id',productId:'id',variantId:'nullableId',ordered:'decimal',received:'decimal',supplierSku:'text'}]},
+ credit:{customerId:'id',balance:'money',balanceStatus:'balanceStatus',...sourceFields},
+ purchaseOrders:[{poId:'id',status:'text',supplierId:'id',outletId:'id',...sourceFields}],
+ purchaseOrder:{poId:'id',status:'text',supplierId:'id',outletId:'id',...sourceFields,lines:[{lineId:'id',productId:'id',variantId:'nullableId',ordered:'decimal',received:'decimal',unit:'text',receivedState:'receivedState',supplierSku:'text'}]},
  saleSearch:[{saleId:'id',customerId:'nullableId',status:'text',state:'text',invoiceNumber:'text'}],
- sale:{saleId:'id',customerId:'nullableId',status:'text',lines:[{lineId:'id',productId:'id',variantId:'nullableId',quantity:'decimal'}]},
- fulfillments:[{fulfillmentId:'id',saleId:'id',status:'text'}],
+ sale:{saleId:'id',customerId:'nullableId',status:'text',...sourceFields,lines:[{lineId:'id',productId:'id',variantId:'nullableId',quantity:'decimal',unit:'text'}]},
+ fulfillments:[{fulfillmentId:'id',saleId:'id',status:'text',pickedUpQuantity:'decimal',unit:'text',...sourceFields}],
  account:{accountId:'id',name:'text',currency:'text',timezone:'text'},outlets:[{outletId:'id',name:'text'}],registers:[{registerId:'id',outletId:'id',name:'text'}],
  customFieldDefinitions:[{definitionId:'id',name:'text',title:'text',type:'text'}],customFieldValues:[{definitionId:'id',value:'scalar'}],
- receipts:{poId:'id',deliveries:[{deliveryId:'id',outletId:'id',lines:[{deliveryLineId:'id',poLineId:'id',productId:'id',variantId:'nullableId',received:'decimal'}]}]}
+ receipts:{poId:'id',...sourceFields,deliveries:[{deliveryId:'id',outletId:'id',lines:[{deliveryLineId:'id',poLineId:'id',productId:'id',variantId:'nullableId',received:'decimal',unit:'text',receivedState:'receivedState'}]}]}
 };
 const decimal=x=>typeof x==='string'&&/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(x);
 const statuses=new Set(['EXACT_UNIQUE','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE','CANDIDATES','VERIFIED_SELECTION']);
 function project(value,schema){
+ if(schema==='balanceStatus'&&['VERIFIED','UNKNOWN','UNAVAILABLE'].includes(value)||schema==='receivedState'&&['VERIFIED_ZERO','VERIFIED_POSITIVE','UNKNOWN'].includes(value))return value;
  if(schema==='scalar'){if(value===null||typeof value==='boolean'||typeof value==='string'&&value.length<=16384&&!/[\u0000]/.test(value))return value;throw Error('PROJECTION')}
  if(schema==='nullableId'){if(value===null||id(value))return value;throw Error('PROJECTION')}
  if(value===null&&['decimal','money','text'].includes(schema))return null;
@@ -133,6 +135,16 @@ export function createAlphaReadSources({domain,token,fetchImpl}={}){
    return Object.freeze({product:x=>provider.product(x.id),inventory:x=>provider.quantities(x.id),categories:()=>refs.categories(),brands:()=>refs.brands(),tags:()=>refs.tags(),suppliers:()=>refs.suppliers(),customerSearch:x=>customers.search(x.q),customer:x=>customers.get(x.id),credit:x=>credit.get(x.id),purchaseOrders:()=>po.list(),purchaseOrder,sale:x=>sales.get(x.id),fulfillments:x=>fulfillment.forSale(x.id),saleSearch,account:()=>transport.request('/api/2026-04/retailer'),outlets:()=>list('/api/2026-04/outlets?page_size=1000'),registers:()=>list('/api/2026-07/registers?page_size=1000'),customFieldDefinitions:()=>transport.request('/api/2026-07/workflows/custom_fields?entity=product'),customFieldValues:x=>transport.request('/api/2026-07/workflows/custom_fields/values?entity=product&entity_id='+encodeURIComponent(x.id)),receipts});
  };
 }
+const utc=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
+const nonnegative=x=>decimal(x)&&!x.startsWith('-');
+const positive=x=>nonnegative(x)&&/[1-9]/.test(x);
+const requireFields=(o,fields)=>{if(!fields.every(k=>Object.hasOwn(o,k)))throw Error('PROJECTION')};
+function sourceEvidence(o){if(!literal(o.sourceRevision)||!utc(o.observedAt))throw Error('PROJECTION')}
+function receiptQuantity(l){
+ requireFields(l,['received','receivedState','unit']);
+ if(!literal(l.unit))throw Error('PROJECTION');
+ if(l.receivedState==='UNKNOWN'?l.received!==null:l.receivedState==='VERIFIED_ZERO'?(!nonnegative(l.received)||positive(l.received)):l.receivedState==='VERIFIED_POSITIVE'?!positive(l.received):true)throw Error('PROJECTION');
+}
 function verifyProjection(method,input,data,complete){
  if(['lookup','name','selection'].includes(method)){
    if(typeof data.status!=='string'||typeof data.complete!=='boolean'||data.complete!==complete||!Array.isArray(data.candidates))throw Error('PROJECTION');
@@ -154,6 +166,36 @@ function verifyProjection(method,input,data,complete){
  if(['product','inventory'].includes(method)&&(data.productId!==input.id||data.variantId!==input.variantId))throw Error('PROJECTION');
  if(['customer','credit','purchaseOrder','receipts','sale'].includes(method)&&data[identity]!==input.id)throw Error('PROJECTION');
  if(method==='inventory'&&!id(data.outletId))throw Error('PROJECTION');
+ if(method==='credit'){
+   requireFields(data,['balance','balanceStatus']);
+   sourceEvidence(data);
+   if(data.balanceStatus==='VERIFIED'?data.balance===null:data.balance!==null)throw Error('PROJECTION');
+   if(complete&&data.balanceStatus!=='VERIFIED')throw Error('PROJECTION');
+ }
+ if(method==='customerSearch'||method==='saleSearch'){
+   const key=method==='customerSearch'?'customerId':'saleId';
+   if(data.some(x=>!id(x[key]))||new Set(data.map(x=>x[key])).size!==data.length)throw Error('PROJECTION');
+   if(method==='saleSearch'&&data.some(x=>(input.customerId!==undefined&&x.customerId!==input.customerId)||(input.invoiceNumber!==undefined&&x.invoiceNumber!==input.invoiceNumber)||(input.state!==undefined&&x.state!==input.state)))throw Error('PROJECTION');
+ }
+ if(method==='fulfillments'){
+   if(data.some(x=>!id(x.fulfillmentId)||x.saleId!==input.id||!literal(x.status))||new Set(data.map(x=>x.fulfillmentId)).size!==data.length)throw Error('PROJECTION');
+   for(const x of data){sourceEvidence(x);requireFields(x,['pickedUpQuantity']);if(x.pickedUpQuantity!==null&&(!nonnegative(x.pickedUpQuantity)||!literal(x.unit)))throw Error('PROJECTION')}
+ }
+ if(method==='purchaseOrders'||method==='purchaseOrder'){
+   const headers=method==='purchaseOrders'?data:[data];
+   if(new Set(headers.map(x=>x.poId)).size!==headers.length)throw Error('PROJECTION');
+   for(const x of headers){if(!id(x.poId)||!id(x.supplierId)||!id(x.outletId)||!literal(x.status))throw Error('PROJECTION');sourceEvidence(x)}
+ }
+ if(method==='purchaseOrder'){
+   if(!Array.isArray(data.lines))throw Error('PROJECTION');
+   for(const l of data.lines){requireFields(l,['ordered']);if(l.ordered!==null&&!nonnegative(l.ordered))throw Error('PROJECTION');receiptQuantity(l)}
+ }
+ if(method==='receipts'){sourceEvidence(data);if(!Array.isArray(data.deliveries))throw Error('PROJECTION');for(const d of data.deliveries){if(!Array.isArray(d.lines))throw Error('PROJECTION');for(const l of d.lines)receiptQuantity(l)}}
+ if(method==='sale'){
+   sourceEvidence(data);requireFields(data,['customerId','status','lines']);
+   if(!literal(data.status)||!Array.isArray(data.lines))throw Error('PROJECTION');
+   for(const l of data.lines){requireFields(l,['productId','variantId','quantity','unit']);if(!id(l.productId)||!literal(l.unit)||(l.quantity!==null&&!decimal(l.quantity))||(complete&&l.quantity===null))throw Error('PROJECTION')}
+ }
  if(method==='purchaseOrder'&&(!Array.isArray(data.lines)||data.lines.some(l=>!id(l.lineId)||!id(l.productId)||!Object.hasOwn(l,'variantId'))||new Set(data.lines.map(l=>l.lineId)).size!==data.lines.length))throw Error('PROJECTION');
  if(method==='receipts'&&(!Array.isArray(data.deliveries)||data.deliveries.some(d=>!id(d.deliveryId)||!id(d.outletId)||!Array.isArray(d.lines)||d.lines.some(l=>!id(l.deliveryLineId)||!id(l.poLineId)||!id(l.productId)||!Object.hasOwn(l,'variantId'))||new Set(d.lines.map(l=>l.deliveryLineId)).size!==d.lines.length)||new Set(data.deliveries.map(d=>d.deliveryId)).size!==data.deliveries.length))throw Error('PROJECTION');
  if(['customerSearch','saleSearch'].includes(method)&&data.length>input.limit)throw Error('PROJECTION');
