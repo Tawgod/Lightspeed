@@ -1,0 +1,60 @@
+// Core-owned isolated reciprocal tests, not a replacement Security evaluator.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {createAlphaSharedReadHandler,createAlphaReadSources} from '../routes/alphaSharedReads.js';
+import {createAlphaDomainDispatch} from '../services/lightspeed/alphaReadComposition.js';
+import {fingerprintLightspeedPayload as fingerprint} from '../services/lightspeed/idempotency.js';
+import {createJanuaryOrderEvidence} from '../.customer-source/services/lightspeed/januaryOrderEvidence.js';
+import {createJanuaryOrderObservation} from '../.customer-source/services/lightspeed/januaryOrderObservation.js';
+import {createPurchaseOrderReceiptEvidence} from '../.purchasing-source/services/lightspeed/purchaseOrderReceiptEvidence.js';
+const scope={tenant:'T',environment:'test',location:'O',sourceRef:'ACCOUNT-REF',revision:'SCOPE-R1'},authority={binding:'fixture-request',scope};
+const f=JSON.parse(readFileSync(new URL('../.purchasing-source/tests/fixtures/purchase-order-receipt-evidence.json',import.meta.url),'utf8'));
+const customerRow={id:'REMOTE-C',name:'Fictional Customer',private:'canary'};
+const customerRaw={data:customerRow},poHeader={id:'VENDOR-PO'},poLines=f.po.lines.map(l=>({id:l.lineId}));
+const deliveries=f.deliveries.deliveries.map(d=>({raw:{id:d.deliveryId},lines:d.lines.map(l=>({id:l.deliveryLineId}))}));
+const poRaw={header:poHeader,lines:poLines},receiptRaw={poId:'VENDOR-PO',deliveries};
+const clock=()=>Date.parse('2026-12-01T20:31:00.000Z');
+function fixture({missingReceipt=false,unknown=false,denyBefore=false,denyDisclose=false,wrongProof=false}={}){
+ const paths=[],checks=[],observedAt=f.po.observedAt;
+ const observation=createJanuaryOrderObservation({fingerprint,clock,maxAgeMs:120000,readReceipt:async q=>{
+  // Independently specified fictional receipt; not generated from incoming raw digest.
+  if(missingReceipt||q.operation!=='customer.read')return null;
+  return {verified:true,operation:'customer.read',input:{id:'C'},scope,rawDigest:fingerprint(customerRaw),sourceRevision:'CUSTOMER-R1',observedAt,complete:true};
+ },resolveCanonical:async q=>q.type==='customer'&&q.providerId==='REMOTE-C'?{verified:true,type:'customer',providerId:'REMOTE-C',canonicalId:'C',scope}:null,readSaleLines:async()=>null});
+ const customer=createJanuaryOrderEvidence({fingerprint,readObservation:observation,readMapping:async q=>q.canonicalId==='C'?{verified:true,scope,canonicalId:'C',providerId:'REMOTE-C'}:null,authorizeProjection:async q=>q.operation==='customer.read'&&q.input.id==='C'&&q.projection.data.customerId==='C'});
+ const purchase=createPurchaseOrderReceiptEvidence({fingerprint,clock,maxObservationAgeMs:120000,readMapping:async q=>q.canonicalId==='0001'?{verified:true,operation:q.operation,canonicalId:'0001',providerId:'VENDOR-PO',providerAccount:'A',supplierId:'0002',sourceRevision:'R1',evidenceRef:'MAP',scope,revision:scope.revision}:null,readObservation:async q=>{
+  const detail=q.operation==='purchaseOrder.read',v=structuredClone(detail?f.po:f.deliveries);
+  if(unknown&&detail){v.complete=false;Object.assign(v.lines[0],{received:null,receivedState:'UNKNOWN'})}
+  return {verified:true,operation:q.operation,canonicalId:'0001',providerId:'VENDOR-PO',rawDigest:fingerprint(detail?poRaw:receiptRaw),binding:wrongProof?'wrong':authority.binding,scope,mappingEvidenceRef:'MAP',observation:v};
+ }});
+ const dispatch=createAlphaDomainDispatch({admissions:{...customer.admissions,...purchase.admissions},mappings:{...customer.mappings,...purchase.mappings}});
+ const sources=createAlphaReadSources({domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{assert.equal(opts.method,'GET');const path=url.split('.app')[1];paths.push(path);let data;
+  if(path==='/api/2.0/customers/REMOTE-C')data=customerRow;
+  else if(path==='/api/2026-04/purchase_orders/VENDOR-PO')data=poHeader;
+  else if(path.includes('/purchase_orders/VENDOR-PO/line_items'))data=poLines;
+  else if(path.includes('/deliveries/D01/line_items'))data=deliveries[0].lines;
+  else if(path.includes('/deliveries?'))data=deliveries.map(d=>d.raw);
+  else throw Error('Unexpected fixture path');
+  return new Response(JSON.stringify({data}),{status:200});
+ }});
+ const handler=createAlphaSharedReadHandler({authorize:async(_r,q)=>{checks.push(q);return (denyBefore&&q.phase==='before'||denyDisclose&&q.phase==='disclose')?null:authority},admit:dispatch.admitDomain,createSources:sources,getLookup:async()=>null,mapTarget:dispatch.mapDomainTarget,assertAvailable:dispatch.assertAvailable});
+ async function invoke(path){let status,body;await handler({method:'GET',url:'/api/hc/v1'+path},{writeHead(s){status=s},end(x){body=JSON.parse(x)}});return {status,body}}
+ return {handler,invoke,paths,checks};
+}
+test('F07 actual Customer observation and admission through native Core transport and HTTP',async()=>{
+ const s=fixture(),server=createServer(s.handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+ try{const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/hc/v1/customers/C'),b=await r.json();assert.equal(r.status,200);assert.deepEqual(b.data,{customerId:'C',name:'Fictional Customer'});assert.doesNotMatch(JSON.stringify(b),/canary|REMOTE-C|fixture-request/);assert.deepEqual(s.paths,['/api/2.0/customers/REMOTE-C']);assert.equal(s.checks.at(-1).phase,'disclose')}
+ finally{await new Promise(resolve=>server.close(resolve))}
+});
+test('F08 actual Purchasing named maps and admissions use Core PO and delivery reads',async()=>{
+ const s=fixture(),po=await s.invoke('/purchase-orders/0001'),r=await s.invoke('/purchase-orders/0001/receipts');assert.equal(po.status,200);assert.equal(r.status,200);assert.equal(po.body.data.lines[0].variantId,'0004');assert.equal(po.body.data.lines[0].received,'2');assert.equal(r.body.data.deliveries[0].lines[0].poLineId,'L01');assert.doesNotMatch(JSON.stringify([po.body,r.body]),/evidenceRef|VENDOR-PO|allocationEligible/);assert.equal(s.paths.length,4);
+});
+test('F07/F08 missing independent evidence, mismatched proof and final denial cannot disclose',async()=>{
+ const a=fixture({missingReceipt:true});assert.equal((await a.invoke('/customers/C')).status,503);
+ const b=fixture({wrongProof:true});assert.equal((await b.invoke('/purchase-orders/0001')).status,503);
+ const c=fixture({denyBefore:true});assert.equal((await c.invoke('/customers/C')).status,403);assert.deepEqual(c.paths,[]);
+ const d=fixture({denyDisclose:true});const r=await d.invoke('/purchase-orders/0001');assert.equal(r.status,403);assert.equal(r.body.data,undefined);
+ const e=fixture({unknown:true});const po=await e.invoke('/purchase-orders/0001');assert.equal(po.status,200);assert.equal(po.body.complete,false);assert.equal(po.body.data.lines[0].received,null);assert.equal((await e.invoke('/purchase-orders')).status,503);
+});
