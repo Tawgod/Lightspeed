@@ -1,0 +1,28 @@
+name: Core alpha native focused
+on:
+  pull_request:
+    branches: [test/hc-foundation-combined-v10-20261125]
+    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs']
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.head_ref == 'feature/core-january-read-provider-20261127' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify exact source
+        run: |
+          git rev-parse HEAD
+          test "$(git hash-object routes/alphaSharedReads.js)" = 988c88cdf2cfa86ee09786f5c2c9c0fdf302d44e
+          test "$(git hash-object tests/alpha-shared-reads.test.mjs)" = 5159257f6d8d9f0b83c22cace51c104cb840b7e1
+          node --version
+      - name: Focused fictional read tests
+        run: node --test tests/alpha-shared-reads.test.mjs tests/core-january-read-provider.test.mjs tests/core-january-read-rehearsal.test.mjs
