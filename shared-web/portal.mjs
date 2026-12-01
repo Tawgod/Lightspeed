@@ -1,11 +1,13 @@
 // WEB-01: isolated, fictional-data portal. Never mount this as employee authority.
 import http from 'node:http';
+import {validateFixtureMounts} from './fixture-mount.mjs';
 import {pathToFileURL} from 'node:url';
 import {normalizePublicBasePath, stripPublicBasePath, publicUrl} from '../services/publicBasePath.js';
 
 // Registry is server-owned; fixture visibility is NOT an employee permission.
 export const routes = Object.freeze([
  ['home','/','Employee home','Portal','Shared Web','fixture'],
+ ['downloads','/downloads/','Downloads','Employee','Shared Web + Chrome','fixture'],
  ['timeclock','/timeclock/','Timeclock','Employee','Timeclock','fixture'],
  ['inventory','/tools/inventory-counting/','Inventory Counting','Store tools','Count','fixture'],
  ['products','/tools/product-manager/','Product Manager','Store tools','Product Manager','fixture'],
@@ -39,16 +41,18 @@ const samples = Object.freeze({
  inventory:{columns:['Example product','SKU','Expected','Counted'],rows:[['Demo paint','000123','5','4'],['Demo dice','000124','12','12']],controls:['Scan / add item','Correct quantity','Finalize count'],hint:'Example count review only. No inventory adjustments or finalization.'},
  products:{columns:['Example product','SKU','Retail price','Cost'],rows:[['Demo paint','000123','$4.50','$2.25'],['Demo dice','000124','$8.00','$4.00']],controls:['Edit product','Stage change','Bulk edit'],hint:'Example catalog only. No provider requests or staged writes.'}
 });
-function renderPage(config,route,search='') {
+function renderPage(config,route,search='',mounted={}) {
  const link = path => escape(publicUrl(config.basePath,path));
  const nav=routes.filter(r=>r.status==='fixture').map(r=>'<a href="'+link(r.path)+'"'+(r.id===route.id?' aria-current="page"':'')+'>'+escape(r.label)+'</a>').join('');
  const dashboard=()=>['Employee','Store tools','Administration'].map(group=>'<section><h2>'+escape(group)+'</h2><div class="cards">'+routes.filter(r=>r.group===group).map(r=>'<article class="card"><h3>'+(r.status==='fixture'?'<a href="'+link(r.path)+'">'+escape(r.label)+'</a>':escape(r.label))+'</h3><p>'+escape(r.owner)+'</p><p class="pending">'+(r.status==='fixture'?'Fictional preview available':'Not connected — owner integration pending')+'</p></article>').join('')+'</div></section>').join('');
- const sample=samples[route.id];
+ const sample=mounted[route.id]||samples[route.id];
+ const downloads='<section class="card"><h2>Hobby Corner Chrome Addon</h2><p>No approved installation package is available in this preview.</p><p>Release version, compatibility, checksum and installation instructions will appear when the Chrome owner publishes an approved package.</p><p>Employee sign-in and download authorization are pending shared Security integration.</p><button disabled>Download Chrome Addon</button></section>';
  const table=sample?'<p>'+escape(sample.hint)+'</p><form action="'+link(route.path)+'" method="get"><label for="q">Filter sample records</label><input id="q" name="q" maxlength="80" value="'+escape(search)+'"><button type="submit">Filter</button><a href="'+link(route.path)+'">Clear</a></form><div class="table-wrap"><table><thead><tr>'+sample.columns.map(c=>'<th scope="col">'+escape(c)+'</th>').join('')+'</tr></thead><tbody>'+sample.rows.filter(row=>row.join(' ').toLowerCase().includes(search.toLowerCase())).map(row=>'<tr>'+row.map(c=>'<td>'+escape(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><p>Actions unavailable until approved owner integration:</p><div class="cards">'+sample.controls.map(c=>'<button disabled>'+escape(c)+'</button>').join('')+'</div>':'';
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+escape(route.label)+' | Hobby Corner</title><link rel="stylesheet" href="'+link('/portal-assets/portal.css')+'"></head><body><header><a href="'+link('/')+'">Hobby Corner | Employee Portal</a><p>Signed out · Shared Security not connected</p><button disabled>Sign in unavailable</button></header><nav aria-label="Fictional preview navigation">'+nav+'</nav><main><p class="notice"><strong>FICTIONAL DATA ONLY — ISOLATED PREVIEW.</strong> No employee authentication, permissions, live records or operational actions. Administration examples are not actual grants.</p><h1>'+escape(route.label)+'</h1>'+(route.id==='home'?dashboard():table)+'</main><footer>January portal development · '+escape(config.publicOrigin+publicUrl(config.basePath,'/'))+'</footer></body></html>';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+escape(route.label)+' | Hobby Corner</title><link rel="stylesheet" href="'+link('/portal-assets/portal.css')+'"></head><body><header><a href="'+link('/')+'">Hobby Corner | Employee Portal</a><p>Signed out · Shared Security not connected</p><button disabled>Sign in unavailable</button></header><nav aria-label="Fictional preview navigation">'+nav+'</nav><main><p class="notice"><strong>FICTIONAL DATA ONLY — ISOLATED PREVIEW.</strong> No employee authentication, permissions, live records or operational actions. Administration examples are not actual grants.</p><h1>'+escape(route.label)+'</h1>'+(route.id==='home'?dashboard():route.id==='downloads'?downloads:table)+'</main><footer>January portal development · '+escape(config.publicOrigin+publicUrl(config.basePath,'/'))+'</footer></body></html>';
 }
 export function createPortalServer(options) {
  const config=portalConfig(options);
+ const mounted=validateFixtureMounts(options.fixtureMounts||[],routes);
  return http.createServer((req,res)=>{
   const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...extra});res.end(req.method==='HEAD'?undefined:body);};
   const raw=req.url||'/';
@@ -65,11 +69,12 @@ export function createPortalServer(options) {
   if(routePath==='/portal-assets/portal.css') return send(200,stylesheet,'text/css; charset=utf-8');
   if(routePath==='/health') return send(200,'fictional-preview-only');
   if(['/login','/login/','/logout','/logout/'].includes(routePath)||routePath==='/api/hc/v1'||routePath.startsWith('/api/hc/v1/')) return send(503,'Shared Security or Core API not connected');
+  if(routePath.startsWith('/downloads/chrome-addon/')) return send(503,'No approved package or download authority connected');
   const route=routes.find(r=>r.path===routePath||r.path===routePath+'/');
   if(!route) return send(404,'Not found');
   if(route.path!==routePath) return send(308,'Canonical route','text/plain; charset=utf-8',{Location:publicUrl(config.basePath,route.path)+parsed.search});
   if(route.status!=='fixture') return send(503,'Owner integration pending; no operational page available');
-  return send(200,renderPage(config,route,(parsed.searchParams.get('q')||'').slice(0,80)),'text/html; charset=utf-8');
+  return send(200,renderPage(config,route,(parsed.searchParams.get('q')||'').slice(0,80),mounted),'text/html; charset=utf-8');
  });
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
