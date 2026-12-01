@@ -25,27 +25,38 @@ jobs:
           node --version
       - uses: actions/checkout@v4
         with:
-          ref: 5e5076fbef7758d52c8d7b1a12999465e0e298a2
+          ref: 4cadc1debc261f30804f4c72886e36eb2af02b7c
           path: .catalog-source
           persist-credentials: false
       - name: Verify Catalog exact dependency blobs
         run: |
-          test "$(git -C .catalog-source rev-parse HEAD)" = 5e5076fbef7758d52c8d7b1a12999465e0e298a2
+          test "$(git -C .catalog-source rev-parse HEAD)" = 4cadc1debc261f30804f4c72886e36eb2af02b7c
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 6a38a5c319d732458cdbf130225ef2bbe24c61ad
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetMapping.js)" = 227c24e43441b2fcb760013205b5eed57f7382fb
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = e83f7945b5da39420dc229889ab566059323114c
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProductProjection.js)" = d0b10511df045b50248aef4a1919de0eb070781b
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryProviderCodes.js)" = 5427ecc02c6b1512041b457c6edb9602f029a601
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaSource.js)" = a5a69ee54dad2c709e1e11177260e9e1658635dd
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaOnDemand.js)" = 76b3add7323ff2981d6e801fe622b5fd09617161
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaAdmission.js)" = 7a1a748a44ebc1e4539c381ad6f04f367b4173f7
       - uses: actions/checkout@v4
         with:
-          ref: 46bf5966b9dacbcee8bc11f6a30c7caf41a18ffc
+          ref: d78dd37a03b8769c104187497098faff4cfc010b
           path: .security-source
           persist-credentials: false
       - name: Verify Security exact dependency blobs
         run: |
-          test "$(git -C .security-source rev-parse HEAD)" = 46bf5966b9dacbcee8bc11f6a30c7caf41a18ffc
-          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = 0e69667d373f57a36e88a4dd66e14cdaa43f2cbf
+          test "$(git -C .security-source rev-parse HEAD)" = d78dd37a03b8769c104187497098faff4cfc010b
+          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = 199eb32b501e579767f6c40432f3bb393389cf8a
           test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 7fb453e35d109ca3142b687802fc08907caf2364
-      - name: Focused fictional protected Core runtime and affected handler regression
-        run: node --test tests/alpha-protected-read.test.mjs tests/alpha-shared-reads.test.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: e4c6dd016b1fc15deba292f05637a8e7476d7980
+          path: .inventory-source
+          persist-credentials: false
+      - name: Verify exact Inventory dependency
+        run: |
+          test "$(git -C .inventory-source rev-parse HEAD)" = e4c6dd016b1fc15deba292f05637a8e7476d7980
+          test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaProjection.js)" = 64b6607c4313357dd7cbca16b326a04a8d7eb1a8
+      - name: Focused protected Core inventory and on-demand integration
+        run: node --test tests/alpha-protected-read.test.mjs

@@ -30,7 +30,7 @@ export function createAlphaDomainDispatch({admissions,mappings}={}){
   mapDomainTarget:q=>requireAdapter(m,q.operation)(q)
  });
 }
-export function createAlphaReadComposition({environment='test',authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget,domainAdapters,catalogProduct,provider,authorityFailure}={}){
+export function createAlphaReadComposition({environment='test',authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget,domainAdapters,catalogProduct,inventoryProjection,provider,authorityFailure}={}){
  const dispatch=domainAdapters===undefined?null:createAlphaDomainDispatch(domainAdapters);
  if(dispatch){if(admitDomain!==undefined||mapDomainTarget!==undefined)throw TypeError('Use one domain dispatch contract');({admitDomain,mapDomainTarget}=dispatch)}
  if(environment!=='test'||[authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget].some(f=>typeof f!=='function')||typeof provider?.fetchImpl!=='function')throw TypeError('Test composition requires explicit trusted callbacks and isolated transport');
@@ -42,13 +42,20 @@ export function createAlphaReadComposition({environment='test',authorize,createC
    productAdmission=catalogProduct.createCatalogAlphaProductProjection({mapTarget:mapping,readObservation:catalogProduct.readObservation,authorizeProjection});
    if(typeof productAdmission!=='function')throw TypeError('Catalog product admission callback required');
  }
+ let inventoryAdmission;
+ if(inventoryProjection!==undefined){
+   if(!dispatch||Object.hasOwn(domainAdapters.admissions,'inventory.read')||typeof inventoryProjection?.createInventoryAlphaProjection!=='function'||typeof inventoryProjection?.readObservation!=='function')throw TypeError('Inventory composition requires exclusive explicit registration and trusted evidence reader');
+   const {createInventoryAlphaProjection,readObservation,clock,maxObservationAgeMs,maxEffectiveAgeMs}=inventoryProjection;
+   inventoryAdmission=createInventoryAlphaProjection({mapTarget:mapping,readObservation,authorizeProjection,clock,maxObservationAgeMs,maxEffectiveAgeMs});
+   if(typeof inventoryAdmission!=='function')throw TypeError('Inventory admission callback required');
+ }
  return createAlphaSharedReadHandler({
    environment,authorityFailure,
    authorize:(req,q)=>held.has(q.operation)?null:authorize(req,q),
    getLookup:catalog.getLookup,
-   ...(dispatch?{assertAvailable:q=>{if(!(productAdmission&&q.operation==='product.read'))return dispatch.assertAvailable(q)}}:{}),
+   ...(dispatch?{assertAvailable:q=>{if(!(productAdmission&&q.operation==='product.read')&&!(inventoryAdmission&&q.operation==='inventory.read'))return dispatch.assertAvailable(q)}}:{}),
    mapTarget:q=>targetOps.has(q.operation)?mapping(q):mapDomainTarget(q),
-   admit:q=>lookupOps.has(q.operation)?catalog.admit(q):productAdmission&&q.operation==='product.read'?productAdmission(q):admitDomain(q),
+   admit:q=>lookupOps.has(q.operation)?catalog.admit(q):productAdmission&&q.operation==='product.read'?productAdmission(q):inventoryAdmission&&q.operation==='inventory.read'?inventoryAdmission(q):admitDomain(q),
    createSources:createAlphaReadSources(provider)
  });
 }
@@ -60,7 +67,7 @@ export function createAlphaProtectedReadHandler({enabled=false,environment='test
  const unavailable=res=>{res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(JSON.stringify({version:'hc.alpha.read/1',readOnly:true,error:{code:'READ_UNAVAILABLE'}}))};
  if(enabled!==true)return async(_req,res)=>unavailable(res);
  const keys=['createCatalogAlphaLookup','createCatalogAlphaTargetMapping','readCurrent','readMapping','domainAdapters','catalogProduct','provider'];
- if(typeof authority?.bindRequest!=='function'||typeof readSessionToken!=='function'||!composition||Object.keys(composition).some(k=>!keys.includes(k))||keys.some(k=>!Object.hasOwn(composition,k)))throw TypeError('Explicit owner dependencies required');
+ if(typeof authority?.bindRequest!=='function'||typeof readSessionToken!=='function'||!composition||Object.keys(composition).some(k=>!keys.includes(k)&&k!=='inventoryProjection')||keys.some(k=>!Object.hasOwn(composition,k)))throw TypeError('Explicit owner dependencies required');
  const deps=Object.freeze({...composition});
  return async(req,res)=>{
   let handler;
