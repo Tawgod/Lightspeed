@@ -56,3 +56,34 @@ test('capture rejects navigation and active-tab changes',async()=>{
 test('destination configuration rejects unapproved and malformed inputs',()=>{
  for(const config of [undefined,null,{mode:'isolated-test',origin:'https://fixture.example',routes:{split:'/fixture'}},{mode:'isolated-test',origin:'https://lightspeed-api-production-c087.up.railway.app',routes:{split:'/fixture'}}])assert.equal(testDestination('split',config),null);
 });
+
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const contextSource=readFileSync(new URL('../extension/alpha-context.js',import.meta.url),'utf8');
+function context(url,headings=[],message={type:'HCT_GET_CONTEXT'},sender={id:'fixture',url:'chrome-extension://fixture/alpha-popup.html'}){
+ let result,listener;
+ const chrome={runtime:{id:'fixture',getURL:p=>'chrome-extension://fixture/'+p,onMessage:{addListener:f=>listener=f}}};
+ runInNewContext(contextSource,{chrome,location:new URL(url),URLSearchParams,document:{querySelectorAll:()=>headings.map(textContent=>({textContent}))}});
+ listener(message,sender,value=>{result=JSON.parse(JSON.stringify(value));});
+ return result;
+}
+const ls='https://store.retail.lightspeed.app';
+test('native context supports invoice and sale routes without losing zeros',()=>{
+ assert.deepEqual(context(ls+'/sales/00012'),{saleRef:'00012',purchaseOrderId:null});
+ assert.equal(context(ls+'/redirect/1.0/sales/'+saleId).saleRef,saleId);
+ assert.equal(context(ls+'/webregister#/sales/00013').saleRef,'00013');
+ assert.equal(context(ls+'/webregister?invoice=00014').saleRef,'00014');
+ assert.equal(context(ls+'/fulfillment',['Invoice number: 00015']).saleRef,'00015');
+});
+test('context refuses ambiguity and keeps PO separate',()=>{
+ assert.equal(context(ls+'/sales/0012?invoice=0013').saleRef,null);
+ assert.equal(context(ls+'/webregister?invoice=0012&invoice=0013').saleRef,null);
+ assert.equal(context(ls+'/webregister',['Invoice 0012','Invoice 0013']).saleRef,null);
+ assert.deepEqual(context(ls+'/inventory/purchase-order/00042?invoice=0012'),{saleRef:null,purchaseOrderId:'00042'});
+ assert.equal(context(ls+'/sales/------------------------------------').saleRef,null);
+});
+test('context accepts only exact popup sender and read-only message',()=>{
+ assert.equal(context(ls+'/sales/0012',[],{type:'HCT_OPEN_SPLIT'}),undefined);
+ assert.equal(context(ls+'/sales/0012',[],{type:'HCT_GET_CONTEXT'},{id:'other',url:'chrome-extension://fixture/alpha-popup.html'}),undefined);
+ assert.equal(context(ls+'/sales/0012',[],{type:'HCT_GET_CONTEXT'},{id:'fixture',url:'chrome-extension://fixture/popup.html'}),undefined);
+});
