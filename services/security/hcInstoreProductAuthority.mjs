@@ -1,4 +1,4 @@
-// Isolated product.read consumer of the canonical shared session. No route or live grants.
+// Isolated product and Catalog lookup consumer of the canonical shared session. No route or live grants.
 import {randomBytes} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
 const operation='catalog.product.read';
@@ -11,16 +11,40 @@ const plain=x=>x!==null&&typeof x==='object'&&Object.getPrototypeOf(x)===Object.
 const exact=(x,keys)=>plain(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const known=(x,keys)=>plain(x)&&Object.keys(x).every(k=>keys.includes(k));
 const unique=(x,valid)=>Array.isArray(x)&&x.length<=500&&x.every(valid)&&new Set(x).size===x.length;
-const fields=['productId','variantId','name','sku','description','retail','wholesale','categoryId','brandId','tagIds','supplierLinks','supplierLinks.supplierId','supplierLinks.supplierCode','supplierLinks.cost','identifiers','identifiers.kind','identifiers.value'];
+const fields=['productId','variantId','name','active','sku','description','retail','wholesale','categoryId','brandId','tagIds','supplierLinks','supplierLinks.supplierId','supplierLinks.supplierCode','supplierLinks.cost','identifiers','identifiers.kind','identifiers.value'];
 const kinds=['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','ALIAS','CUSTOM','ITF','JAN'];
 const moneyKeys=['amount','currency','basis'];
 const money=x=>x===null||exact(x,moneyKeys)&&typeof x.amount==='string'&&/^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(x.amount)&&typeof x.currency==='string'&&/^[A-Z]{3}$/.test(x.currency)&&typeof x.basis==='string'&&x.basis.length>0&&x.basis.length<=256;
 const text=x=>x===null||typeof x==='string'&&x.length<=16384&&!x.includes('\0');
 const target=x=>exact(x,['id','variantId'])&&id(x.id)&&(x.variantId===null||id(x.variantId));
+const lookupOps=new Set(['catalog.lookup','catalog.name','catalog.selection']);
+const queryText=x=>typeof x==='string'&&x.length<=256&&x.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(x);
+function queryInput(op,x){
+ if(op==='catalog.lookup')return exact(x,['value','kind'])&&queryText(x.value)&&kinds.includes(x.kind);
+ if(op==='catalog.name')return exact(x,['q','limit'])&&queryText(x.q)&&Number.isInteger(x.limit)&&x.limit>=1&&x.limit<=100;
+ if(op==='catalog.selection')return exact(x,['productId','variantId'])&&id(x.productId)&&(x.variantId===null||id(x.variantId));
+ return false;
+}
+function lookupData(op,input,data){
+ if(!exact(data,['status','complete','candidates'])||typeof data.complete!=='boolean'||!Array.isArray(data.candidates)||data.candidates.length>100)return false;
+ const n=data.candidates.length;
+ if(!data.candidates.every(c=>exact(c,['productId','variantId','name','active'])&&id(c.productId)&&(c.variantId===null||id(c.variantId))&&queryText(c.name)&&typeof c.active==='boolean'))return false;
+ if(new Set(data.candidates.map(c=>JSON.stringify([c.productId,c.variantId]))).size!==n)return false;
+ if(op==='catalog.selection'&&(n>1||data.candidates.some(c=>c.productId!==input.productId||c.variantId!==input.variantId)))return false;
+ if(op==='catalog.name'&&n>input.limit)return false;
+ switch(data.status){
+  case 'EXACT_UNIQUE':return op!=='catalog.name'&&data.complete&&n===1;
+  case 'NO_MATCH':return data.complete&&n===0;
+  case 'AMBIGUOUS':return op==='catalog.lookup'&&n>=2;
+  case 'CANDIDATES':return op==='catalog.name'&&data.complete&&n>0;
+  case 'INCOMPLETE':return !data.complete;
+  default:return false;
+ }
+}
 const scope=x=>exact(x,coreKeys)&&coreKeys.every(k=>literal(x[k]))&&x.environment==='test';
 const context=x=>exact(x,contextKeys)&&contextKeys.every(k=>literal(x[k]))&&x.environment==='test';
 function permits(data,t,g){
- if(!known(data,fields.filter(k=>!k.includes('.')))||data.productId!==t.id||!Object.hasOwn(data,'variantId')||data.variantId!==t.variantId)return false;
+ if(!known(data,fields.filter(k=>!k.includes('.')&&k!=='active'))||data.productId!==t.id||!Object.hasOwn(data,'variantId')||data.variantId!==t.variantId)return false;
  const allowed=new Set(g.fields);if(!Object.keys(data).every(k=>allowed.has(k)))return false;
  for(const k of ['name','sku','description'])if(Object.hasOwn(data,k)&&!text(data[k]))return false;
  for(const k of ['categoryId','brandId'])if(Object.hasOwn(data,k)&&data[k]!==null&&!id(data[k]))return false;
@@ -45,14 +69,14 @@ function permits(data,t,g){
 // readScope and readGrant are trusted server-only adapters. They must independently
 // read current admitted source and policy, not echo client input or cached grants.
 // bindRequest is one-shot, per incoming request; discard it after response.
-export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant}={}){
+export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant}={}){
  const ready=enabled===true&&typeof session?.verify==='function'&&typeof readScope==='function'&&typeof readGrant==='function';
  return Object.freeze({bindRequest(req,token){
-  let initial,stage='new',failure=null,approved=null;
+  let initial,initialRoute,candidateGrants,stage='new',failure=null,approved=null;
   const binding=randomBytes(32).toString('base64url');
   const fail=(status='DENIED')=>{failure??=status;stage='failed';return null;};
   const matches=a=>exact(a,['binding','scope'])&&a.binding===binding&&equal(a.scope,initial?.scope);
-  async function current(t){
+  async function current(t,route){
    if(!ready)return fail('UNAVAILABLE');
    const s=await session.verify(req,token);
    if(s?.status==='UNAVAILABLE')return fail('UNAVAILABLE');
@@ -63,33 +87,71 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    if(mapped===null||mapped===undefined)return fail('UNAVAILABLE');
    if(!exact(mapped,['site','scope'])||mapped.site!==ctx.site||!scope(mapped.scope)||mapped.scope.tenant!==ctx.tenant)return fail();
    const query={employeeId:actor,context:ctx,scope:mapped.scope,operation,target:structuredClone(t)};
-   const g=structuredClone(await readGrant(structuredClone(query)));
-   if(g===null||g===undefined)return fail('UNAVAILABLE');
-   if(!exact(g,['employeeId','context','scope','operation','target','revision','allowed','restricted','fields','supplierIds','identifierKinds'])||!Object.keys(query).every(k=>equal(g[k],query[k]))||!literal(g.revision)||g.allowed!==true||g.restricted!==false||!unique(g.fields,k=>fields.includes(k))||!['productId','variantId'].every(k=>g.fields.includes(k))||!unique(g.supplierIds,id)||!unique(g.identifierKinds,k=>kinds.includes(k)))return fail();
+   let g;
+   if(lookupOps.has(route)){
+    if(typeof readQueryGrant!=='function')return fail('UNAVAILABLE');
+    const request={...query,route};
+    g=structuredClone(await readQueryGrant(structuredClone(request)));
+    if(g==null)return fail('UNAVAILABLE');
+    // FULL_QUERY is independently resolved coverage of the exact query universe,
+    // including existence, status and completeness. A candidate grant alone is insufficient.
+    if(!exact(g,[...Object.keys(request),'revision','allowed','restricted','visibility'])||!Object.keys(request).every(k=>equal(g[k],request[k]))||!literal(g.revision)||g.allowed!==true||g.restricted!==false||g.visibility!=='FULL_QUERY')return fail();
+   }else{
+    g=await targetGrant(query);if(!g)return null;
+   }
    if(initial&&!equal(initial,g))return fail();
    initial=g;return g;
+  }
+  async function targetGrant(query){
+   const g=structuredClone(await readGrant(structuredClone(query)));
+   if(g==null)return fail('UNAVAILABLE');
+   if(!exact(g,['employeeId','context','scope','operation','target','revision','allowed','restricted','fields','supplierIds','identifierKinds'])||!Object.keys(query).every(k=>equal(g[k],query[k]))||!literal(g.revision)||g.allowed!==true||g.restricted!==false||!unique(g.fields,k=>fields.includes(k))||!['productId','variantId'].every(k=>g.fields.includes(k))||!unique(g.supplierIds,id)||!unique(g.identifierKinds,k=>kinds.includes(k)))return fail();
+   return g;
+  }
+  async function checkCandidates(data,g){
+   if(!lookupData(initialRoute,g.target,data))return fail();
+   const grants=[];
+   for(const c of data.candidates){
+    const q={employeeId:g.employeeId,context:g.context,scope:g.scope,operation,target:{id:c.productId,variantId:c.variantId}};
+    const a=await targetGrant(q);
+    if(!a||!['productId','variantId','name','active'].every(k=>a.fields.includes(k))||initialRoute==='catalog.lookup'&&!a.identifierKinds.includes(g.target.kind))return fail();
+    grants.push(a);
+   }
+   if(candidateGrants&&!equal(candidateGrants,grants))return fail();
+   candidateGrants=grants;return true;
   }
   const result=()=>({binding,scope:structuredClone(initial.scope)});
   async function authorize(request,q){
    try{
-    if(failure||request!==req||q?.operation!=='product.read'||!target(q.input))return fail();
+    if(failure||request!==req||!(q?.operation==='product.read'?target(q.input):queryInput(q?.operation,q?.input)))return fail();
     const phase=q.phase,t=structuredClone(q.input);
     if(phase==='before'){
      if(stage!=='new'||q.previous!==null)return fail();
-    }else if(!matches(q.previous)||!equal(t,initial.target))return fail();
-    if(phase==='provider'&&!['before','provider'].includes(stage)||phase==='beforeAdmission'&&stage!=='provider'||phase==='disclose'&&stage!=='projected'||!['before','provider','beforeAdmission','disclose'].includes(phase))return fail();
-    const g=await current(t);if(!g)return null;
+     initialRoute=q.operation;
+    }else if(q.operation!==initialRoute||!matches(q.previous)||!equal(t,initial.target))return fail();
+    if(phase==='provider'&&(lookupOps.has(initialRoute)||!['before','provider'].includes(stage))||phase==='beforeAdmission'&&stage!==(lookupOps.has(initialRoute)?'before':'provider')||phase==='disclose'&&stage!=='projected'||!['before','provider','beforeAdmission','disclose'].includes(phase))return fail();
+    const g=await current(t,initialRoute);if(!g)return null;
     if(phase==='disclose'){
-     const p=q.projection;if(!exact(p,['revision','complete','observedAt','data'])||!equal(p,approved)||!permits(p.data,t,g))return fail();
+     const p=q.projection;
+     if(!exact(p,['revision','complete','observedAt','data']))return fail();
+     if(lookupOps.has(initialRoute)){
+      if(p.revision!==g.scope.revision||p.complete!==approved.complete||typeof p.observedAt!=='string'||new Date(p.observedAt).toISOString()!==p.observedAt||!equal(p.data,approved)||!await checkCandidates(p.data,g))return fail();
+     }else if(!equal(p,approved)||!permits(p.data,t,g))return fail();
     }
     stage=phase;return result();
    }catch{return fail('UNAVAILABLE');}
   }
   async function authorizeProjection(q){
    try{
-    if(failure||stage!=='beforeAdmission'||q?.operation!=='product.read'||!equal(q.input,initial.target)||!matches(q.authority)||q.verified!==true||q.revision!==initial.scope.revision||typeof q.complete!=='boolean'||typeof q.observedAt!=='string'||new Date(q.observedAt).toISOString()!==q.observedAt){fail();return false;}
+    if(failure||stage!=='beforeAdmission'||q?.operation!==initialRoute||!equal(q.input,initial.target)||!matches(q.authority)){fail();return false;}
+    if(lookupOps.has(initialRoute)){
+     const data=structuredClone(q.data),g=await current(initial.target,initialRoute);
+     if(!g||!await checkCandidates(data,g)){fail();return false;}
+     approved=data;stage='projected';return true;
+    }
+    if(q.verified!==true||q.revision!==initial.scope.revision||typeof q.complete!=='boolean'||typeof q.observedAt!=='string'||new Date(q.observedAt).toISOString()!==q.observedAt){fail();return false;}
     const p=structuredClone({revision:q.revision,complete:q.complete,observedAt:q.observedAt,data:q.data});
-    const g=await current(initial.target);if(!g)return false;
+    const g=await current(initial.target,initialRoute);if(!g)return false;
     if(!permits(p.data,initial.target,g)){fail();return false;}
     approved=p;stage='projected';return true;
    }catch{fail('UNAVAILABLE');return false;}
