@@ -8,3 +8,5 @@ test('combined filter and deterministic cursor',()=>{const x=q({employeeId:'7',s
 test('reject invalid IDs',()=>{for(const employeeId of [1,'0','01','9223372036854775808','1 OR 1=1'])assert.throws(()=>q({employeeId}));});
 test('reject invalid date ranges and incomplete filters',()=>{for(const x of [{startDate:'2026-02-30',endDate:'2026-03-01'},{startDate:'2026-12-02',endDate:'2026-12-01'},{startDate:'2026-12-01'}])assert.throws(()=>q(x));});
 test('reject bad pagination',()=>{for(const x of [{limit:201},{limit:0},{before:{id:'8',clockIn:'bad'}},{limit:'10'}])assert.throws(()=>q(x));});
+test('cursor rejects invalid calendar and 24-hour rollover',()=>{for(const clockIn of ['2026-02-30T01:00:00Z','2026-12-01T24:00:00Z','0000-01-01T00:00:00Z','2026-12-01T00:00:00+00:00'])assert.throws(()=>q({before:{id:'1',clockIn}}));});
+test('query selects precise UTC cursor independently of pg Date milliseconds',()=>{assert.match(q().text,/to_char\(te.clock_in AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'\) AS cursor_clock_in/);});
