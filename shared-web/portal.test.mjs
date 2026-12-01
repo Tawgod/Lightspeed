@@ -43,3 +43,29 @@ for(const [basePath,publicOrigin] of [['/HobbyCorner','https://timcorp-preview.i
   });
  });
 }
+
+const descriptor={routeId:'products',owner:'Product Manager',sourceRevision:'a'.repeat(40),mode:'fictional-only',columns:['Name','SKU'],rows:[['<script>','000099']],controls:['Example edit'],hint:'Owner sample only'};
+test('fixture mount validation rejects foreign routes, owners, live mode and unknown fields',()=>{
+ const config={publicOrigin:'https://example.invalid',fixtureOnly:true};
+ for(const invalid of [{...descriptor,owner:'Count'},{...descriptor,routeId:'downloads'},{...descriptor,mode:'live'},{...descriptor,sourceRevision:'latest'},{...descriptor,rows:[['bad']]},{...descriptor,html:'<script>'}]) assert.throws(()=>createPortalServer({...config,fixtureMounts:[invalid]}));
+ assert.throws(()=>createPortalServer({...config,fixtureMounts:[descriptor,descriptor]}));
+});
+for(const basePath of ['/HobbyCorner','']){
+ test((basePath||'root')+' mounted fixture and blocked download',async t=>{
+  const source=structuredClone(descriptor);
+  const server=createPortalServer({publicOrigin:'https://example.invalid',basePath,fixtureOnly:true,fixtureMounts:[source]});
+  source.rows[0][1]='changed after mount';
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const get=(path,options)=>fetch('http://127.0.0.1:'+server.address().port+basePath+path,options);
+  const product=await(await get('/tools/product-manager/')).text();
+  assert.match(product,/000099/);assert.match(product,/&lt;script&gt;/);assert.doesNotMatch(product,/<script>|changed after mount|Demo paint/);
+  const response=await get('/downloads/');assert.equal(response.status,200);
+  const html=await response.text();assert.match(html,/Download Chrome Addon/);assert.match(html,/<button disabled>Download Chrome Addon/);assert.match(html,/No approved installation package/);
+  for(const method of ['GET','HEAD','POST']){
+   const denied=await get('/downloads/chrome-addon/example.zip',{method,headers:{Authorization:'Bearer fake','X-Role':'owner'}});
+   assert.equal(denied.status,method==='POST'?405:503);assert.equal(denied.headers.get('content-disposition'),null);assert.equal(denied.headers.get('cache-control'),'no-store');
+  }
+  assert.equal((await get('/portal-assets/example.zip')).status,404);
+ });
+}
