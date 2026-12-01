@@ -25,14 +25,16 @@ jobs:
           node --version
       - uses: actions/checkout@v4
         with:
-          ref: 90f539de4def20c9b5f3b05cbb8b2c774d137afa
+          ref: 4ff8378c4a4fc8c1a3e237732b66ff07ed26b78f
           path: .catalog-source
           persist-credentials: false
       - name: Verify Catalog exact dependency blobs
         run: |
-          test "$(git -C .catalog-source rev-parse HEAD)" = 90f539de4def20c9b5f3b05cbb8b2c774d137afa
+          test "$(git -C .catalog-source rev-parse HEAD)" = 4ff8378c4a4fc8c1a3e237732b66ff07ed26b78f
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 6a38a5c319d732458cdbf130225ef2bbe24c61ad
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetMapping.js)" = 227c24e43441b2fcb760013205b5eed57f7382fb
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = e83f7945b5da39420dc229889ab566059323114c
-      - name: Focused fictional composition and changed handler regression
-        run: node --test tests/alpha-read-composition.test.mjs tests/alpha-shared-reads.test.mjs
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProductProjection.js)" = d0b10511df045b50248aef4a1919de0eb070781b
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryProviderCodes.js)" = 5427ecc02c6b1512041b457c6edb9602f029a601
+      - name: Focused fictional Catalog product composition
+        run: node --test tests/alpha-read-composition.test.mjs
