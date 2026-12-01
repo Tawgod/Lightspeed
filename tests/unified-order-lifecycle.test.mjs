@@ -9,7 +9,7 @@ const start=source.indexOf('const VALID_STATUSES =');
 const end=source.indexOf('let pool = null;',start);
 assert.ok(start>=0 && end>start);
 const block=source.slice(start,end).replace(/^export function /gm,'function ');
-const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql,createUnifiedOrdersAlphaConsumer:alpha}=vm.runInNewContext(block+'\n({orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql,createUnifiedOrdersAlphaConsumer})');
+const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql,createUnifiedOrdersAlphaConsumer:alpha,orderSnoozeUntil:snooze,orderReviewState:review,resolveOrderDiscordDestination:destination}=vm.runInNewContext(block+'\n({orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql,createUnifiedOrdersAlphaConsumer,orderSnoozeUntil,orderReviewState,resolveOrderDiscordDestination})');
 const rows=[{id:'1',requested_quantity:5,already_allocated:2},{id:'2',requested_quantity:4,already_allocated:0}];
 const amounts=result=>Array.from(result.need,r=>r.give);
 
@@ -186,4 +186,44 @@ test('Alpha mutation enablement is explicit and authorized intent is immutable',
   assert.equal((await a.dispatch({...write,input:{quantity:Infinity}})).status,400);
   const read=alpha({...opts,services:{customerSearch:async()=>({status:'COMPLETE'})}});
   assert.equal((await read.dispatch({operation:'customerSearch',method:'GET',request:{}})).status,503);
+});
+
+test('snooze supports days, weeks and clamped calendar months',()=>{
+ const now=Date.parse('2026-01-31T15:00:00Z');
+ assert.equal(snooze({now,amount:6,unit:'weeks'}),'2026-03-14T15:00:00.000Z');
+ assert.equal(snooze({now,amount:1,unit:'months'}),'2026-02-28T15:00:00.000Z');
+ assert.equal(snooze({now,amount:2,unit:'days'}),'2026-02-02T15:00:00.000Z');
+ assert.throws(()=>snooze({now,amount:0,unit:'days'}));
+ assert.throws(()=>snooze({now,amount:1.5,unit:'weeks'}));
+ assert.throws(()=>snooze({now,amount:25,unit:'months'}));
+});
+test('supplier thresholds, snooze expiry and terminal states preserve order age',()=>{
+ const now=Date.parse('2026-12-01T12:00:00Z');
+ const settings={defaults:{OOS:{reviewDays:7,overdueDays:30}},suppliers:{S01:{OOS:{reviewDays:45,overdueDays:60}}}};
+ const row={status:'OOS',createdAt:'2026-10-24T12:00:00Z',settings,now};
+ assert.equal(review(row).state,'OVERDUE');
+ assert.equal(review({...row,supplierId:'S01'}).state,'NORMAL');
+ const s=review({...row,snoozeUntil:'2026-12-02T12:00:00Z'});
+ assert.equal(s.state,'SNOOZED');assert.equal(s.ageDays,38);
+ assert.equal(review({...row,snoozeUntil:'2026-12-01T12:00:00Z'}).state,'OVERDUE');
+ assert.equal(review({...row,status:'CANCELLED'}).state,'NOT_APPLICABLE');
+ assert.equal(review({...row,status:'RECEIVED'}).state,'NOT_APPLICABLE');
+ assert.equal(review({...row,snoozeUntil:'invalid'}).state,'UNKNOWN');
+ assert.equal(review({...row,settings:{}}).state,'UNKNOWN');
+});
+test('Discord preview isolates test channel and refuses invalid destinations',()=>{
+ const guildId='100000000000000001',testChannelId='100000000000000002',pokemon='100000000000000003';
+ const settings={guildId,testChannelId,categoryChannels:{Pokemon:pokemon}};
+ const verifiedChannels=[{id:testChannelId,guildId,canPost:true,type:'TEXT'},{id:pokemon,guildId,canPost:true,type:'TEXT'}];
+ const args={mode:'test',settings,category:'Pokemon',verifiedChannels};
+ assert.equal(destination(args).channelId,testChannelId);
+ assert.equal(destination(args).status,'PREVIEW_ONLY');
+ assert.equal(destination({...args,mode:'production'}).channelId,pokemon);
+ assert.equal(destination({...args,settings:{...settings,testChannelId:null}}).reason,'CHANNEL_NOT_CONFIGURED');
+ assert.equal(destination({...args,verifiedChannels:[]}).reason,'CHANNEL_NOT_VERIFIED');
+ assert.equal(destination({...args,verifiedChannels:[{...verifiedChannels[0],guildId:'100000000000000004'}]}).reason,'CHANNEL_NOT_VERIFIED');
+ assert.equal(destination({...args,verifiedChannels:[{...verifiedChannels[0],canPost:false}]}).reason,'CHANNEL_NOT_VERIFIED');
+ assert.equal(destination({...args,verifiedChannels:[verifiedChannels[0],verifiedChannels[0]]}).reason,'CHANNEL_NOT_VERIFIED');
+ assert.equal(destination({...args,mode:'production',category:'Other'}).reason,'CATEGORY_NOT_CONFIGURED');
+ assert.equal(destination({...args,settings:{...settings,testChannelId:Number(testChannelId)}}).reason,'CHANNEL_NOT_CONFIGURED');
 });
