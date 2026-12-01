@@ -175,6 +175,8 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
     customerSearch:{method:'GET',service:'customerSearch'},
     customerCredit:{method:'GET',service:'customerCredit'},
     productSearch:{method:'GET',service:'productSearch'},
+    productLookup:{method:'GET',service:'productLookup'},
+    productSelection:{method:'GET',service:'productSelection'},
     productInventory:{method:'GET',service:'productInventory'},
     supplierList:{method:'GET',service:'supplierList'},
     orderList:{method:'GET',service:'orderList'},
@@ -273,6 +275,13 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
   };
   const unique=(rows,key)=>Array.isArray(rows)&&rows.every(x=>id(x?.[key]))&&new Set(rows.map(x=>x[key])).size===rows.length;
   const exact=(v,key,target)=>v&&v[key]===target;
+  const kinds=new Set(['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN']);
+  const catalogResult=(v,complete)=>{
+    if(!v||v.complete!==complete||!Array.isArray(v.candidates)||!['EXACT_UNIQUE','VERIFIED_SELECTION','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v.status)||v.candidates.some(x=>!id(x?.productId)||!(x.variantId===null||id(x.variantId))||typeof x.name!=='string')||new Set(v.candidates.map(x=>JSON.stringify([x.productId,x.variantId]))).size!==v.candidates.length)return null;
+    if(['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(v.status)&&(!complete||v.candidates.length!==1)||v.status==='NO_MATCH'&&(!complete||v.candidates.length!==0)||v.status==='AMBIGUOUS'&&v.candidates.length<2||['INCOMPLETE','UNAVAILABLE'].includes(v.status)&&complete)return null;
+    return v;
+  };
+  const invalidInput=()=>({status:'INVALID_REQUEST'});
   return Object.freeze({
     customerSearch:(ctx,i)=>q(i.input.q)?call(ctx,i,'/customers/search',{q:i.input.q,limit:20},(v)=>unique(v,'customerId')?v:null):unavailable(),
     customerCredit:(ctx,i)=>id(i.input.id)?call(ctx,i,'/customers/'+i.input.id+'/credit',{},(v,complete)=>{
@@ -283,6 +292,11 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
       return v;
     }):unavailable(),
     productSearch:(ctx,i)=>q(i.input.q)?call(ctx,i,'/catalog/search',{q:i.input.q,limit:20},(v,complete)=>v&&v.complete===complete&&Array.isArray(v.candidates)&&['CANDIDATES','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v.status)?v:null):unavailable(),
+    productLookup:(ctx,i)=>q(i.input.value)&&(i.input.kind===undefined||kinds.has(i.input.kind))?call(ctx,i,'/catalog/lookup',{value:i.input.value,...(i.input.kind===undefined?{}:{kind:i.input.kind})},(v,complete)=>v?.status!=='VERIFIED_SELECTION'?catalogResult(v,complete):null):invalidInput(),
+    productSelection:(ctx,i)=>id(i.input.productId)&&(i.input.variantId===null||id(i.input.variantId))?call(ctx,i,'/catalog/selection',{productId:i.input.productId,variantId:i.input.variantId??''},(v,complete)=>{
+      const data=catalogResult(v,complete);if(!data||data.status==='AMBIGUOUS')return null;
+      if(data.candidates.some(x=>x.productId!==i.input.productId||x.variantId!==i.input.variantId))return null;return data;
+    }):invalidInput(),
     productInventory:(ctx,i)=>id(i.input.id)&&(i.input.variantId===null||id(i.input.variantId))?call(ctx,i,'/inventory/products/'+i.input.id,{variantId:i.input.variantId??''},(v)=>exact(v,'productId',i.input.id)&&v.variantId===i.input.variantId?v:null):unavailable(),
     supplierList:(ctx,i)=>call(ctx,i,'/suppliers',{},v=>unique(v,'id')?v:null),
     poReceipt:(ctx,i)=>id(i.input.id)?call(ctx,i,'/purchase-orders/'+i.input.id,{},(v)=>exact(v,'poId',i.input.id)&&unique(v.lines,'lineId')?{...v,allocationEligible:false}:null):unavailable()
