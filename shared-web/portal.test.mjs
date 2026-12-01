@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPortalServer,portalConfig,routes} from './portal.mjs';
+import http from 'node:http';
+
+test('explicit fixture mode and origin/base validation',()=>{
+ assert.throws(()=>portalConfig({publicOrigin:'https://example.invalid'}));
+ for(const publicOrigin of ['http://example.invalid','https://user@example.invalid','https://example.invalid/path','https://example.invalid/?q=x','https://example.invalid/#x']) assert.throws(()=>portalConfig({publicOrigin,fixtureOnly:true}));
+ for(const basePath of ['bad','/a/../b','/a//b','/a?x','/a%20b']) assert.throws(()=>portalConfig({publicOrigin:'https://example.invalid',fixtureOnly:true,basePath}));
+ assert.equal(portalConfig({publicOrigin:'https://example.invalid',fixtureOnly:true,basePath:'/'}).basePath,'');
+ assert.equal(new Set(routes.map(r=>r.id)).size,routes.length);
+ assert.equal(new Set(routes.map(r=>r.path)).size,routes.length);
+});
+for(const [basePath,publicOrigin] of [['/HobbyCorner','https://timcorp-preview.invalid'],['','https://hobbycorner-preview.invalid']]){
+ const label=basePath||'root';
+ test(label+' native isolated HTTP contract',async t=>{
+  const server=createPortalServer({basePath,publicOrigin,fixtureOnly:true});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const get=(p,opts={})=>fetch(origin+p,{redirect:'manual',...opts});
+  await t.test('all registered previews and pending routes',async()=>{
+   for(const r of routes){const response=await get(basePath+r.path);assert.equal(response.status,r.status==='fixture'?200:503,r.id);const body=await response.text();if(r.status==='fixture'){assert.match(body,/FICTIONAL DATA ONLY/);assert.match(body,/Signed out/);assert.ok(body.includes('href="'+basePath+'/portal-assets/portal.css"'));}else assert.match(body,/integration pending/);assert.equal(response.headers.get('set-cookie'),null);}
+  });
+  await t.test('portable stylesheet and links',async()=>{
+   const response=await get(basePath+'/portal-assets/portal.css');assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/text\/css/);assert.match(await response.text(),/\.cards/);
+   const home=await(await get(basePath+'/')).text();for(const r of routes.filter(r=>r.status==='fixture')) assert.ok(home.includes('href="'+basePath+r.path+'"'));assert.ok(home.includes(publicOrigin+basePath+'/'));
+  });
+  await t.test('canonical redirects preserve query and ignore forwarded origin',async()=>{
+   for(const path of ['/store-operations?x=1','/timeclock?q=1']){const response=await get(basePath+path,{headers:{'X-Forwarded-Host':'bad.invalid','X-Forwarded-Proto':'http'}});assert.equal(response.status,308);assert.equal(response.headers.get('location'),basePath+(path.startsWith('/timeclock')?'/timeclock/?q=1':'/?x=1'));}
+   if(basePath){assert.equal((await get(basePath+'?x=1')).headers.get('location'),basePath+'/?x=1');assert.equal((await get('/timeclock/')).status,404);assert.equal((await get('/hobbycorner/')).status,404);}
+  });
+  await t.test('no live API, auth or mutations; unknown paths fail closed',async()=>{
+   for(const p of ['/login','/logout','/api/hc/v1/products']) assert.equal((await get(basePath+p,{headers:{Authorization:'Bearer fake','X-Role':'owner'}})).status,503);
+   assert.equal((await get(basePath+'/timeclock/',{method:'POST',body:'fake'})).status,405);
+   for(const p of ['/unknown/','/tools/unknown/','/timeclock/%2e%2e%2f','//timeclock/']) assert.equal((await get(basePath+p)).status,404,p);
+   const result=await new Promise((resolve,reject)=>http.get(origin,{path:basePath+'/a/../timeclock/'},r=>{r.resume();resolve(r.statusCode)}).on('error',reject));assert.equal(result,404);
+  });
+  await t.test('sample filtering and safe output',async()=>{
+   const filtered=await(await get(basePath+'/tools/product-manager/?q=000123')).text();assert.match(filtered,/000123/);assert.doesNotMatch(filtered,/000124/);
+   const escaped=await(await get(basePath+'/tools/product-manager/?q=%3Cscript%3E')).text();assert.match(escaped,/&lt;script&gt;/);assert.doesNotMatch(escaped,/<script>/);
+   const response=await get(basePath+'/');assert.equal(response.headers.get('cache-control'),'no-store');assert.match(response.headers.get('content-security-policy'),/default-src 'none'/);
+  });
+ });
+}
