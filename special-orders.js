@@ -240,6 +240,61 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
   });
 }
 
+// Pure feature settings helpers: no persistence, provider calls or authority.
+export function orderSnoozeUntil({now,amount,unit}) {
+  if(typeof now!=='number'||!Number.isFinite(now)||!Number.isInteger(amount)||amount<1||amount>365||!['days','weeks','months'].includes(unit))throw Error('Invalid snooze duration');
+  const d=new Date(now);
+  if(!Number.isFinite(d.getTime()))throw Error('Invalid snooze date');
+  if(unit==='months'){
+    if(amount>24)throw Error('Invalid snooze duration');
+    const day=d.getUTCDate();
+    d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+amount);
+    const end=new Date(d.getTime());end.setUTCMonth(end.getUTCMonth()+1,0);
+    d.setUTCDate(Math.min(day,end.getUTCDate()));
+  }else d.setUTCDate(d.getUTCDate()+amount*(unit==='weeks'?7:1));
+  if(!Number.isFinite(d.getTime()))throw Error('Invalid snooze date');
+  return d.toISOString();
+}
+
+export function orderReviewState({status,createdAt,snoozeUntil=null,supplierId=null,settings,now}) {
+  if(!['PREORDER','OOS','READY_TO_ORDER','ORDERED','BACKORDERED','RECEIVED','HELD','CUSTOMER_NOTIFIED','COMPLETED','CANCELLED'].includes(status))return {state:'UNKNOWN'};
+  if(!['PREORDER','OOS','READY_TO_ORDER','ORDERED','BACKORDERED'].includes(status))return {state:'NOT_APPLICABLE'};
+  if(typeof now!=='number'||!Number.isFinite(now))return {state:'UNKNOWN'};
+  const time=v=>typeof v==='string'&&v.trim()?Date.parse(v):NaN;
+  const created=time(createdAt);
+  if(!Number.isFinite(created)||created>now)return {state:'UNKNOWN'};
+  const override=supplierId!==null&&Object.hasOwn(settings?.suppliers||{},supplierId)?settings.suppliers[supplierId]:null;
+  const threshold=override?.[status]??settings?.defaults?.[status];
+  const valid=v=>Number.isSafeInteger(v)&&v>=0&&v<=730;
+  if(!valid(threshold?.reviewDays)||!valid(threshold?.overdueDays)||threshold.overdueDays<threshold.reviewDays)return {state:'UNKNOWN'};
+  const ageDays=Math.floor((now-created)/86400000);
+  if(snoozeUntil!==null){
+    const until=time(snoozeUntil);
+    if(!Number.isFinite(until))return {state:'UNKNOWN',ageDays};
+    if(until>now)return {state:'SNOOZED',ageDays,reviewAt:new Date(until).toISOString()};
+  }
+  return {state:ageDays>=threshold.overdueDays?'OVERDUE':ageDays>=threshold.reviewDays?'REVIEW':'NORMAL',ageDays};
+}
+
+// Preview-only destination resolver. An independently verified guild/channel
+// snapshot is mandatory; no network, no publish and no production fallback.
+export function resolveOrderDiscordDestination({mode,settings,category,verifiedChannels=[]}={}) {
+  const fail=reason=>({status:'UNAVAILABLE',reason,channelId:null});
+  const id=v=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v);
+  if(!['test','production'].includes(mode)||!id(settings?.guildId))return fail('CONFIGURATION_REQUIRED');
+  let channelId;
+  if(mode==='test')channelId=settings.testChannelId;
+  else{
+    if(typeof category!=='string'||!category||!Object.hasOwn(settings.categoryChannels||{},category))return fail('CATEGORY_NOT_CONFIGURED');
+    channelId=settings.categoryChannels[category];
+  }
+  if(!id(channelId))return fail('CHANNEL_NOT_CONFIGURED');
+  if(!Array.isArray(verifiedChannels))return fail('CHANNEL_NOT_VERIFIED');
+  const matches=verifiedChannels.filter(x=>x?.id===channelId);
+  if(matches.length!==1||matches[0].guildId!==settings.guildId||matches[0].canPost!==true||matches[0].type!=='TEXT')return fail('CHANNEL_NOT_VERIFIED');
+  return {status:'PREVIEW_ONLY',channelId,guildId:settings.guildId,mode};
+}
+
 let pool = null;
 
 export async function initializeSpecialOrdersDb() {
