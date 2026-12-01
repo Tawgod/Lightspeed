@@ -6,8 +6,8 @@ const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).
 const queryKeys=['scope','productId','variantId','outletId','providerId','observedAt'];
 export function bindInventoryAlphaEvidence({readCurrentObservation,clock=Date.now,maxObservationAgeMs,maxEffectiveAgeMs}={}){
  if(typeof readCurrentObservation!=='function'||typeof clock!=='function'||![maxObservationAgeMs,maxEffectiveAgeMs].every(v=>Number.isSafeInteger(v)&&v>0))throw TypeError('Trusted current evidence and freshness policy required');
- let bound=null,proof=null,busy=false,closed=false;
- function close(){closed=true;bound=null;proof=null;}
+ let bound=null,proof=null,selected=null,busy=false,closed=false;
+ function close(){closed=true;bound=null;proof=null;selected=null;}
  async function current(query){
   // Host selects independent current proof, not a caller's raw row or proposed projection.
   const e=copy(await readCurrentObservation(copy(query)));
@@ -38,8 +38,19 @@ export function bindInventoryAlphaEvidence({readCurrentObservation,clock=Date.no
    const {result}=await current(bound);
    if(closed)return null;
    const {verified,...projection}=result;
+   selected=copy(projection);
    return {verified,scope:copy(bound.scope),projection};
   }),
+  // Existing Core final-disclosure hook: called after Security, immediately before response.
+  // This is only a source-currentness fence, not proof of an authorization decision.
+  async confirmDisclosure(q){
+   const ok=await guarded(async()=>{
+    if(bound===null||selected===null||!exact(q,['operation','input','authority','projection'])||q.operation!=='inventory.read'||!exact(q.input,['id','variantId'])||q.input.id!==bound.productId||q.input.variantId!==bound.variantId||!exact(q.authority,['binding','scope'])||typeof q.authority.binding!=='string'||!q.authority.binding.trim()||!equal(q.authority.scope,bound.scope)||!equal(q.projection,selected))throw Error('DISCLOSURE_SCOPE');
+    const {result}=await current(bound),{verified,...projection}=result;
+    return !closed&&verified===true&&equal(projection,selected)&&equal(projection,q.projection);
+   });
+   close();return ok===true;
+  },
   close
  });
 }
