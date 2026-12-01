@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {utcMicros,validateClosedEntry,overlappingEntryIds} from './attendance-validation.mjs';
+const p={employeeId:'9223372036854775807',clockIn:'2026-12-01T15:00:00.000001Z',clockOut:'2026-12-01T16:00:00.000001Z',reason:' Forgot punch '};
+const row=(id,clockIn,clockOut)=>({id,employeeId:p.employeeId,clockIn,clockOut});
+test('exact microseconds and strict UTC date validation',()=>{assert.equal(utcMicros(p.clockIn)-utcMicros('2026-12-01T15:00:00Z'),1n);for(const value of ['2026-02-29T12:00:00Z','2026-12-01T24:00:00Z','2026-12-01T12:00:60Z','2026-12-01T12:00:00-06:00','2026-12-01T12:00:00.1234567Z'])assert.throws(()=>utcMicros(value));});
+test('closed proposal preserves exact IDs and timestamps',()=>{assert.deepEqual(validateClosedEntry(p),{...p,reason:'Forgot punch'});assert.ok(Object.isFrozen(validateClosedEntry(p)));});
+test('invalid proposal rejects missing reason, ID, inverted/zero interval',()=>{for(const x of [{...p,employeeId:1},{...p,reason:'  '},{...p,reason:'a'.repeat(1001)},{...p,clockOut:p.clockIn},{...p,clockOut:'2026-12-01T14:00:00Z'}])assert.throws(()=>validateClosedEntry(x));});
+test('adjacent entries do not overlap; one microsecond overlap is caught',()=>{assert.deepEqual(overlappingEntryIds(p,[row('1','2026-12-01T14:00:00Z',p.clockIn),row('2',p.clockOut,'2026-12-01T17:00:00Z'),row('3','2026-12-01T14:00:00Z','2026-12-01T15:00:00.000002Z')]),['3']);});
+test('open punches and contained intervals conflict',()=>{assert.deepEqual(overlappingEntryIds(p,[row('1','2026-12-01T14:00:00Z',null),row('2','2026-12-01T15:15:00Z','2026-12-01T15:30:00Z')]),['1','2']);});
+test('correction excludes original only; other conflicts stay visible',()=>{assert.deepEqual(overlappingEntryIds(p,[row('1',p.clockIn,p.clockOut),row('2','2026-12-01T15:15:00Z',null)],'1'),['2']);});
+test('reject mixed employees, duplicate IDs and corrupt history',()=>{for(const rows of [[{...row('1',p.clockIn,p.clockOut),employeeId:'1'}],[row('1',p.clockIn,p.clockOut),row('1',p.clockIn,p.clockOut)],[row('1',p.clockOut,p.clockIn)]])assert.throws(()=>overlappingEntryIds(p,rows));});
+test('elapsed UTC handles both Central DST transitions without ambiguous local times',()=>{assert.equal(utcMicros('2026-03-08T09:00:00Z')-utcMicros('2026-03-08T07:00:00Z'),7200000000n);assert.equal(utcMicros('2026-11-01T07:30:00Z')-utcMicros('2026-11-01T06:30:00Z'),3600000000n);});
