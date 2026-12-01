@@ -167,6 +167,57 @@ const verifiedPreorderMissSql = `e.event_type='NO_PICKUP' AND e.special_order_it
     AND hpa.picked_up_at IS NULL AND hpa.released_at>=hpa.pickup_deadline_at
     AND e.occurred_at=hpa.released_at)`;
 
+// Unmounted Alpha route consumer: all authority and effects are supplied by
+// shared foundation composition. No local login, permission evaluator or vendor client.
+// Operation labels below are feature dispatch keys, NOT commissioned security grants.
+export function createUnifiedOrdersAlphaConsumer({session,authorize,services,scope}={}) {
+  const routes=Object.freeze({
+    customerSearch:{method:'GET',service:'customerSearch'},
+    customerCredit:{method:'GET',service:'customerCredit'},
+    productSearch:{method:'GET',service:'productSearch'},
+    productInventory:{method:'GET',service:'productInventory'},
+    supplierList:{method:'GET',service:'supplierList'},
+    orderList:{method:'GET',service:'orderList'},
+    orderDetail:{method:'GET',service:'orderDetail'},
+    poReceipt:{method:'GET',service:'poReceipt'},
+    orderCreate:{method:'POST',service:'orderCreate'},
+    orderEdit:{method:'PATCH',service:'orderEdit'},
+    orderCancel:{method:'POST',service:'orderCancel'}
+  });
+  const fail=(status,code)=>({status,body:{error:code}});
+  const ready=typeof session==='function'&&typeof authorize==='function'&&scope?.environment==='isolated-alpha';
+  const fixedScope=Object.freeze({...scope});
+  return Object.freeze({
+    async dispatch({operation,method,request,input}={}) {
+      if(!ready)return fail(503,'SHARED_FOUNDATION_UNAVAILABLE');
+      if(!Object.hasOwn(routes,operation)||routes[operation].method!==method)return fail(404,'UNSUPPORTED_OPERATION');
+      const route=routes[operation];
+      try {
+        // request is the original trusted server request, never a browser-supplied principal.
+        const context=await session(request,fixedScope);
+        if(!context)return fail(401,'SESSION_REQUIRED');
+        const intent=Object.freeze({operation,input,scope:fixedScope});
+        if(await authorize(context,intent)!==true)return fail(403,'OPERATION_DENIED');
+        const service=services?.[route.service];
+        if(typeof service!=='function')return fail(503,'SHARED_CAPABILITY_UNAVAILABLE');
+        // Only the owning service may execute an authorized, attributable, idempotent effect.
+        // No local database or vendor mutation fallback. No automatic retry.
+        const outcome=await service(context,intent);
+        if(method==='GET'){
+          if(await authorize(context,intent)!==true)return fail(403,'OPERATION_DENIED');
+          if(outcome?.status!=='COMPLETE')return fail(503,'SHARED_READ_UNAVAILABLE');
+          return {status:200,body:outcome.data};
+        }
+        // Shared transaction service owns independent readback and receipt inspection.
+        if(outcome?.status!=='VERIFIED' || typeof outcome.receiptId!=='string'||!outcome.receiptId)
+          return fail(409,'EFFECT_UNCONFIRMED_INSPECT_RECEIPT');
+        if(await authorize(context,intent)!==true)return fail(403,'RECEIPT_ACCESS_DENIED');
+        return {status:200,body:{receiptId:outcome.receiptId,status:'VERIFIED'}};
+      }catch{return fail(method==='GET'?503:409,method==='GET'?'SHARED_READ_UNAVAILABLE':'EFFECT_UNCONFIRMED_INSPECT_RECEIPT');}
+    }
+  });
+}
+
 let pool = null;
 
 export async function initializeSpecialOrdersDb() {
