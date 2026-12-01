@@ -182,6 +182,7 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
     orderList:{method:'GET',service:'orderList'},
     orderDetail:{method:'GET',service:'orderDetail'},
     poReceipt:{method:'GET',service:'poReceipt'},
+    poDeliveries:{method:'GET',service:'poDeliveries'},
     orderCreate:{method:'POST',service:'orderCreate'},
     orderEdit:{method:'PATCH',service:'orderEdit'},
     orderCancel:{method:'POST',service:'orderCancel'}
@@ -245,6 +246,37 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
   });
 }
 
+// Consumer-side display validation of Core's admitted read envelope. This is
+// not receipt admission, allocation capacity, provider identity or authority.
+export function projectUnifiedOrdersReceivingRead({operation,input,data,complete,observedAt}={}){
+  const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
+  const text=v=>typeof v==='string'&&v.trim().length>0&&v.length<=256&&!/[\u0000-\u001f\u007f]/u.test(v);
+  const utc=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+  const decimal=v=>typeof v==='string'&&/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(v);
+  const nonnegative=v=>decimal(v)&&!v.startsWith('-');
+  const positive=v=>nonnegative(v)&&/[1-9]/.test(v);
+  const target=x=>x&&id(x.productId)&&(x.variantId===null||id(x.variantId));
+  const unique=(rows,key)=>Array.isArray(rows)&&rows.every(x=>id(x?.[key]))&&new Set(rows.map(x=>x[key])).size===rows.length;
+  const source=x=>text(x?.sourceRevision)&&utc(x.observedAt);
+  const received=x=>text(x.unit)&&(x.receivedState==='UNKNOWN'?x.received===null:x.receivedState==='VERIFIED_ZERO'?nonnegative(x.received)&&!positive(x.received):x.receivedState==='VERIFIED_POSITIVE'&&positive(x.received));
+  if(!data||typeof complete!=='boolean'||!utc(observedAt)||!id(input?.id))return null;
+  if(operation==='productInventory'){
+    if(!target(data)||data.productId!==input.id||data.variantId!==input.variantId||!id(data.outletId))return null;
+    if(data.unit!==null&&!text(data.unit)||data.asOf!==null&&(!utc(data.asOf)||Date.parse(data.asOf)>Date.parse(observedAt)))return null;
+    if(data.quantity===null?complete:!decimal(data.quantity)||!text(data.unit)||!utc(data.asOf))return null;
+    return data;
+  }
+  if(data.poId!==input.id||!source(data))return null;
+  if(operation==='poReceipt'){
+    if(!id(data.supplierId)||!id(data.outletId)||!text(data.status)||!unique(data.lines,'lineId')||!data.lines.every(x=>target(x)&&(x.ordered===null||nonnegative(x.ordered))&&received(x)))return null;
+  }else if(operation==='poDeliveries'){
+    if(!unique(data.deliveries,'deliveryId')||!data.deliveries.every(d=>id(d.outletId)&&unique(d.lines,'deliveryLineId')&&d.lines.every(x=>id(x.poLineId)&&target(x)&&received(x))))return null;
+  }else return null;
+  // Cumulative PO quantities and delivery events are separate representations.
+  // Never sum or allocate them here, even with complete traversal and known zero.
+  return {...data,allocationEligible:false};
+}
+
 // Feature adapter for the pinned Core hc.alpha.read/1 contract. The injected
 // sharedGet owns transport/session and returns {status,body}; no vendor client.
 export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}) {
@@ -267,7 +299,7 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
         return invalid();
       }
       if(b.revision!==scopeRevision||!utc(b.observedAt)||typeof b.complete!=='boolean')return invalid();
-      const data=project(b.data,b.complete);
+      const data=project(b.data,b.complete,b.observedAt);
       if(data===null||data===undefined)return invalid();
       // An incomplete result is never represented as a complete list or zero.
       return {status:'COMPLETE',data:{coverage:b.complete?'COMPLETE':'INCOMPLETE',revision:b.revision,observedAt:b.observedAt,value:data}};
@@ -297,9 +329,10 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
       const data=catalogResult(v,complete);if(!data||data.status==='AMBIGUOUS')return null;
       if(data.candidates.some(x=>x.productId!==i.input.productId||x.variantId!==i.input.variantId))return null;return data;
     }):invalidInput(),
-    productInventory:(ctx,i)=>id(i.input.id)&&(i.input.variantId===null||id(i.input.variantId))?call(ctx,i,'/inventory/products/'+i.input.id,{variantId:i.input.variantId??''},(v)=>exact(v,'productId',i.input.id)&&v.variantId===i.input.variantId?v:null):unavailable(),
+    productInventory:(ctx,i)=>id(i.input.id)&&(i.input.variantId===null||id(i.input.variantId))?call(ctx,i,'/inventory/products/'+i.input.id,{variantId:i.input.variantId??''},(data,complete,observedAt)=>projectUnifiedOrdersReceivingRead({operation:'productInventory',input:i.input,data,complete,observedAt})):invalidInput(),
     supplierList:(ctx,i)=>call(ctx,i,'/suppliers',{},v=>unique(v,'id')?v:null),
-    poReceipt:(ctx,i)=>id(i.input.id)?call(ctx,i,'/purchase-orders/'+i.input.id,{},(v)=>exact(v,'poId',i.input.id)&&unique(v.lines,'lineId')?{...v,allocationEligible:false}:null):unavailable()
+    poReceipt:(ctx,i)=>id(i.input.id)?call(ctx,i,'/purchase-orders/'+i.input.id,{},(data,complete,observedAt)=>projectUnifiedOrdersReceivingRead({operation:'poReceipt',input:i.input,data,complete,observedAt})):invalidInput(),
+    poDeliveries:(ctx,i)=>id(i.input.id)?call(ctx,i,'/purchase-orders/'+i.input.id+'/receipts',{},(data,complete,observedAt)=>projectUnifiedOrdersReceivingRead({operation:'poDeliveries',input:i.input,data,complete,observedAt})):invalidInput()
     // No orderList/orderDetail derivation from sales: per-line pickup and
     // outstanding quantity evidence is not supplied by the current Core API.
   });
