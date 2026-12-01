@@ -109,6 +109,45 @@ export function buildSplitReadReview({ mode, customers, orders, credits = [], co
   };
 }
 
+// Simulated workflow only; never issues native Register navigation or mutation.
+export function simulateSplitPickup(review, saleId, selections) {
+  if (review?.mode !== 'fixture' || review.readOnly !== true || review.executionEnabled !== false || review.complete !== true)
+    throw new Error('Complete fixture review required.');
+  const order = review.selectedCustomer?.orders.find(row => row.saleId === saleId);
+  if (!order || !Array.isArray(selections) || !selections.length) throw new Error('Select an eligible order and items.');
+  const quantities = new Map();
+  for (const item of selections) {
+    if (quantities.has(item.lineId) || !Number.isSafeInteger(item.quantity) || item.quantity <= 0)
+      throw new Error('Invalid or duplicate selected quantity.');
+    const line = order.lines.find(row => row.lineId === item.lineId);
+    if (!line || line.quantityStatus !== 'verified' || !line.productId || item.quantity > line.outstanding)
+      throw new Error('Selected quantity exceeds verified outstanding quantity.');
+    quantities.set(item.lineId, item.quantity);
+  }
+  if (order.lines.some(line => line.quantityStatus !== 'verified')) throw new Error('Unknown base order quantities.');
+  const remaining = order.lines.map(line => ({...line, outstanding:line.outstanding - (quantities.get(line.lineId) || 0), ordered:line.ordered - (quantities.get(line.lineId) || 0)}));
+  if (!remaining.some(line => line.outstanding > 0)) throw new Error('Recall the full remaining order instead.');
+  return { simulated:true, executionEnabled:false, baseSaleId:order.saleId, customerId:order.customerId, remaining, checkoutLines:order.lines.filter(line => quantities.has(line.lineId)).map(line => ({sourceLineId:line.lineId, productId:line.productId, quantity:quantities.get(line.lineId)})), registerIntent:'HCT_PICKUP_TO_REGISTER', destinationSaleId:null };
+}
+
+// Explicit fictional embedded UI. No fetch, credentials, postMessage, storage or navigation.
+export function renderSplitFixture() {
+  const data = {mode:'fixture',complete:true,customers:[{customerId:'fixture-a',displayName:'Alex Example'},{customerId:'fixture-b',displayName:'Alex Example'},{customerId:'fixture-c',displayName:'Taylor Example'}],orders:[
+    {saleId:'fixture-0012',customerId:'fixture-a',invoiceNumber:'0012',state:'pending',lines:[{lineId:'line-1',productId:'Model Kit',ordered:3,fulfilled:1,outstanding:2,quantityEvidence:'verified'},{lineId:'line-2',productId:'Paint Set',ordered:2,fulfilled:0,outstanding:2,quantityEvidence:'verified'}]},
+    {saleId:'fixture-0013',customerId:'fixture-a',invoiceNumber:'0013',state:'parked',lines:[{lineId:'line-3',productId:'Brush Set',ordered:1,fulfilled:0,outstanding:1,quantityEvidence:'verified'}]},
+    {saleId:'fixture-0020',customerId:'fixture-b',invoiceNumber:'0020',state:'pending',lines:[{lineId:'line-4',productId:'Dice Set',ordered:1,fulfilled:0,outstanding:1,quantityEvidence:'verified'}]}
+  ],credits:[{customerId:'fixture-a',status:'verified',amount:'0.00',currency:'USD'}]};
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Split / Recall — fixture</title><style>body{font:16px system-ui,sans-serif;margin:20px;color:#18334c}button,input,select{font:inherit;padding:8px;margin:4px}label{display:block;margin:8px 0}pre{white-space:pre-wrap;background:#edf2f7;padding:12px}</style><h1>Split / Recall</h1><p role="status"><strong>FICTIONAL TEST — no live orders or Register navigation</strong></p><label>Customer name <input id="query" autocomplete="off"></label><label>Customer <select id="customer"></select></label><label>Order <select id="sale"></select></label><p id="credit"></p><div id="lines"></div><button id="recall">Simulate Recall</button><button id="pickup">Simulate Partial Pickup</button><pre id="result" aria-live="polite"></pre><script>' +
+    buildSplitReadReview.toString() + '\n' + simulateSplitPickup.toString() + '\nconst fixture=' + JSON.stringify(data).replaceAll('<','\\u003c') + ';\n' +
+    "const el=id=>document.getElementById(id);\nfunction option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}\nfunction review(){return buildSplitReadReview({...fixture,selectedCustomerId:el('customer').value||null});}\nfunction customers(){const select=el('customer');select.replaceChildren();option(select,'','Select customer');for(const c of buildSplitReadReview({...fixture,query:el('query').value}).customers)option(select,c.customerId,c.displayName+' — '+c.customerId);sales();}\nfunction sales(){const select=el('sale');select.replaceChildren();option(select,'','Select order');const r=review();for(const o of r.selectedCustomer?.orders||[])option(select,o.saleId,o.invoiceNumber+' — '+o.state);el('credit').textContent=r.credit.status==='verified'?'Customer credit: '+r.credit.amount+' '+r.credit.currency:'Customer credit: unavailable';lines();}\nfunction lines(){el('lines').replaceChildren();el('result').textContent='';const order=review().selectedCustomer?.orders.find(o=>o.saleId===el('sale').value);el('recall').disabled=!order;el('pickup').disabled=!order;if(!order)return;for(const l of order.lines){const label=document.createElement('label');label.textContent=l.productId+' — ordered '+l.ordered+', fulfilled '+l.fulfilled+', outstanding '+l.outstanding+'; pickup quantity ';const input=document.createElement('input');input.type='number';input.min='0';input.max=String(l.outstanding);input.step='1';input.value='0';input.dataset.lineId=l.lineId;label.append(input);el('lines').append(label);}}\nel('query').addEventListener('input',customers);el('customer').addEventListener('change',sales);el('sale').addEventListener('change',lines);\nel('recall').addEventListener('click',()=>{el('result').textContent=JSON.stringify({simulated:true,registerIntent:'Recall to Register',saleId:el('sale').value,executionEnabled:false},null,2);});\nel('pickup').addEventListener('click',()=>{try{const selections=[...el('lines').querySelectorAll('input')].map(i=>({lineId:i.dataset.lineId,quantity:Number(i.value)})).filter(x=>x.quantity!==0);el('result').textContent=JSON.stringify(simulateSplitPickup(review(),el('sale').value,selections),null,2);}catch(e){el('result').textContent=e.message;}});\ncustomers();" + '</script></html>';
+}
+
+export function createSplitFixtureRouter() {
+  const router = express.Router();
+  router.get('/fixture', (_req,res) => res.type('html').send(renderSplitFixture()));
+  return router;
+}
+
 export function createOrderSplitRouter({ domain, token }) {
   const router = express.Router();
 
