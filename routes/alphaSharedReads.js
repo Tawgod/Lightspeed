@@ -1,0 +1,157 @@
+// Alpha read handler: no listener, credentials, session implementation, or legacy fallback.
+// Central Security and domain admission adapters are mandatory server dependencies.
+import {createLightspeedTransport} from '../services/lightspeed/client.js';
+import {createV10JanuaryReadProvider} from '../services/lightspeed/januaryReadProvider.js';
+import {createLightspeedCatalogRead} from '../services/lightspeed/catalog.js';
+import {createLightspeedCustomersRead} from '../services/lightspeed/customers.js';
+import {createLightspeedStoreCreditRead} from '../services/lightspeed/storeCredit.js';
+import {createLightspeedPurchaseOrdersRead} from '../services/lightspeed/purchaseOrders.js';
+import {createLightspeedSalesRead} from '../services/lightspeed/sales.js';
+import {createLightspeedFulfillmentsRead} from '../services/lightspeed/fulfillments.js';
+const BASE='/api/hc/v1';
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+const literal=x=>typeof x==='string'&&x.length>0&&x.length<=256&&x.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(x);
+const kinds=new Set(['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN']);
+const routes=Object.freeze([
+ ['catalog.lookup','/catalog/lookup','lookup'],
+ ['catalog.name','/catalog/search','name'],
+ ['catalog.selection','/catalog/selection','selection'],
+ ['product.read','/products/:id','product'],
+ ['inventory.read','/inventory/products/:id','inventory'],
+ ['catalog.categories','/categories','categories'],
+ ['catalog.brands','/brands','brands'],
+ ['catalog.tags','/tags','tags'],
+ ['catalog.suppliers','/suppliers','suppliers'],
+ ['customer.search','/customers/search','customerSearch'],
+ ['customer.read','/customers/:id','customer'],
+ ['customer.credit','/customers/:id/credit','credit'],
+ ['purchaseOrder.list','/purchase-orders','purchaseOrders'],
+ ['purchaseOrder.read','/purchase-orders/:id','purchaseOrder'],
+ ['sale.read','/sales/:id','sale'],
+ ['fulfillment.read','/sales/:id/fulfillments','fulfillments']
+].map(r=>Object.freeze(r)));
+export const ALPHA_READ_ROUTES=routes;
+const exactKeys=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>keys.includes(k));
+const scopeKeys=['tenant','environment','location','sourceRef','revision'];
+function match(url){
+ for(const [operation,path,method] of routes){
+   const parts=(BASE+path).split('/'),actual=url.pathname.split('/');
+   if(parts.length!==actual.length)continue;
+   let targetId=null,ok=true;
+   for(let i=0;i<parts.length;i++){if(parts[i]===':id'){if(!id(actual[i])){ok=false;break}targetId=actual[i]}else if(parts[i]!==actual[i]){ok=false;break}}
+   if(ok)return {operation,method,targetId};
+ }
+ return null;
+}
+function inputFor(route,params){
+ const p={};for(const [k,v] of params){if(Object.hasOwn(p,k)||!['value','kind','supplierId','manufacturerId','q','limit','productId','variantId'].includes(k))throw Error('INVALID');p[k]=v;}
+ const m=route.method;
+ if(m==='lookup'){
+   if(!exactKeys(p,['value','kind','supplierId','manufacturerId'])||!literal(p.value)||(p.kind!==undefined&&!kinds.has(p.kind))||(p.supplierId!==undefined&&(p.kind!=='SUPPLIER_SKU'||!id(p.supplierId)))||(p.manufacturerId!==undefined&&(p.kind!=='MANUFACTURER_PART'||!id(p.manufacturerId))))throw Error('INVALID');
+   return p;
+ }
+ if(m==='name'||m==='customerSearch'){
+   if(!exactKeys(p,['q','limit'])||!literal(p.q)||(p.limit!==undefined&&!/^(?:[1-9]|[1-9][0-9]|100)$/.test(p.limit)))throw Error('INVALID');
+   return {q:p.q,limit:Number(p.limit??20)};
+ }
+ if(m==='selection'){
+   if(!exactKeys(p,['productId','variantId'])||!id(p.productId)||!(p.variantId===''||id(p.variantId)))throw Error('INVALID');
+   return {productId:p.productId,variantId:p.variantId===''?null:p.variantId};
+ }
+ if(Object.keys(p).length)throw Error('INVALID');
+ return route.targetId===null?{}:{id:route.targetId};
+}
+// Only admitted domain projections may cross this boundary. Fixed allowlists
+// below prevent arbitrary raw vendor values, nested properties, or PII spill.
+const schemas={
+ lookup:{status:'status',complete:'boolean',candidates:[{productId:'id',variantId:'nullableId',name:'text',active:'boolean'}]},
+ name:{status:'status',complete:'boolean',candidates:[{productId:'id',variantId:'nullableId',name:'text',active:'boolean'}]},
+ selection:{status:'status',complete:'boolean',candidates:[{productId:'id',variantId:'nullableId',name:'text',active:'boolean'}]},
+ product:{productId:'id',variantId:'nullableId',name:'text',sku:'text',description:'text',retail:'money',wholesale:'money',identifiers:[{kind:'kind',value:'text'}]},
+ inventory:{productId:'id',variantId:'nullableId',outletId:'id',quantity:'decimal',unit:'text',asOf:'text'},
+ categories:[{id:'id',name:'text',parentId:'nullableId'}],brands:[{id:'id',name:'text'}],tags:[{id:'id',name:'text'}],suppliers:[{id:'id',name:'text'}],
+ customerSearch:[{customerId:'id',name:'text'}],customer:{customerId:'id',name:'text'},
+ credit:{customerId:'id',balance:'money'},
+ purchaseOrders:[{poId:'id',status:'text',supplierId:'id',outletId:'id'}],
+ purchaseOrder:{poId:'id',status:'text',supplierId:'id',outletId:'id',lines:[{lineId:'id',productId:'id',variantId:'nullableId',ordered:'decimal',received:'decimal',supplierSku:'text'}]},
+ sale:{saleId:'id',customerId:'nullableId',status:'text',lines:[{lineId:'id',productId:'id',variantId:'nullableId',quantity:'decimal'}]},
+ fulfillments:[{fulfillmentId:'id',saleId:'id',status:'text'}]
+};
+const decimal=x=>typeof x==='string'&&/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(x);
+const statuses=new Set(['EXACT_UNIQUE','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE','CANDIDATES','VERIFIED_SELECTION']);
+function project(value,schema){
+ if(schema==='nullableId'){if(value===null||id(value))return value;throw Error('PROJECTION')}
+ if(value===null&&['decimal','money','text'].includes(schema))return null;
+ if(schema==='id'&&id(value)||schema==='text'&&typeof value==='string'&&value.length<=16384&&!/[\u0000]/.test(value)||schema==='boolean'&&typeof value==='boolean'||schema==='decimal'&&decimal(value)||schema==='status'&&statuses.has(value)||schema==='kind'&&kinds.has(value))return value;
+ if(schema==='money'){if(!value||!decimal(value.amount)||typeof value.currency!=='string'||!(/^[A-Z]{3}$/).test(value.currency)||!literal(value.basis))throw Error('PROJECTION');return {amount:value.amount,currency:value.currency,basis:value.basis}}
+ if(Array.isArray(schema)){if(!Array.isArray(value)||value.length>500)throw Error('PROJECTION');return value.map(v=>project(v,schema[0]))}
+ if(schema&&typeof schema==='object'&&value&&typeof value==='object'&&!Array.isArray(value)){
+   const out={};for(const [k,s] of Object.entries(schema))if(Object.hasOwn(value,k))out[k]=project(value[k],s);return out;
+ }
+ throw Error('PROJECTION');
+}
+// This factory only composes existing GET readers. A request-scoped transport
+// supplied by the handler rechecks central authority before each vendor request.
+export function createAlphaReadSources({domain,token,fetchImpl}={}){
+ const canonical=createLightspeedTransport({domain,token,...(fetchImpl?{fetchImpl}:{}),mutationsAllowed:false,readRetries:0});
+ return ({scope,beforeRequest})=>{
+   let count=0;
+   const transport=Object.freeze({async request(path,options={}){
+     if((options.method??'GET')!=='GET'||options.body!==undefined||++count>60)throw Error('READ_LIMIT');
+     await beforeRequest(path);
+     return canonical.request(path,options);
+   }});
+   const provider=createV10JanuaryReadProvider({transport,scope});
+   const refs=createLightspeedCatalogRead({transport}),customers=createLightspeedCustomersRead({transport}),credit=createLightspeedStoreCreditRead({transport}),po=createLightspeedPurchaseOrdersRead({transport}),sales=createLightspeedSalesRead({transport}),fulfillment=createLightspeedFulfillmentsRead({transport});
+   return Object.freeze({product:x=>provider.product(x.id),inventory:x=>provider.quantities(x.id),categories:()=>refs.categories(),brands:()=>refs.brands(),tags:()=>refs.tags(),suppliers:()=>refs.suppliers(),customerSearch:x=>customers.search(x.q),customer:x=>customers.get(x.id),credit:x=>credit.get(x.id),purchaseOrders:()=>po.list(),purchaseOrder:x=>po.get(x.id),sale:x=>sales.get(x.id),fulfillments:x=>fulfillment.forSale(x.id)});
+ };
+}
+const noStore={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const send=(res,status,body)=>{res.writeHead(status,noStore);res.end(JSON.stringify(body))};
+const err=(res,status,code)=>send(res,status,{version:'hc.alpha.read/1',readOnly:true,error:{code}});
+// authorize(req,{operation,input,phase,previous}) is a SECURITY-owned adapter,
+// returning a current server-bound scope + authority binding or null. Not a
+// credential parser. admit is DOMAIN-owned; it must independently verify source
+// identity/coverage/currentness, field rights and canonical projection.
+export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup}={}){
+ if(typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function')throw TypeError('Central authority and domain adapters required');
+ return async(req,res)=>{
+   let route,input;
+   try{if(req.method!=='GET')return err(res,405,'METHOD_NOT_ALLOWED');
+     if(typeof req.url!=='string'||req.url.length>2048||!req.url.startsWith(BASE+'/')||req.url.includes('#')||req.url.includes('\\')||/%2f|%5c|%2e/i.test(req.url.split('?')[0]))return err(res,404,'NOT_FOUND');
+     const url=new URL(req.url,'http://localhost');route=match(url);if(!route)return err(res,404,'NOT_FOUND');input=inputFor(route,url.searchParams);
+   }catch{return err(res,400,'INVALID_REQUEST')}
+   let initial,denied=false;
+   const check=async(phase,operation=route.operation,requestInput=input)=>{
+     try{const a=await authorize(req,{operation,input:requestInput,phase,previous:initial??null});
+       if(!a||!literal(a.binding)||!scopeKeys.every(k=>literal(a.scope?.[k]))||!['test','production'].includes(a.scope.environment))throw Error('DENIED');
+       if(initial&&(a.binding!==initial.binding||scopeKeys.some(k=>a.scope[k]!==initial.scope[k])))throw Error('DENIED');
+       return a;
+     }catch{denied=true;throw Error('DENIED')}
+   };
+   try{
+     const first=await check('before');initial=Object.freeze({binding:first.binding,scope:Object.freeze(Object.fromEntries(scopeKeys.map(k=>[k,first.scope[k]])))});
+     let raw;
+     if(['lookup','name','selection'].includes(route.method)){
+       const lookup=await getLookup(initial.scope);
+       if(!lookup)throw Error('UNAVAILABLE');
+       const q={...initial.scope,...input};
+       raw=route.method==='lookup'?await lookup.resolve(q):route.method==='name'?await lookup.searchName({...initial.scope,name:input.q,limit:input.limit}):await lookup.verifySelection(q);
+     }else{
+       const sources=createSources({scope:initial.scope,beforeRequest:async path=>{
+         await check('provider');
+         if(route.method==='purchaseOrder'&&path.split('?')[0]==='/api/2026-04/purchase_orders')await check('provider','purchaseOrder.list',{});
+       }});
+       raw=await sources[route.method](input);
+     }
+     if(denied)throw Error('DENIED');
+     await check('beforeAdmission');
+     const admitted=await admit({operation:route.operation,input,raw,authority:initial});
+     if(!admitted||admitted.verified!==true||admitted.revision!==initial.scope.revision||typeof admitted.complete!=='boolean')throw Error('UNAVAILABLE');
+     const data=project(admitted.data,schemas[route.method]);
+     if(JSON.stringify(data).length>1024*1024)throw Error('RESPONSE_LIMIT');
+     await check('disclose');
+     return send(res,200,{version:'hc.alpha.read/1',readOnly:true,revision:initial.scope.revision,complete:admitted.complete,data});
+   }catch{return err(res,denied?403:503,denied?'FORBIDDEN':'READ_UNAVAILABLE')}
+ };
+}
