@@ -1,0 +1,128 @@
+// F08 test-only receipt reconciliation and Core domain admission; no provider or allocation.
+const id = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(v);
+const text = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 256 && !/[\x00-\x1f\x7f]/.test(v);
+const utc = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v;
+const exactScope = (a,b) => ['tenant','environment','providerAccount','outletId'].every(k => id(a?.[k]) && a[k] === b?.[k]);
+const unitScale = 100000000n;
+function decimal(v) {
+  if (typeof v !== 'string' || !/^(?:0|[1-9]\d{0,17})(?:\.\d{1,8})?$/.test(v)) throw Error('QUANTITY_INVALID');
+  const [whole,frac=''] = v.split('.');
+  return BigInt(whole)*unitScale + BigInt(frac.padEnd(8,'0'));
+}
+function format(n) { const frac = (n%unitScale).toString().padStart(8,'0').replace(/0+$/,''); return (n/unitScale).toString()+(frac?'.'+frac:''); }
+function received(row) {
+  if (row.receivedState === 'UNKNOWN' && row.received === null) throw Error('RECEIPT_UNKNOWN');
+  const n = decimal(row.received);
+  if (row.receivedState !== (n===0n?'VERIFIED_ZERO':'VERIFIED_POSITIVE')) throw Error('QUANTITY_STATE_CONFLICT');
+  return n;
+}
+function need(ok, reason) { if(!ok) throw Error(reason); }
+function immutable(v) { if(v && typeof v === 'object') { Object.values(v).forEach(immutable); Object.freeze(v); } return v; }
+// `expected` and both observations must come from trusted server admission, not a browser.
+// Same source revision is deliberately conservative until a reviewed revision association is available.
+// Observation references are retained, not manufactured or treated as proof by this helper.
+export function reconcileReceiptReview({expected, po, deliveries} = {}) {
+  const hold = reason => Object.freeze({status:'HOLD',reason,allocationEligible:false});
+  try {
+    need(expected?.scope?.environment==='test' && exactScope(expected.scope,expected.scope) && id(expected.poId) && id(expected.supplierId) && text(expected.sourceRevision) && utc(expected.minimumObservedAt) && utc(expected.maximumObservedAt) && expected.minimumObservedAt<=expected.maximumObservedAt,'EXPECTED_SCOPE_INVALID');
+    for (const o of [po,deliveries]) {
+      need(o && o.available===true,'SOURCE_UNAVAILABLE');
+      need(exactScope(o.scope,expected.scope) && o.poId===expected.poId && o.supplierId===expected.supplierId,'SOURCE_SCOPE_MISMATCH');
+      need(o.complete===true,'COVERAGE_INCOMPLETE');
+      need(text(o.evidenceRef) && o.sourceRevision===expected.sourceRevision && utc(o.observedAt) && o.observedAt>=expected.minimumObservedAt && o.observedAt<=expected.maximumObservedAt,'SOURCE_REVISION_OR_TIME');
+    }
+    need(po.evidenceRef!==deliveries.evidenceRef,'SOURCE_ASSOCIATION_AMBIGUOUS');
+    need(['OPEN','RECEIVED','CLOSED'].includes(po.status),'PO_STATUS_HELD');
+    need(Array.isArray(po.lines)&&po.lines.length<=500&&Array.isArray(deliveries.deliveries)&&deliveries.deliveries.length<=500,'COVERAGE_INVALID');
+    const lines = new Map(), headerIds=new Set(), deliveryIds=new Set(), groups=new Map();
+    const evidenceRefs=new Set([po.evidenceRef,deliveries.evidenceRef]);
+    function evidence(row) { need(text(row.evidenceRef)&&!evidenceRefs.has(row.evidenceRef),'SOURCE_ASSOCIATION_AMBIGUOUS'); evidenceRefs.add(row.evidenceRef); }
+    function identity(row) { need(id(row.productId)&&Object.hasOwn(row,'variantId')&&(row.variantId===null||id(row.variantId))&&row.variantVerified===true&&text(row.unit),'LINE_IDENTITY_UNVERIFIED'); }
+    for (const l of po.lines) {
+      need(id(l.lineId)&&!lines.has(l.lineId),'PO_LINE_DUPLICATE_OR_INVALID'); identity(l); evidence(l); need(Object.hasOwn(l,'supplierSku')&&(l.supplierSku===null||text(l.supplierSku)),'SUPPLIER_SKU_INVALID');
+      const ordered=decimal(l.ordered), total=received(l); need(total<=ordered,'OVERRECEIPT');
+      lines.set(l.lineId,{line:l,ordered,total,sum:0n,deliveries:[]});
+      const key=JSON.stringify([l.productId,l.variantId,l.unit]);
+      const group=groups.get(key)??{productId:l.productId,variantId:l.variantId,unit:l.unit,received:0n,lineIds:[]};
+      group.received+=total;group.lineIds.push(l.lineId);groups.set(key,group);
+    }
+    let deliveryCount=0;
+    for (const d of deliveries.deliveries) {
+      need(id(d.deliveryId)&&!headerIds.has(d.deliveryId),'DELIVERY_DUPLICATE_OR_INVALID'); headerIds.add(d.deliveryId);evidence(d);
+      need(d.outletId===expected.scope.outletId&&Array.isArray(d.lines),'DELIVERY_SCOPE_MISMATCH');
+      for (const l of d.lines) {
+        need(++deliveryCount<=20000,'COVERAGE_INVALID');
+        need(id(l.deliveryLineId)&&!deliveryIds.has(l.deliveryLineId),'DELIVERY_LINE_DUPLICATE_OR_INVALID');deliveryIds.add(l.deliveryLineId);evidence(l);identity(l);
+        const p=lines.get(l.poLineId);need(p&&p.line.productId===l.productId&&p.line.variantId===l.variantId&&p.line.unit===l.unit,'DELIVERY_LINE_MISMATCH');
+        const qty=received(l);p.sum+=qty;need(p.sum<=p.total,'PO_DELIVERY_TOTAL_CONFLICT');
+        p.deliveries.push({deliveryId:d.deliveryId,deliveryEvidenceRef:d.evidenceRef,deliveryLineId:l.deliveryLineId,evidenceRef:l.evidenceRef,received:format(qty)});
+      }
+    }
+    for(const p of lines.values()) need(p.sum===p.total,'PO_DELIVERY_TOTAL_CONFLICT');
+    // Mixed units of the same product/variant are held pending verified conversion policy.
+    const units=new Map(); for(const g of groups.values()) {const k=JSON.stringify([g.productId,g.variantId]);need(!units.has(k)||units.get(k)===g.unit,'MIXED_UNITS');units.set(k,g.unit);}
+    return immutable({status:'RECONCILED_REVIEW_ONLY',contract:'HC-PO-RECEIPT-EVIDENCE/0.1',allocationEligible:false,scope:Object.fromEntries(['tenant','environment','providerAccount','outletId'].map(k=>[k,expected.scope[k]])),poId:po.poId,supplierId:po.supplierId,poStatus:po.status,sourceRevision:expected.sourceRevision,poEvidenceRef:po.evidenceRef,deliveryEvidenceRef:deliveries.evidenceRef,poObservedAt:po.observedAt,deliveryObservedAt:deliveries.observedAt,lines:[...lines.values()].map(p=>({lineId:p.line.lineId,productId:p.line.productId,variantId:p.line.variantId,unit:p.line.unit,supplierSku:p.line.supplierSku,ordered:format(p.ordered),received:format(p.total),receivedState:p.total===0n?'VERIFIED_ZERO':'VERIFIED_POSITIVE',evidenceRef:p.line.evidenceRef,deliveries:p.deliveries})),groups:[...groups.values()].map(g=>({...g,received:format(g.received)}))});
+  } catch(e) { return hold(e instanceof Error?e.message:'INVALID_EVIDENCE'); }
+}
+
+// F08 isolated Core domain registration. Mapping and source observations must be
+// independently issued by trusted owners. No source producer or grant is created here.
+const ops = ['purchaseOrder.read','purchaseOrder.receipts'];
+const scopeKeys = ['tenant','environment','location','sourceRef','revision'];
+const sameAuthorityScope = (a,b) => scopeKeys.every(k=>text(a?.[k])&&a[k]===b?.[k]);
+const validInput = q => q&&ops.includes(q.operation)&&id(q.canonicalId)&&text(q.authority?.binding)&&q.authority?.scope?.environment==='test'&&sameAuthorityScope(q.authority.scope,q.authority.scope);
+const uniqueIds = (rows,key) => Array.isArray(rows)&&rows.length<=500&&rows.every(r=>id(r?.[key]))&&new Set(rows.map(r=>r[key])).size===rows.length;
+const sameIds = (raw,normalized,key) => uniqueIds(raw,'id')&&uniqueIds(normalized,key)&&raw.length===normalized.length&&raw.every(r=>normalized.some(n=>n[key]===r.id));
+const stateQuantity = l => l.receivedState==='UNKNOWN'&&l.received===null ? null : received(l);
+const requireIdentity = l => need(id(l.productId)&&Object.hasOwn(l,'variantId')&&(l.variantId===null||id(l.variantId))&&l.variantVerified===true&&text(l.unit)&&text(l.evidenceRef),'LINE_IDENTITY_UNVERIFIED');
+
+export function createPurchaseOrderReceiptEvidence({readMapping,readObservation,fingerprint,clock=Date.now,maxObservationAgeMs}={}) {
+  if([readMapping,readObservation,fingerprint,clock].some(f=>typeof f!=='function')||!Number.isSafeInteger(maxObservationAgeMs)||maxObservationAgeMs<=0)throw TypeError('Trusted mapping, observation, fingerprint and freshness policy required');
+  async function mapping(q) {
+    need(validInput(q),'INVALID_TARGET');
+    const m=await readMapping(q);
+    need(m?.verified===true&&m.operation===q.operation&&m.canonicalId===q.canonicalId&&m.revision===q.authority.scope.revision&&sameAuthorityScope(m.scope,q.authority.scope)&&id(m.providerId)&&id(m.providerAccount)&&id(m.supplierId)&&text(m.sourceRevision)&&text(m.evidenceRef),'MAPPING_UNAVAILABLE');
+    return immutable({verified:true,operation:m.operation,canonicalId:m.canonicalId,revision:m.revision,providerId:m.providerId,providerAccount:m.providerAccount,supplierId:m.supplierId,sourceRevision:m.sourceRevision,evidenceRef:m.evidenceRef,scope:Object.fromEntries(scopeKeys.map(k=>[k,m.scope[k]]))});
+  }
+  async function admit({operation,input,raw,authority}={}) {
+    need(input&&Object.keys(input).length===1&&id(input.id),'INVALID_TARGET');
+    const m=await mapping({operation,canonicalId:input.id,authority});
+    const detail=operation==='purchaseOrder.read';
+    need((detail?raw?.header?.id:raw?.poId)===m.providerId,'RAW_TARGET_MISMATCH');
+    const digest=await fingerprint(raw);need(text(digest),'RAW_FINGERPRINT_INVALID');
+    const o=await readObservation({operation,canonicalId:input.id,providerId:m.providerId,rawDigest:digest,authority,mapping:m});
+    need(o?.verified===true&&o.operation===operation&&o.canonicalId===input.id&&o.providerId===m.providerId&&o.rawDigest===digest&&o.binding===authority.binding&&sameAuthorityScope(o.scope,authority.scope)&&o.mappingEvidenceRef===m.evidenceRef,'OBSERVATION_UNAVAILABLE');
+    const v=o.observation, now=clock();
+    need(Number.isSafeInteger(now)&&v?.available===true&&typeof v.complete==='boolean'&&v.poId===input.id&&v.supplierId===m.supplierId&&exactScope(v.scope,{tenant:authority.scope.tenant,environment:'test',providerAccount:m.providerAccount,outletId:authority.scope.location})&&v.sourceRevision===m.sourceRevision&&text(v.evidenceRef)&&utc(v.observedAt)&&Date.parse(v.observedAt)<=now&&now-Date.parse(v.observedAt)<=maxObservationAgeMs,'OBSERVATION_SCOPE_OR_TIME');
+    const refs=new Set([v.evidenceRef]);
+    const ref=r=>{need(text(r.evidenceRef)&&!refs.has(r.evidenceRef),'SOURCE_ASSOCIATION_AMBIGUOUS');refs.add(r.evidenceRef);};
+    const line=l=>{requireIdentity(l);ref(l);stateQuantity(l);return {productId:l.productId,variantId:l.variantId,unit:l.unit,received:l.received,receivedState:l.receivedState};};
+    const common={poId:v.poId,sourceRevision:v.sourceRevision,observedAt:v.observedAt};
+    let data;
+    if(detail){
+      need(['OPEN','RECEIVED','CLOSED'].includes(v.status)&&sameIds(raw.lines,v.lines,'lineId'),'PO_COVERAGE_OR_STATUS');
+      data={...common,supplierId:v.supplierId,outletId:v.scope.outletId,status:v.status,lines:v.lines.map(l=>{
+        const projected=line(l),ordered=decimal(l.ordered),qty=stateQuantity(l);
+        need(qty===null||qty<=ordered,'OVERRECEIPT');
+        need(Object.hasOwn(l,'supplierSku')&&(l.supplierSku===null||text(l.supplierSku)),'SUPPLIER_SKU_INVALID');
+        return {...projected,lineId:l.lineId,ordered:l.ordered,supplierSku:l.supplierSku};
+      })};
+    } else {
+      need(Array.isArray(raw.deliveries)&&sameIds(raw.deliveries.map(d=>d.raw),v.deliveries,'deliveryId'),'DELIVERY_COVERAGE');
+      const global=new Set();let count=0;
+      data={...common,deliveries:v.deliveries.map(d=>{
+        ref(d);need(d.outletId===v.scope.outletId,'DELIVERY_SCOPE_MISMATCH');
+        const source=raw.deliveries.find(x=>x.raw.id===d.deliveryId);
+        need(sameIds(source.lines,d.lines,'deliveryLineId'),'DELIVERY_COVERAGE');
+        return {deliveryId:d.deliveryId,outletId:d.outletId,lines:d.lines.map(l=>{
+          need(++count<=20000&&id(l.poLineId)&&!global.has(l.deliveryLineId),'DELIVERY_LINE_DUPLICATE_OR_INVALID');global.add(l.deliveryLineId);
+          return {...line(l),deliveryLineId:l.deliveryLineId,poLineId:l.poLineId};
+        })};
+      })};
+    }
+    // Coverage is not quantity verification or available allocation capacity.
+    // Core owns final scoped disclosure; internal evidence never crosses its schema.
+    return immutable({verified:true,revision:authority.scope.revision,complete:v.complete,observedAt:v.observedAt,data});
+  }
+  return Object.freeze({admissions:Object.freeze(Object.fromEntries(ops.map(op=>[op,q=>{need(q?.operation===op,'OPERATION_MISMATCH');return admit(q);}]))),mappings:Object.freeze(Object.fromEntries(ops.map(op=>[op,q=>{need(q?.operation===op,'OPERATION_MISMATCH');return mapping(q);}])))});
+}
