@@ -213,8 +213,8 @@ const err=(res,status,code)=>send(res,status,{version:'hc.alpha.read/1',readOnly
 // returning a current server-bound scope + authority binding or null. Not a
 // credential parser. admit is DOMAIN-owned; it must independently verify source
 // identity/coverage/currentness, field rights and canonical projection.
-export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,environment='test'}={}){
- if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function')throw TypeError('Central authority and domain adapters required');
+export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},environment='test'}={}){
+ if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function')throw TypeError('Central authority and domain adapters required');
  return async(req,res)=>{
    let route,input;
    try{if(req.method!=='GET')return err(res,405,'METHOD_NOT_ALLOWED');
@@ -231,6 +231,7 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
    };
    try{
      const first=await check('before');initial=Object.freeze({binding:first.binding,scope:Object.freeze(Object.fromEntries(scopeKeys.map(k=>[k,first.scope[k]])))});
+     await assertAvailable({operation:route.operation,input});
      let raw;
      if(['lookup','name','selection'].includes(route.method)){
        const lookup=await getLookup(initial.scope);
