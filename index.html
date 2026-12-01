@@ -99,6 +99,15 @@
     const generateBtn = document.getElementById('generateBtn');
 
     let poItems = [];
+    generateBtn.disabled = true;
+    function showReadError(message) {
+      loadingDiv.textContent = message;
+      loadingDiv.style.display = 'block';
+      generateBtn.disabled = true;
+    }
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
 
     // 1. Auto-load available templates into the dropdown
     fetch('/api/templates')
@@ -114,7 +123,7 @@
           return;
         }
         templates.forEach(t => {
-          select.innerHTML += `<option value="${t.id}">${t.name}</option>`;
+          select.innerHTML += `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`;
         });
       })
       .catch(err => {
@@ -131,16 +140,22 @@
     } else {
       loadingDiv.style.display = 'block';
 
-      fetch(`/api/po/${poId}/data`)
-        .then(response => response.json())
+      fetch(`/api/po/${encodeURIComponent(poId)}/data`, { credentials: "same-origin", cache: "no-store" })
+        .then(response => {
+          if (response.status === 401) throw new Error("Shared session required or expired. Return to the store toolkit and sign in again.");
+          if (response.status === 403) throw new Error("Purchase order access denied.");
+          if (!response.ok) throw new Error("Purchase order data unavailable. Try again when the shared service is available.");
+          return response.json();
+        })
         .then(data => {
           
           // THE FIX: Check if it's an array before trying to sort it!
           if (!Array.isArray(data)) {
-            loadingDiv.innerHTML = `<span style="color: red;">Server Error: ${data.error || "Invalid PO ID or data format. Please try again."}</span>`;
+            showReadError("Invalid purchase order data. Please try again.");
             return; // Stop the script here so it doesn't crash!
           }
 
+          if (data.some(item => !item || typeof item.sku !== "string")) { showReadError("Invalid product identifier in purchase order data."); return; }
           poItems = data.sort((a, b) => (a.sku || '').localeCompare(b.sku || '', undefined, { sensitivity: 'base' }));
           
           loadingDiv.style.display = 'none';
@@ -149,16 +164,16 @@
           poItems.forEach((item, index) => {
             itemsBody.innerHTML += `
               <tr>
-                <td style="font-size: 12px;">${item.name}</td>
-                <td><strong class="hc-mono">${item.sku}</strong></td>
+                <td style="font-size: 12px;">${escapeHtml(item.name)}</td>
+                <td><strong class="hc-mono">${escapeHtml(item.sku)}</strong></td>
                 <td>
-                  <input type="number" class="qty-input hc-input" id="qty-${index}" value="${item.qty}" min="0">
+                  <input type="number" class="qty-input hc-input" id="qty-${index}" value="${escapeHtml(item.qty)}" min="0">
                 </td>
                 <td>
-                  <input type="number" class="qty-input hc-input" id="soQty-${index}" value="${item.autoSoQty || 0}" min="0">
+                  <input type="number" class="qty-input hc-input" id="soQty-${index}" value="${escapeHtml(item.autoSoQty || 0)}" min="0">
                 </td>
                 <td>
-                  <input type="text" id="custName-${index}" value="${item.autoCustomerName || ''}" placeholder="Customer Name..." class="hc-input">
+                  <input type="text" id="custName-${index}" value="${escapeHtml(item.autoCustomerName || '')}" placeholder="Customer Name..." class="hc-input">
                 </td>
                 <td>
                   <button type="button" onclick="document.getElementById('qty-${index}').value = 0; document.getElementById('soQty-${index}').value = 0;" class="hc-button hc-button--secondary">Skip</button>
@@ -166,9 +181,10 @@
               </tr>
             `;
           });
+          generateBtn.disabled = poItems.length === 0;
         })
         .catch(error => {
-          loadingDiv.innerHTML = `<span style="color: red;">Error loading data: ${error.message}</span>`;
+          showReadError(error.message);
         });
     }
 
