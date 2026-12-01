@@ -148,14 +148,14 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
      if(stage!=='new'||q.previous!==null)return fail();
      initialRoute=q.operation;
     }else if(q.operation!==initialRoute||!matches(q.previous)||!equal(t,initial.target))return fail();
-    if(phase==='provider'&&(lookupOps.has(initialRoute)||!['before','provider'].includes(stage))||phase==='beforeAdmission'&&stage!==(lookupOps.has(initialRoute)?'before':'provider')||phase==='disclose'&&stage!==(initialRoute==='inventory.read'?'beforeAdmission':'projected')||!['before','provider','beforeAdmission','disclose'].includes(phase))return fail();
+    if(phase==='provider'&&(lookupOps.has(initialRoute)||!['before','provider'].includes(stage))||phase==='beforeAdmission'&&stage!==(lookupOps.has(initialRoute)?'before':'provider')||phase==='disclose'&&stage!=='projected'||!['before','provider','beforeAdmission','disclose'].includes(phase))return fail();
     const g=await current(t,initialRoute);if(!g)return null;
     if(phase==='disclose'){
      const p=q.projection;
      if(!exact(p,['revision','complete','observedAt','data']))return fail();
      if(initialRoute==='inventory.read'){
       const detached=structuredClone(p);
-      if(!inventoryProjection(detached,t,g))return fail();
+      if(!equal(detached,approved)||!inventoryProjection(detached,t,g))return fail();
       // Inventory-owned independent current observation, not an echo of p.
       const e=structuredClone(await readInventoryEvidence({scope:structuredClone(g.scope),target:structuredClone(t)}));
       if(e==null)return fail('UNAVAILABLE');
@@ -170,7 +170,7 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
   }
   async function authorizeProjection(q){
    try{
-    if(failure||initialRoute==='inventory.read'||stage!=='beforeAdmission'||q?.operation!==initialRoute||!equal(q.input,initial.target)||!matches(q.authority)){fail();return false;}
+    if(failure||stage!=='beforeAdmission'||q?.operation!==initialRoute||!equal(q.input,initial.target)||!matches(q.authority)){fail();return false;}
     if(lookupOps.has(initialRoute)){
      const data=structuredClone(q.data),g=await current(initial.target,initialRoute);
      if(!g||!await checkCandidates(data,g)){fail();return false;}
@@ -179,7 +179,13 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
     if(q.verified!==true||q.revision!==initial.scope.revision||typeof q.complete!=='boolean'||typeof q.observedAt!=='string'||new Date(q.observedAt).toISOString()!==q.observedAt){fail();return false;}
     const p=structuredClone({revision:q.revision,complete:q.complete,observedAt:q.observedAt,data:q.data});
     const g=await current(initial.target,initialRoute);if(!g)return false;
-    if(!permits(p.data,initial.target,g)){fail();return false;}
+    if(initialRoute==='inventory.read'){
+     if(!inventoryProjection(p,initial.target,g)){fail();return false;}
+     const e=structuredClone(await readInventoryEvidence({scope:structuredClone(g.scope),target:structuredClone(initial.target)}));
+     if(e==null){fail('UNAVAILABLE');return false;}
+     if(!exact(e,['verified','scope','projection'])||e.verified!==true||!equal(e.scope,g.scope)||!equal(e.projection,p)){fail();return false;}
+     if(!await current(initial.target,initialRoute))return false;
+    }else if(!permits(p.data,initial.target,g)){fail();return false;}
     approved=p;stage='projected';return true;
    }catch{fail('UNAVAILABLE');return false;}
   }
