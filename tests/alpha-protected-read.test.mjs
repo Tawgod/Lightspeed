@@ -8,6 +8,7 @@ import {createCatalogAlphaLookup} from '../.catalog-source/services/lightspeed/c
 import {createCatalogAlphaTargetMapping} from '../.catalog-source/services/lightspeed/catalogAlphaTargetMapping.js';
 import {createCatalogAlphaProductProjection} from '../.catalog-source/services/lightspeed/catalogAlphaProductProjection.js';
 import {createInventoryAlphaProjection} from '../.inventory-source/services/lightspeed/inventoryAlphaProjection.js';
+import {createCatalogAlphaProofIndex} from '../.catalog-source/services/lightspeed/catalogAlphaProofIndex.js';
 import {createCatalogAlphaOnDemand} from '../.catalog-source/services/lightspeed/catalogAlphaOnDemand.js';
 import {catalogEvidenceDigest} from '../.catalog-source/services/lightspeed/catalogAlphaAdmission.js';
 import {createCatalogAlphaSource} from '../.catalog-source/services/lightspeed/catalogAlphaSource.js';
@@ -17,11 +18,11 @@ const context={tenant:'fixture',environment:'test',site:'store',device:'terminal
 const row={id:'REMOTE',name:'Kit',sku:'0003',product_codes:[{type:'UPC',code:'0001'}],private:'canary'};
 const identifiers=[{kind:'UPC',value:'0001',verified:true,provenance:'fixture'},{kind:'SKU',value:'0003',verified:true,provenance:'fixture'}];
 const verified=value=>({state:'VERIFIED',value});
-async function fixture({inventory=false,onDemand=false}={}){
- const records=new Map(),paths=[],counts={pin:0,identity:0,productPolicy:0,queryPolicy:0,inventoryPolicy:0,inventoryEvidence:0,inventoryObservation:0,detailProof:0};let active=true,allowed=true,fieldAllowed=true,queryAllowed=true,sourceAvailable=true,revokeAtFetch=false,policyAvailable=true,inventoryAllowed=true,inventoryState='VERIFIED',evidenceChanged=false,proofAvailable=true,inventoryTime=null;
+async function fixture({inventory=false,onDemand=false,proofIndex=false}={}){
+ const records=new Map(),paths=[],counts={pin:0,identity:0,productPolicy:0,queryPolicy:0,inventoryPolicy:0,inventoryEvidence:0,inventoryObservation:0,detailProof:0};let active=true,allowed=true,fieldAllowed=true,queryAllowed=true,sourceAvailable=true,revokeAtFetch=false,policyAvailable=true,inventoryAllowed=true,inventoryState='VERIFIED',evidenceChanged=false,proofAvailable=true,inventoryTime=null,revokeOnDisclosure=false,expireOnDisclosure=false,offset=0;
  const start=Date.now()-1000;
- const bundle=freeze({verified:true,scope,observedAt:new Date(start).toISOString(),expiresAt:new Date(start+60000).toISOString(),snapshot:{...scope,coverage:{TARGET:true,NAME:true,UPC:true,SKU:true},records:[{productId:'P',variantId:null,variantVerified:true,name:'Kit',active:true,identifiers}]},members:[{verified:true,productId:'P',variantId:null,providerId:'REMOTE',detail:onDemand?null:{format:'legacy',row,fields:{name:verified('Kit'),sku:{...verified('0003'),source:'legacy-sku'},identifiers:verified([{kind:'UPC',value:'0001'},{kind:'SKU',value:'0003',source:'legacy-sku'}])},references:{}}}]});
- const source=createCatalogAlphaSource({scope,readCurrentBundle:async()=>sourceAvailable?bundle:null,maxObservationAgeMs:60000});
+ const bundle=freeze({verified:true,scope,observedAt:new Date(start).toISOString(),expiresAt:new Date(start+60000).toISOString(),snapshot:{...scope,coverage:{TARGET:true,NAME:true,UPC:true,SKU:true},records:[{productId:'P',variantId:null,variantVerified:true,name:'Kit',active:true,identifiers}]},members:[{verified:true,productId:'P',variantId:null,providerId:'REMOTE',detail:onDemand||proofIndex?null:{format:'legacy',row,fields:{name:verified('Kit'),sku:{...verified('0003'),source:'legacy-sku'},identifiers:verified([{kind:'UPC',value:'0001'},{kind:'SKU',value:'0003',source:'legacy-sku'}])},references:{}}}]});
+ const source=createCatalogAlphaSource({scope,readCurrentBundle:async()=>sourceAvailable?bundle:null,maxObservationAgeMs:60000,clock:()=>Date.now()+offset});
  const employee={id:'42',active:true,employeeNumber:null};
  // Synthetic dependencies only, actual owner session and authority implementations.
  const session=createHcInstoreSession({enabled:true,identity:{verifyPin:async(id,pin)=>{counts.pin++;return id==='42'&&pin==='1234'?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}},checkActive:async()=>{counts.identity++;return active?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}}},verifyContext:async()=>context,admitLogin:async()=>true,store:{insert:async r=>{if(records.has(r.key))return false;records.set(r.key,structuredClone(r));return true},get:async k=>structuredClone(records.get(k)??null),touch:async(k,revision,now,idleUntil)=>{const r=records.get(k);if(!r||r.revoked||r.revision!==revision||now>=r.idleUntil||now>=r.expiresAt)return false;r.revision++;r.idleUntil=idleUntil;return true},revoke:async k=>{const r=records.get(k);if(!r)return false;r.revoked=true;return true}}});
@@ -37,12 +38,15 @@ async function fixture({inventory=false,onDemand=false}={}){
  };
  const readInventoryEvidence=async()=>{counts.inventoryEvidence++;if(!inventoryTime)return null;return {verified:true,scope,projection:{revision:scope.revision,complete:inventoryState==='VERIFIED',observedAt:inventoryTime,data:evidenceChanged?{...data(),quantity:'99'}:data()}}};
  const detailReader=onDemand?createCatalogAlphaOnDemand({source,readDetailProof:async()=>{counts.detailProof++;return proofAvailable?{verified:true,scope,productId:'P',variantId:null,providerId:'REMOTE',evidenceId:'detail-proof-fixture',observedAt:asOf,expiresAt,rowDigest:catalogEvidenceDigest(row),format:'legacy',fields:{name:verified('Kit'),sku:{...verified('0003'),source:'legacy-sku'},identifiers:verified([{kind:'UPC',value:'0001'},{kind:'SKU',value:'0003',source:'legacy-sku'}])},references:{}}:null},maxRows:10,maxConcurrent:2,maxObservationAgeMs:60000}):source.readObservation;
+ const indexed=proofIndex?createCatalogAlphaProofIndex({scope,source,invalidateSource:()=>{sourceAvailable=false},maxRows:10,maxConcurrent:2,maxObservationAgeMs:60000,clock:()=>Date.now()+offset}):null;
+ if(indexed)assert.equal(await indexed.publish({verified:true,scope,evidenceId:'manifest-fixture',observedAt:asOf,expiresAt,proofs:[{verified:true,scope,productId:'P',variantId:null,providerId:'REMOTE',evidenceId:'detail-fixture',observedAt:asOf,expiresAt,rowDigest:catalogEvidenceDigest(row),format:'legacy',fields:{name:verified('Kit'),sku:{...verified('0003'),source:'legacy-sku'},identifiers:verified([{kind:'UPC',value:'0001'},{kind:'SKU',value:'0003',source:'legacy-sku'}])},references:{}}]}),true);
  const authority=createHcInstoreProductAuthority({enabled:true,session,readScope:async()=>await source.readCurrent(scope)?{site:context.site,scope}:null,readGrant:async q=>{counts.productPolicy++;return policyAvailable?{...q,revision:'policy-1',allowed,restricted:false,fields:['productId','variantId','name','active','sku','identifiers','identifiers.kind',...(fieldAllowed?['identifiers.value']:[])],supplierIds:[],identifierKinds:['UPC','SKU']}:null},readQueryGrant:async q=>{counts.queryPolicy++;return {...q,revision:'query-1',allowed:queryAllowed,restricted:false,visibility:'FULL_QUERY'}},...(inventory?{readInventoryScope:async()=>await source.readCurrent(scope)?{site:context.site,scope}:null,readInventoryGrant:async q=>{counts.inventoryPolicy++;return {...q,revision:'inventory-policy',allowed:inventoryAllowed,restricted:false,fields:['productId','variantId','outletId','quantity','unit','asOf']}},readInventoryEvidence}:{})});
  const composition={createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent:source.readCurrent,readMapping:source.readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection,readObservation:detailReader},...(inventory?{inventoryProjection:{createInventoryAlphaProjection,readObservation:readInventoryObservation,maxObservationAgeMs:60000,maxEffectiveAgeMs:60000}}:{}),provider:{domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{assert.equal(opts.method,'GET');paths.push(url.split('.app')[1]);if(revokeAtFetch)active=false;return new Response(JSON.stringify({data:url.includes('/inventory/')?inventoryRow:row}),{status:200})}}};
  // Token supplied by a server-side synthetic harness, not a browser exchange.
- const handler=createAlphaProtectedReadHandler({enabled:true,authority,readSessionToken:async()=>login.token,composition});
+ const guardedAuthority=indexed?{bindRequest(req,token){const bound=authority.bindRequest(req,token);return {...bound,authorize:async(r,q)=>{const a=await bound.authorize(r,q);if(a&&q.phase==='disclose'&&q.operation==='product.read'){if(revokeOnDisclosure)indexed.revoke();if(expireOnDisclosure)offset=120000;}return a}}}}:authority;
+ const handler=createAlphaProtectedReadHandler({enabled:true,authority:guardedAuthority,readSessionToken:async()=>login.token,composition,...(indexed?{catalogProofIndex:indexed}:{})});
  async function invoke(path,h=handler){let status,headers,body;await h({method:'GET',url:'/api/hc/v1'+path},{writeHead(s,x){status=s;headers=x},end(x){body=JSON.parse(x)}});return {status,headers,body}}
- return {handler,invoke,paths,counts,session,login,authority,composition,denyInventory:()=>inventoryAllowed=false,unknownInventory:()=>inventoryState='UNKNOWN',changeEvidence:()=>evidenceChanged=true,loseProof:()=>proofAvailable=false,deny:()=>allowed=false,denyField:()=>fieldAllowed=false,denyQuery:()=>queryAllowed=false,losePolicy:()=>policyAvailable=false,loseSource:()=>sourceAvailable=false,revokeAtFetch:()=>revokeAtFetch=true,logout:()=>session.logout({},login.token)};
+ return {handler,invoke,paths,counts,revokeOnDisclosure:()=>revokeOnDisclosure=true,expireOnDisclosure:()=>expireOnDisclosure=true,session,login,authority,composition,denyInventory:()=>inventoryAllowed=false,unknownInventory:()=>inventoryState='UNKNOWN',changeEvidence:()=>evidenceChanged=true,loseProof:()=>proofAvailable=false,deny:()=>allowed=false,denyField:()=>fieldAllowed=false,denyQuery:()=>queryAllowed=false,losePolicy:()=>policyAvailable=false,loseSource:()=>sourceAvailable=false,revokeAtFetch:()=>revokeAtFetch=true,logout:()=>session.logout({},login.token)};
 }
 test('actual Security session, request authority and Catalog source through Core product and typed queries',async()=>{
  const s=await fixture();
@@ -100,4 +104,15 @@ test('F01 measurement baseline: ten sequential scans, detail reads and inventory
   assert.equal(delta.pin,0);assert.equal(delta.provider,kind==='scan'?0:10);
  }
  assert.equal(s.counts.pin,1);
+});
+
+test('F03 shared owner proof index, fresh request guard and final disclosure currentness',async()=>{
+ const s=await fixture({proofIndex:true});
+ for(let i=0;i<3;i++){const r=await s.invoke('/products/P?variantId=');assert.equal(r.status,200);assert.equal(r.body.data.sku,'0003');}
+ assert.equal(s.paths.length,3);assert.ok(s.paths.every(p=>p==='/api/2.0/products/REMOTE'));assert.equal(s.counts.pin,1);
+ // A different request may use the same immutable index without sharing authority.
+ assert.equal((await s.invoke('/catalog/lookup?kind=UPC&value=0001')).status,200);assert.equal(s.paths.length,3);
+ for(const change of ['revokeOnDisclosure','expireOnDisclosure']){
+  const f=await fixture({proofIndex:true});f[change]();const r=await f.invoke('/products/P?variantId=');assert.equal(r.status,503,change);assert.equal(r.body.error.code,'READ_UNAVAILABLE');assert.equal(r.body.data,undefined);assert.equal(f.paths.length,1);
+ }
 });

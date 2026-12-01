@@ -222,8 +222,8 @@ const err=(res,status,code)=>send(res,status,{version:'hc.alpha.read/1',readOnly
 // returning a current server-bound scope + authority binding or null. Not a
 // credential parser. admit is DOMAIN-owned; it must independently verify source
 // identity/coverage/currentness, field rights and canonical projection.
-export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},authorityFailure,environment='test'}={}){
- if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function'||(authorityFailure!==undefined&&typeof authorityFailure!=='function'))throw TypeError('Central authority and domain adapters required');
+export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},authorityFailure,confirmDisclosure,environment='test'}={}){
+ if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function'||(authorityFailure!==undefined&&typeof authorityFailure!=='function')||(confirmDisclosure!==undefined&&typeof confirmDisclosure!=='function'))throw TypeError('Central authority and domain adapters required');
  return async(req,res)=>{
    let route,input;
    try{if(req.method!=='GET')return err(res,405,'METHOD_NOT_ALLOWED');
@@ -271,7 +271,10 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
      // metadata needed by its approved authority contract.
      const response={version:'hc.alpha.read/1',readOnly:true,revision:initial.scope.revision,complete:admitted.complete,observedAt:admitted.observedAt,data};
      const payload=JSON.stringify(response);
-     await check('disclose',route.operation,input,JSON.parse(JSON.stringify({revision:response.revision,complete:response.complete,observedAt:response.observedAt,data})));
+     const disclosure=JSON.parse(JSON.stringify({revision:response.revision,complete:response.complete,observedAt:response.observedAt,data}));
+     await check('disclose',route.operation,input,disclosure);
+     // Domain proof currentness, not another employee or policy decision.
+     if(confirmDisclosure&&await confirmDisclosure({operation:route.operation,input,authority:initial,projection:JSON.parse(JSON.stringify(disclosure))})!==true)throw Error('UNAVAILABLE');
      res.writeHead(200,noStore);return res.end(payload);
    }catch{
      // Only the trusted request-bound Security callback may classify authority failure.
