@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import {orderSnoozeUntil,orderReviewState} from '../special-orders-review.mjs';
 
 // Evaluate only the exact pure guard/planner block, without loading DB or provider modules.
 const source=readFileSync(new URL('../special-orders.js',import.meta.url),'utf8');
@@ -9,7 +10,7 @@ const start=source.indexOf('const VALID_STATUSES =');
 const end=source.indexOf('let pool = null;',start);
 assert.ok(start>=0 && end>start);
 const block=source.slice(start,end).replace(/^export function /gm,'function ');
-const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql,createUnifiedOrdersAlphaConsumer:alpha,orderSnoozeUntil:snooze,orderReviewState:review,resolveOrderDiscordDestination:destination,createUnifiedOrdersCoreReadServices:coreServices}=vm.compileFunction(block+'\nreturn {orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql,createUnifiedOrdersAlphaConsumer,orderSnoozeUntil,orderReviewState,resolveOrderDiscordDestination,createUnifiedOrdersCoreReadServices};')();
+const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql,createUnifiedOrdersAlphaConsumer:alpha,orderSnoozeUntil:snooze,orderReviewState:review,resolveOrderDiscordDestination:destination,createUnifiedOrdersCoreReadServices:coreServices}=vm.compileFunction(block+'\nreturn {orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql,createUnifiedOrdersAlphaConsumer,orderSnoozeUntil,orderReviewState,resolveOrderDiscordDestination,createUnifiedOrdersCoreReadServices};',['orderSnoozeUntil','orderReviewState'])(orderSnoozeUntil,orderReviewState);
 const rows=[{id:'1',requested_quantity:5,already_allocated:2},{id:'2',requested_quantity:4,already_allocated:0}];
 const amounts=result=>Array.from(result.need,r=>r.give);
 
