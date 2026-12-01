@@ -12,3 +12,12 @@ test('open, review and overlapping records block preview',()=>{const r=run([row(
 test('fractional-minute totals need rounding policy',()=>{assert.equal(run([row('1','2027-01-04T15:00:01Z','2027-01-04T16:00:00Z')]).issues[0].code,'ROUNDING_REQUIRED');});
 test('mixed employees and duplicates rejected',()=>{const e=row('1','2027-01-04T15:00:00Z','2027-01-04T16:00:00Z');assert.throws(()=>run([e,e]));assert.throws(()=>run([{...e,employeeId:'43'}]));});
 test('DST spring elapsed duration correct',()=>{const r=a({employeeId:'42',startDate:'2026-03-08',endDate:'2026-03-08',coverage:[{employeeId:'42',date:'2026-03-08',approvedPtoMinutes:0,reconciled:true}],entries:[row('1','2026-03-08T07:30:00Z','2026-03-08T08:30:00Z')]});assert.equal(r.days[0].workedMinutes,60);});
+test('aggregated standalone ledger feeds existing semimonthly payroll preview',async()=>{
+  const {previewPayroll}=await import('./payroll-preview.mjs');
+  const coverage=Array.from({length:21},(_,i)=>({employeeId:'42',date:new Date(Date.UTC(2026,11,27+i)).toISOString().slice(0,10),reconciled:true,approvedPtoMinutes:0}));
+  const entries=Array.from({length:6},(_,i)=>row(String(i+1),new Date(Date.UTC(2027,0,3+i,15)).toISOString(),new Date(Date.UTC(2027,0,3+i,23)).toISOString()));
+  const result=a({employeeId:'42',startDate:'2026-12-27',endDate:'2027-01-16',coverage,entries});
+  assert.equal(result.status,'preview');
+  const p=previewPayroll({employeeId:'42',startDate:'2027-01-01',endDate:'2027-01-15',days:result.days});
+  assert.equal(p.workedMinutes,2880);assert.equal(p.regularMinutes,2400);assert.equal(p.overtimeMinutes,480);
+});
