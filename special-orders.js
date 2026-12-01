@@ -170,7 +170,7 @@ const verifiedPreorderMissSql = `e.event_type='NO_PICKUP' AND e.special_order_it
 // Unmounted Alpha route consumer: all authority and effects are supplied by
 // shared foundation composition. No local login, permission evaluator or vendor client.
 // Operation labels below are feature dispatch keys, NOT commissioned security grants.
-export function createUnifiedOrdersAlphaConsumer({session,authorize,services,scope}={}) {
+export function createUnifiedOrdersAlphaConsumer({session,authorize,services,scope,allowOrderWrites=false}={}) {
   const routes=Object.freeze({
     customerSearch:{method:'GET',service:'customerSearch'},
     customerCredit:{method:'GET',service:'customerCredit'},
@@ -192,11 +192,33 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
       if(!ready)return fail(503,'SHARED_FOUNDATION_UNAVAILABLE');
       if(!Object.hasOwn(routes,operation)||routes[operation].method!==method)return fail(404,'UNSUPPORTED_OPERATION');
       const route=routes[operation];
+      // Readiness of an adapter is not permission to enable a mutation.
+      if(method!=='GET' && allowOrderWrites!==true)return fail(423,'ORDER_WRITES_DISABLED');
       try {
         // request is the original trusted server request, never a browser-supplied principal.
         const context=await session(request,fixedScope);
         if(!context)return fail(401,'SESSION_REQUIRED');
-        const intent=Object.freeze({operation,input,scope:fixedScope});
+        // Snapshot JSON-compatible request data so later changes to the caller's
+        // object cannot alter the intent between shared authorization and execution.
+        const immutableJson=(value,depth=0)=>{
+          if(depth>16)throw Error('Invalid input');
+          if(value===null||typeof value==='string'||typeof value==='boolean')return value;
+          if(typeof value==='number'&&Number.isFinite(value))return value;
+          if(Array.isArray(value))return Object.freeze(value.map(v=>immutableJson(v,depth+1)));
+          if(value&&Object.getPrototypeOf(value)===Object.prototype){
+            const copy=Object.create(null);
+            for(const key of Object.keys(value)){
+              if(['__proto__','constructor','prototype'].includes(key))throw Error('Invalid input');
+              copy[key]=immutableJson(value[key],depth+1);
+            }
+            return Object.freeze(copy);
+          }
+          throw Error('Invalid input');
+        };
+        let snapshot;
+        try{snapshot=immutableJson(input===undefined?{}:input);}
+        catch{return fail(400,'INVALID_INPUT');}
+        const intent=Object.freeze({operation,input:snapshot,scope:fixedScope});
         if(await authorize(context,intent)!==true)return fail(403,'OPERATION_DENIED');
         const service=services?.[route.service];
         if(typeof service!=='function')return fail(503,'SHARED_CAPABILITY_UNAVAILABLE');
@@ -205,7 +227,7 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
         const outcome=await service(context,intent);
         if(method==='GET'){
           if(await authorize(context,intent)!==true)return fail(403,'OPERATION_DENIED');
-          if(outcome?.status!=='COMPLETE')return fail(503,'SHARED_READ_UNAVAILABLE');
+          if(outcome?.status!=='COMPLETE'||outcome.data===undefined||outcome.data===null)return fail(503,'SHARED_READ_UNAVAILABLE');
           return {status:200,body:outcome.data};
         }
         // Shared transaction service owns independent readback and receipt inspection.
