@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import multer from 'multer';
 import { importLegacyWorkbook } from './special-orders-import.js';
 import { registerSpecialOrderProductRoutes } from './routes/specialOrderProducts.js';
+export { orderSnoozeUntil, orderReviewState } from './special-orders-review.mjs';
 
 const { Pool } = pg;
 const __filename = fileURLToPath(import.meta.url);
@@ -355,40 +356,7 @@ export function planGwDiscordReaction({action,campaign,request=null,hasAllocatio
 }
 
 // Pure feature settings helpers: no persistence, provider calls or authority.
-export function orderSnoozeUntil({now,amount,unit}) {
-  if(typeof now!=='number'||!Number.isFinite(now)||!Number.isInteger(amount)||amount<1||amount>365||!['days','weeks','months'].includes(unit))throw Error('Invalid snooze duration');
-  const d=new Date(now);
-  if(!Number.isFinite(d.getTime()))throw Error('Invalid snooze date');
-  if(unit==='months'){
-    if(amount>24)throw Error('Invalid snooze duration');
-    const day=d.getUTCDate();
-    d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+amount);
-    const end=new Date(d.getTime());end.setUTCMonth(end.getUTCMonth()+1,0);
-    d.setUTCDate(Math.min(day,end.getUTCDate()));
-  }else d.setUTCDate(d.getUTCDate()+amount*(unit==='weeks'?7:1));
-  if(!Number.isFinite(d.getTime()))throw Error('Invalid snooze date');
-  return d.toISOString();
-}
-
-export function orderReviewState({status,createdAt,snoozeUntil=null,supplierId=null,settings,now}) {
-  if(!['PREORDER','OOS','READY_TO_ORDER','ORDERED','BACKORDERED','RECEIVED','HELD','CUSTOMER_NOTIFIED','COMPLETED','CANCELLED'].includes(status))return {state:'UNKNOWN'};
-  if(!['PREORDER','OOS','READY_TO_ORDER','ORDERED','BACKORDERED'].includes(status))return {state:'NOT_APPLICABLE'};
-  if(typeof now!=='number'||!Number.isFinite(now))return {state:'UNKNOWN'};
-  const time=v=>typeof v==='string'&&v.trim()?Date.parse(v):NaN;
-  const created=time(createdAt);
-  if(!Number.isFinite(created)||created>now)return {state:'UNKNOWN'};
-  const override=supplierId!==null&&Object.hasOwn(settings?.suppliers||{},supplierId)?settings.suppliers[supplierId]:null;
-  const threshold=override?.[status]??settings?.defaults?.[status];
-  const valid=v=>Number.isSafeInteger(v)&&v>=0&&v<=730;
-  if(!valid(threshold?.reviewDays)||!valid(threshold?.overdueDays)||threshold.overdueDays<threshold.reviewDays)return {state:'UNKNOWN'};
-  const ageDays=Math.floor((now-created)/86400000);
-  if(snoozeUntil!==null){
-    const until=time(snoozeUntil);
-    if(!Number.isFinite(until))return {state:'UNKNOWN',ageDays};
-    if(until>now)return {state:'SNOOZED',ageDays,reviewAt:new Date(until).toISOString()};
-  }
-  return {state:ageDays>=threshold.overdueDays?'OVERDUE':ageDays>=threshold.reviewDays?'REVIEW':'NORMAL',ageDays};
-}
+// Implemented once in special-orders-review.mjs and re-exported above.
 
 // Preview-only destination resolver. An independently verified guild/channel
 // snapshot is mandatory; no network, no publish and no production fallback.
