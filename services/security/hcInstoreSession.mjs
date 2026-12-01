@@ -8,29 +8,55 @@ const scopeKeys=['tenant','environment','site','device','audience','generation']
 const scope=x=>x&&scopeKeys.every(k=>typeof x[k]==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(x[k]))?Object.fromEntries(scopeKeys.map(k=>[k,x[k]])):null;
 const same=(a,b)=>a&&b&&scopeKeys.every(k=>a[k]===b[k]);
 const verified=(r,employeeId)=>r?.status==='VERIFIED'&&r.employee?.id===employeeId&&r.employee.active===true&&r.employee.employeeNumber===null;
+const label=x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(x);
+const exact=(x,keys)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const names=x=>Array.isArray(x)&&x.length<=500&&x.every(label)&&new Set(x).size===x.length;
+const snapshot=x=>exact(x,['revision','tools','operations','policy'])&&label(x.revision)&&names(x.tools)&&names(x.operations)&&x.policy&&Object.getPrototypeOf(x.policy)===Object.prototype&&Buffer.byteLength(JSON.stringify(x))<=262144;
 const safeEmployee=employeeId=>({id:employeeId,active:true,employeeNumber:null});
 // Store contract: insert(record)->true; get(key)->record|null;
-// touch(key,revision,now,newIdle)->true iff current, unrevoked and unexpired;
+// touch(key,revision,now,newIdle,lastActivityAt?)->true iff current, unrevoked and unexpired;
+// Continuous mode must atomically persist lastActivityAt with idleUntil and revision.
 // revoke(key)->true iff row exists and is now irreversibly revoked.
 // Adapter methods must be atomic individually. No cross-system atomicity implied.
-export function createHcInstoreSession({enabled=false,identity,store,verifyContext,admitLogin,now=Date.now,idleMs=900000,absoluteMs=28800000,readEligibility,eligibilityMaxAgeMs,requestMaxMs}={}){
+export function createHcInstoreSession({enabled=false,identity,store,verifyContext,admitLogin,now=Date.now,idleMs=900000,absoluteMs=28800000,readEligibility,eligibilityMaxAgeMs,requestMaxMs,continuousSession}={}){
  const ready=enabled===true&&typeof identity?.verifyPin==='function'&&typeof identity?.checkActive==='function'&&['insert','get','touch','revoke'].every(k=>typeof store?.[k]==='function')&&typeof verifyContext==='function'&&typeof admitLogin==='function'&&Number.isSafeInteger(idleMs)&&Number.isSafeInteger(absoluteMs)&&idleMs>=1000&&absoluteMs>=idleMs&&absoluteMs<=86400000;
  // The host may supply a synchronous, independently current local eligibility
  // view. It owns refresh/invalidation; no stale or remote fallback in that mode.
+ const continuous=continuousSession!==undefined;
+ const continuousReady=!continuous||(!readEligibility&&typeof continuousSession?.loadPermissions==='function'&&typeof continuousSession?.readState==='function'&&(continuousSession.readIdleMs===undefined||typeof continuousSession.readIdleMs==='function'));
  const local=readEligibility!==undefined;
  const localReady=!local||typeof readEligibility==='function'&&Number.isSafeInteger(eligibilityMaxAgeMs)&&eligibilityMaxAgeMs>0&&eligibilityMaxAgeMs<=300000;
  const requestReady=Number.isSafeInteger(requestMaxMs)&&requestMaxMs>0&&requestMaxMs<=60000;
  const time=()=>{const n=now();if(!Number.isSafeInteger(n)||n<0||n>Number.MAX_SAFE_INTEGER-86400000)throw Error('CLOCK');return n;};
  const context=async request=>{const s=scope(await verifyContext(request));return s?.environment==='test'?s:null;};
- const current=(r,s,t)=>r&&id(r.employeeId)&&same(r.scope,s)&&r.revoked===false&&Number.isSafeInteger(r.revision)&&r.revision>=0&&Number.isSafeInteger(r.createdAt)&&Number.isSafeInteger(r.idleUntil)&&Number.isSafeInteger(r.expiresAt)&&t>=r.createdAt&&t<r.idleUntil&&t<r.expiresAt;
+ const idleSetting=s=>{const n=continuousSession.readIdleMs?continuousSession.readIdleMs(structuredClone(s)):idleMs;if(!Number.isSafeInteger(n)||n<1000||n>absoluteMs)throw Error('SETTINGS');return n;};
+ const current=(r,s,t)=>r&&id(r.employeeId)&&same(r.scope,s)&&r.revoked===false&&Number.isSafeInteger(r.revision)&&r.revision>=0&&Number.isSafeInteger(r.createdAt)&&Number.isSafeInteger(r.idleUntil)&&Number.isSafeInteger(r.expiresAt)&&t>=r.createdAt&&t<r.idleUntil&&t<r.expiresAt&&(!continuous||Number.isSafeInteger(r.lastActivityAt)&&t>=r.lastActivityAt&&t<r.lastActivityAt+idleSetting(s));
+ async function currentOrExpire(r,s,t,key){
+  if(current(r,s,t))return true;
+  // If a reduced inactivity setting expires a matched session, do not let a
+  // later settings increase revive that already observed logout.
+  if(continuous&&r?.revoked===false&&same(r.scope,s)&&Number.isSafeInteger(r.lastActivityAt)&&t>=r.lastActivityAt+idleSetting(s)){
+   if(await store.revoke(key)!==true)throw Error('STORE');
+  }
+  return false;
+ }
  function localStatus(employeeId,t){
   const e=readEligibility(employeeId);
   if(!e||e.employeeId!==employeeId||!Number.isSafeInteger(e.checkedAt)||e.checkedAt>t||t-e.checkedAt>=eligibilityMaxAgeMs||!['ACTIVE','INACTIVE'].includes(e.status))return 'UNAVAILABLE';
   return e.status;
  }
- const sameRecord=(a,b)=>a&&b&&a.employeeId===b.employeeId&&a.createdAt===b.createdAt&&a.expiresAt===b.expiresAt&&same(a.scope,b.scope);
+ function centralState(employeeId,s){
+  const e=continuousSession.readState({employeeId,scope:structuredClone(s)});
+  return exact(e,['employeeId','status','employmentGeneration','permissionRevision'])&&e.employeeId===employeeId&&['ACTIVE','INACTIVE'].includes(e.status)&&label(e.employmentGeneration)&&label(e.permissionRevision)?structuredClone(e):null;
+ }
+ function centralStatus(r,s){
+  if(!label(r.permissionSnapshot?.revision)||!label(r.employmentGeneration))return 'UNAVAILABLE';
+  const e=centralState(r.employeeId,s);if(!e)return 'UNAVAILABLE';
+  return e.status!=='ACTIVE'||e.employmentGeneration!==r.employmentGeneration||e.permissionRevision!==r.permissionSnapshot.revision?'INACTIVE':'ACTIVE';
+ }
+ const sameRecord=(a,b)=>a&&b&&a.employeeId===b.employeeId&&a.createdAt===b.createdAt&&a.expiresAt===b.expiresAt&&same(a.scope,b.scope)&&(!continuous||a.employmentGeneration===b.employmentGeneration&&a.permissionSnapshot?.revision===b.permissionSnapshot?.revision);
  async function login(request,input){
-  if(!ready||!localReady)return unavailable();
+  if(!ready||!localReady||!continuousReady)return unavailable();
   const {employeeId,pin}=input??{};
   if(!id(employeeId)||typeof pin!=='string'||!/^\d{4}$/.test(pin))return denied();
   try{
@@ -38,23 +64,36 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
    if(await admitLogin({employeeId,scope:{...s}})!==true)return denied();
    const r=await identity.verifyPin(employeeId,pin);if(r?.status==='NOT_VERIFIED')return denied();if(!verified(r,employeeId))return unavailable();
    if(!same(s,await context(request)))return denied();
+   let assigned;
+   if(continuous){
+    const e=centralState(employeeId,s);if(!e)return unavailable();if(e.status!=='ACTIVE')return denied();
+    const p=structuredClone(await continuousSession.loadPermissions({employeeId,scope:structuredClone(s)}));
+    const next=centralState(employeeId,s);
+    if(!snapshot(p)||!next||next.status!=='ACTIVE'||next.employmentGeneration!==e.employmentGeneration||next.permissionRevision!==e.permissionRevision||p.revision!==e.permissionRevision)return unavailable();
+    if(!same(s,await context(request)))return denied();
+    assigned={employmentGeneration:e.employmentGeneration,permissionSnapshot:p};
+   }
    const t=time(),token=randomBytes(32).toString('base64url');
-   const record={key:tokenKey(token),employeeId,scope:s,createdAt:t,idleUntil:t+idleMs,expiresAt:t+absoluteMs,revision:0,revoked:false};
+   const record={key:tokenKey(token),employeeId,scope:s,createdAt:t,idleUntil:t+(continuous?idleSetting(s):idleMs),expiresAt:t+absoluteMs,revision:0,revoked:false,...(continuous?{...assigned,lastActivityAt:t}:{})};
    if(await store.insert(record)!==true)return unavailable();
-   return {status:'AUTHENTICATED',token,employee:safeEmployee(employeeId),expiresAt:record.expiresAt};
+   if(continuous){const state=centralStatus(record,s);if(state==='INACTIVE'){if(await store.revoke(record.key)!==true)return unavailable();return denied();}if(state!=='ACTIVE')return unavailable();}
+   return {status:'AUTHENTICATED',token,employee:safeEmployee(employeeId),expiresAt:record.expiresAt,...(continuous?summary(record):{})};
   }catch{return unavailable();}
  }
+ function summary(r){return {idleUntil:Math.min(r.idleUntil,r.lastActivityAt+idleSetting(r.scope),r.expiresAt),permissions:{revision:r.permissionSnapshot.revision,tools:[...r.permissionSnapshot.tools],operations:[...r.permissionSnapshot.operations]}};}
  async function inspect(request,token){
-  if(!ready||!localReady)return unavailable();const key=tokenKey(token);if(!key)return denied();
+  if(!ready||!localReady||!continuousReady)return unavailable();const key=tokenKey(token);if(!key)return denied();
   try{
    const s=await context(request);if(!s)return denied();
-   let r=await store.get(key);if(!current(r,s,time()))return denied();
+   let r=await store.get(key);if(!await currentOrExpire(r,s,time(),key))return denied();
    const original=structuredClone(r);
    let state;
-   if(local)state=localStatus(r.employeeId,time());
+   if(continuous){if(!snapshot(r.permissionSnapshot))return unavailable();state=centralStatus(r,s);}
+   else if(local)state=localStatus(r.employeeId,time());
    else{const a=await identity.checkActive(r.employeeId);state=a?.status==='INACTIVE'?'INACTIVE':verified(a,r.employeeId)?'ACTIVE':'UNAVAILABLE';}
    if(state==='INACTIVE'){if(await store.revoke(key)!==true)return unavailable();return denied();}
    if(state!=='ACTIVE')return unavailable();
+   if(continuous)return {status:'AUTHENTICATED',employee:safeEmployee(r.employeeId),scope:{...s},expiresAt:r.expiresAt,record:original,key};
    // Concurrent legitimate requests may touch the same record. Re-read and
    // retry the local CAS only; never re-run the remote identity check.
    for(let tries=0;tries<3;tries++){
@@ -70,7 +109,7 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
  }
  async function verify(request,token){
   const r=await inspect(request,token);if(r.status!=='AUTHENTICATED')return r;
-  return {status:r.status,employee:r.employee,scope:r.scope,expiresAt:r.expiresAt};
+  try{return {status:r.status,employee:r.employee,scope:r.scope,expiresAt:r.expiresAt,...(continuous?summary(r.record):{})};}catch{return unavailable();}
  }
  // Request lease is never a bearer credential. One identity verification, then
  // only local session/context/eligibility currentness until bounded expiry.
@@ -82,16 +121,31 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
   async function checkCurrent(){
    try{
     const s=await context(request),row=await store.get(r.key),t=time();
-    if(!sameRecord(row,r.record)||!current(row,s,t)||!same(s,r.scope))return 'NOT_VERIFIED';
+    if(!sameRecord(row,r.record)||!same(s,r.scope)||!await currentOrExpire(row,s,t,r.key))return 'NOT_VERIFIED';
     if(t>=deadline)return 'UNAVAILABLE';
+    if(continuous){const x=centralStatus(row,s);if(x==='INACTIVE'){if(await store.revoke(r.key)!==true)return 'UNAVAILABLE';return 'NOT_VERIFIED';}if(x!=='ACTIVE')return 'UNAVAILABLE';}
     if(local){const x=localStatus(row.employeeId,t);if(x==='INACTIVE'){if(await store.revoke(r.key)!==true)return 'UNAVAILABLE';return 'NOT_VERIFIED';}if(x!=='ACTIVE')return 'UNAVAILABLE';}
     return 'CURRENT';
    }catch{return 'UNAVAILABLE';}
   }
-  return {status:r.status,employee:r.employee,scope:r.scope,expiresAt:r.expiresAt,checkCurrent};
+  let activityUsed=false;
+  // Only the trusted host calls this after a legitimate, authorized employee action.
+  // Passive verification, UI polling and failed operations never extend idle time.
+  async function completeActivity(){
+   if(!continuous||activityUsed)return false;activityUsed=true;
+   try{for(let tries=0;tries<3;tries++){
+    if(await checkCurrent()!=='CURRENT')return false;
+    const row=await store.get(r.key),t=time(),s=await context(request);
+    if(!sameRecord(row,r.record)||!await currentOrExpire(row,s,t,r.key)||t>=deadline||centralStatus(row,s)!=='ACTIVE')return false;
+    if(await store.touch(r.key,row.revision,t,Math.min(t+idleSetting(s),row.expiresAt),t)===true){
+     const after=await store.get(r.key);return sameRecord(after,r.record)&&current(after,s,time())&&after.lastActivityAt>=t&&centralStatus(after,s)==='ACTIVE';
+    }
+   }return false;}catch{return false;}
+  }
+  return {status:r.status,employee:r.employee,scope:r.scope,expiresAt:r.expiresAt,checkCurrent,...(continuous?{permissionSnapshot:structuredClone(r.record.permissionSnapshot),completeActivity}: {})};
  }
  async function logout(request,token){
-  if(!ready||!localReady)return unavailable();const key=tokenKey(token);if(!key)return denied();
+  if(!ready||!localReady||!continuousReady)return unavailable();const key=tokenKey(token);if(!key)return denied();
   try{const s=await context(request);if(!s)return denied();const r=await store.get(key);if(!r||!same(r.scope,s))return denied();if(r.revoked===true)return {status:'LOGGED_OUT'};if(await store.revoke(key)!==true)return unavailable();return {status:'LOGGED_OUT'};}catch{return unavailable();}
  }
  return Object.freeze({login,verify,beginRequest,logout});
