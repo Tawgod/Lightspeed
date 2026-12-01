@@ -82,19 +82,32 @@ function permits(data,t,g){
 // readScope and readGrant are trusted server-only adapters. They must independently
 // read current admitted source and policy, not echo client input or cached grants.
 // bindRequest is one-shot, per incoming request; discard it after response.
-export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant,readInventoryScope,readInventoryGrant,readInventoryEvidence}={}){
- const ready=enabled===true&&typeof session?.verify==='function'&&typeof readScope==='function'&&typeof readGrant==='function';
+export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant,readInventoryScope,readInventoryGrant,readInventoryEvidence,requestBound=false,checkAuthorityFence,readQueryPolicy}={}){
+ // Compatibility mode is retained only for existing isolated fixture callers.
+ // New runtime composition must opt into the bounded request decision and supply
+ // independent local currentness fences; no fallback on missing fence.
+ const ready=enabled===true&&typeof session?.verify==='function'&&typeof readScope==='function'&&typeof readGrant==='function'&&(!requestBound||typeof session.beginRequest==='function'&&typeof checkAuthorityFence==='function');
  return Object.freeze({bindRequest(req,token){
-  let initial,initialRoute,candidateGrants,stage='new',failure=null,approved=null;
+  let initial,initialRoute,candidateGrants,lease,evaluateCandidate,stage='new',failure=null,approved=null;
   const binding=randomBytes(32).toString('base64url');
   const fail=(status='DENIED')=>{failure??=status;stage='failed';return null;};
   const matches=a=>exact(a,['binding','scope'])&&a.binding===binding&&equal(a.scope,initial?.scope);
+  async function fence(){
+   const s=await lease.checkCurrent();
+   if(s!=='CURRENT')return fail(s==='NOT_VERIFIED'?'SESSION_REQUIRED':'UNAVAILABLE');
+   // Synchronous local revision/current-source check, NOT another policy decision.
+   const f=checkAuthorityFence({route:initialRoute,decision:structuredClone(initial),projection:approved===null?null:structuredClone(approved)});
+   if(f!=='CURRENT')return fail(f==='DENIED'?'DENIED':'UNAVAILABLE');
+   return initial;
+  }
   async function current(t,route){
    if(!ready)return fail('UNAVAILABLE');
-   const s=await session.verify(req,token);
+   if(requestBound&&initial)return fence();
+   const s=await (requestBound?session.beginRequest(req,token):session.verify(req,token));
    if(s?.status==='UNAVAILABLE')return fail('UNAVAILABLE');
    if(s?.status!=='AUTHENTICATED')return fail('SESSION_REQUIRED');
    if(!employee(s.employee?.id)||s.employee.active!==true||!context(s.scope))return fail();
+   if(requestBound){if(typeof s.checkCurrent!=='function')return fail('UNAVAILABLE');lease=s;}
    const ctx=structuredClone(s.scope),actor=s.employee.id;
    const inventory=route==='inventory.read';
    if(inventory&&[readInventoryScope,readInventoryGrant,readInventoryEvidence].some(f=>typeof f!=='function'))return fail('UNAVAILABLE');
@@ -104,9 +117,16 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    const query={employeeId:actor,context:ctx,scope:mapped.scope,operation:inventory?'inventory.snapshot.read':operation,target:structuredClone(t)};
    let g;
    if(lookupOps.has(route)){
-    if(typeof readQueryGrant!=='function')return fail('UNAVAILABLE');
     const request={...query,route};
-    g=structuredClone(await readQueryGrant(structuredClone(request)));
+    if(requestBound){
+     if(typeof readQueryPolicy!=='function')return fail('UNAVAILABLE');
+     const p=await readQueryPolicy(structuredClone(request));
+     if(!exact(p,['grant','evaluateCandidate'])||typeof p.evaluateCandidate!=='function')return fail('UNAVAILABLE');
+     evaluateCandidate=p.evaluateCandidate;g=structuredClone(p.grant);
+    }else{
+     if(typeof readQueryGrant!=='function')return fail('UNAVAILABLE');
+     g=structuredClone(await readQueryGrant(structuredClone(request)));
+    }
     if(g==null)return fail('UNAVAILABLE');
     // FULL_QUERY is independently resolved coverage of the exact query universe,
     // including existence, status and completeness. A candidate grant alone is insufficient.
@@ -119,21 +139,22 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
     g=await targetGrant(query);if(!g)return null;
    }
    if(initial&&!equal(initial,g))return fail();
-   initial=g;return g;
+   initial=g;return requestBound?fence():g;
   }
-  async function targetGrant(query){
-   const g=structuredClone(await readGrant(structuredClone(query)));
+  async function targetGrant(query){return validateTargetGrant(query,structuredClone(await readGrant(structuredClone(query))));}
+  function validateTargetGrant(query,g){
    if(g==null)return fail('UNAVAILABLE');
    if(!exact(g,['employeeId','context','scope','operation','target','revision','allowed','restricted','fields','supplierIds','identifierKinds'])||!Object.keys(query).every(k=>equal(g[k],query[k]))||!literal(g.revision)||g.allowed!==true||g.restricted!==false||!unique(g.fields,k=>fields.includes(k))||!['productId','variantId'].every(k=>g.fields.includes(k))||!unique(g.supplierIds,id)||!unique(g.identifierKinds,k=>kinds.includes(k)))return fail();
    return g;
   }
   async function checkCandidates(data,g){
    if(!lookupData(initialRoute,g.target,data))return fail();
+   if(requestBound&&candidateGrants)return true; // exact final projection compared by caller
    const grants=[];
    for(const c of data.candidates){
     const q={employeeId:g.employeeId,context:g.context,scope:g.scope,operation,target:{id:c.productId,variantId:c.variantId}};
-    const a=await targetGrant(q);
-    if(!a||!['productId','variantId','name','active'].every(k=>a.fields.includes(k))||initialRoute==='catalog.lookup'&&!a.identifierKinds.includes(g.target.kind))return fail();
+    const a=requestBound?validateTargetGrant(q,structuredClone(evaluateCandidate(structuredClone(q)))):await targetGrant(q);
+    if(!a||requestBound&&a.revision!==g.revision||!['productId','variantId','name','active'].every(k=>a.fields.includes(k))||initialRoute==='catalog.lookup'&&!a.identifierKinds.includes(g.target.kind))return fail();
     grants.push(a);
    }
    if(candidateGrants&&!equal(candidateGrants,grants))return fail();
@@ -149,7 +170,7 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
      initialRoute=q.operation;
     }else if(q.operation!==initialRoute||!matches(q.previous)||!equal(t,initial.target))return fail();
     if(phase==='provider'&&(lookupOps.has(initialRoute)||!['before','provider'].includes(stage))||phase==='beforeAdmission'&&stage!==(lookupOps.has(initialRoute)?'before':'provider')||phase==='disclose'&&stage!=='projected'||!['before','provider','beforeAdmission','disclose'].includes(phase))return fail();
-    const g=await current(t,initialRoute);if(!g)return null;
+    const g=requestBound&&phase==='disclose'?initial:await current(t,initialRoute);if(!g)return null;
     if(phase==='disclose'){
      const p=q.projection;
      if(!exact(p,['revision','complete','observedAt','data']))return fail();
@@ -160,11 +181,12 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
       const e=structuredClone(await readInventoryEvidence({scope:structuredClone(g.scope),target:structuredClone(t)}));
       if(e==null)return fail('UNAVAILABLE');
       if(!exact(e,['verified','scope','projection'])||e.verified!==true||!equal(e.scope,g.scope)||!equal(e.projection,detached))return fail();
-      if(!await current(t,initialRoute))return null;
+      if(!requestBound&&!await current(t,initialRoute))return null;
      }else if(lookupOps.has(initialRoute)){
       if(p.revision!==g.scope.revision||p.complete!==approved.complete||typeof p.observedAt!=='string'||new Date(p.observedAt).toISOString()!==p.observedAt||!equal(p.data,approved)||!await checkCandidates(p.data,g))return fail();
      }else if(!equal(p,approved)||!permits(p.data,t,g))return fail();
     }
+    if(requestBound&&phase==='disclose'&&!await fence())return null;
     stage=phase;return result();
    }catch{return fail('UNAVAILABLE');}
   }
@@ -172,21 +194,21 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    try{
     if(failure||stage!=='beforeAdmission'||q?.operation!==initialRoute||!equal(q.input,initial.target)||!matches(q.authority)){fail();return false;}
     if(lookupOps.has(initialRoute)){
-     const data=structuredClone(q.data),g=await current(initial.target,initialRoute);
+     const data=structuredClone(q.data),g=requestBound?initial:await current(initial.target,initialRoute);
      if(!g||!await checkCandidates(data,g)){fail();return false;}
-     approved=data;stage='projected';return true;
+     approved=data;if(requestBound&&!await fence())return false;stage='projected';return true;
     }
     if(q.verified!==true||q.revision!==initial.scope.revision||typeof q.complete!=='boolean'||typeof q.observedAt!=='string'||new Date(q.observedAt).toISOString()!==q.observedAt){fail();return false;}
     const p=structuredClone({revision:q.revision,complete:q.complete,observedAt:q.observedAt,data:q.data});
-    const g=await current(initial.target,initialRoute);if(!g)return false;
+    const g=requestBound?initial:await current(initial.target,initialRoute);if(!g)return false;
     if(initialRoute==='inventory.read'){
      if(!inventoryProjection(p,initial.target,g)){fail();return false;}
      const e=structuredClone(await readInventoryEvidence({scope:structuredClone(g.scope),target:structuredClone(initial.target)}));
      if(e==null){fail('UNAVAILABLE');return false;}
      if(!exact(e,['verified','scope','projection'])||e.verified!==true||!equal(e.scope,g.scope)||!equal(e.projection,p)){fail();return false;}
-     if(!await current(initial.target,initialRoute))return false;
+     if(!requestBound&&!await current(initial.target,initialRoute))return false;
     }else if(!permits(p.data,initial.target,g)){fail();return false;}
-    approved=p;stage='projected';return true;
+    approved=p;if(requestBound&&!await fence())return false;stage='projected';return true;
    }catch{fail('UNAVAILABLE');return false;}
   }
   return Object.freeze({authorize,authorizeProjection,getFailure:()=>failure});
