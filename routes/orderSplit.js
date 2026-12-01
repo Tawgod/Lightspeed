@@ -142,12 +142,12 @@ export function renderSplitFixture() {
     "const el=id=>document.getElementById(id);\nfunction option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}\nfunction review(){return buildSplitReadReview({...fixture,selectedCustomerId:el('customer').value||null});}\nfunction customers(){const select=el('customer');select.replaceChildren();option(select,'','Select customer');for(const c of buildSplitReadReview({...fixture,query:el('query').value}).customers)option(select,c.customerId,c.displayName+' — '+c.customerId);sales();}\nfunction sales(){const select=el('sale');select.replaceChildren();option(select,'','Select order');const r=review();for(const o of r.selectedCustomer?.orders||[])option(select,o.saleId,o.invoiceNumber+' — '+o.state);el('credit').textContent=r.credit.status==='verified'?'Customer credit: '+r.credit.amount+' '+r.credit.currency:'Customer credit: unavailable';lines();}\nfunction lines(){el('lines').replaceChildren();el('result').textContent='';const order=review().selectedCustomer?.orders.find(o=>o.saleId===el('sale').value);el('recall').disabled=!order;el('pickup').disabled=!order;if(!order)return;for(const l of order.lines){const label=document.createElement('label');label.textContent=l.productId+' — ordered '+l.ordered+', fulfilled '+l.fulfilled+', outstanding '+l.outstanding+'; pickup quantity ';const input=document.createElement('input');input.type='number';input.min='0';input.max=String(l.outstanding);input.step='1';input.value='0';input.dataset.lineId=l.lineId;label.append(input);el('lines').append(label);}}\nel('query').addEventListener('input',customers);el('customer').addEventListener('change',sales);el('sale').addEventListener('change',lines);\nel('recall').addEventListener('click',()=>{el('result').textContent=JSON.stringify({simulated:true,registerIntent:'Recall to Register',saleId:el('sale').value,executionEnabled:false},null,2);});\nel('pickup').addEventListener('click',()=>{try{const selections=[...el('lines').querySelectorAll('input')].map(i=>({lineId:i.dataset.lineId,quantity:Number(i.value)})).filter(x=>x.quantity!==0);el('result').textContent=JSON.stringify(simulateSplitPickup(review(),el('sale').value,selections),null,2);}catch(e){el('result').textContent=e.message;}});\ncustomers();" + '</script></html>';
 }
 
-export function createSplitFixtureRouter({ enabled = false } = {}) {
+export function createSplitFixtureRouter({ enabled = false, sharedReview = false } = {}) {
   const router = express.Router();
   router.get('/fixture', (_req,res) => {
     res.set('Cache-Control', 'no-store');
     if (enabled !== true) return res.status(404).end();
-    return res.type('html').send(renderSplitFixture());
+    return res.type('html').send(sharedReview === true ? renderSplitSharedReviewFixture() : renderSplitFixture());
   });
   return router;
 }
@@ -222,6 +222,128 @@ export function createSplitSharedReadConsumer({ get } = {}) {
       fail('INVALID_SHARED_RESPONSE');
     }
   });
+}
+
+// Feature-owned employee read review. Host supplies the approved same-session GET
+// adapter; no transport, credentials, permission decisions or Register effects.
+// Kept separate from the accepted fixture simulation and legacy production routes.
+export function mountSplitSharedReview({root,get}={}) {
+  if(!root?.ownerDocument||typeof root.replaceChildren!=='function')throw new TypeError('Review root required.');
+  const consumer=createSplitSharedReadConsumer({get});
+  const doc=root.ownerDocument;
+  const node=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
+  const heading=node('h1','Split / Recall');
+  const notice=node('p','Read-only order review. Recall, pickup, combine and credit transfer are not enabled.');
+  const form=node('form'), query=node('input'), searchButton=node('button','Search customers');
+  query.type='search';query.autocomplete='off';query.maxLength=256;query.required=true;searchButton.type='submit';
+  const label=(text,control)=>{const n=node('label',text+' ');n.append(control);return n;};
+  form.append(label('Customer name',query),searchButton);
+  const customer=node('select'), sale=node('select'), customerLabel=node('h2','Select a customer');
+  const status=node('p'), credit=node('p','Customer credit: not reviewed'), lines=node('div');
+  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  credit.setAttribute('aria-live','polite');
+  const actions=node('div');
+  for(const text of ['Recall to Register','Partial Pickup','Combine selected orders','Transfer deposit to credit']){
+    const b=node('button',text);b.type='button';b.disabled=true;actions.append(b);
+  }
+  root.replaceChildren(heading,notice,form,status,label('Customer',customer),customerLabel,label('Order',sale),credit,lines,actions);
+  let generation=0, destroyed=false, searchResult=null, orderResult=null, selectedCustomer=null;
+  const active=seq=>!destroyed&&seq===generation;
+  const resetSelect=(select,text)=>{const o=node('option',text);o.value='';select.replaceChildren(o);select.value='';select.disabled=true;};
+  const option=(select,value,text)=>{const o=node('option',text);o.value=value;select.append(o);};
+  const clearOrders=()=>{selectedCustomer=null;orderResult=null;customerLabel.textContent='Select a customer';resetSelect(sale,'Select order');credit.textContent='Customer credit: not reviewed';lines.replaceChildren();};
+  const clearAll=()=>{searchResult=null;resetSelect(customer,'Select customer');clearOrders();};
+  const message=e=>({SESSION_REQUIRED:'Session required. Sign in through the shared employee session.',FORBIDDEN:'Access denied. Ask a manager if access is needed.',REVISION_CHANGED:'Order information changed. Search again.',IDENTITY_MISMATCH:'Order identity could not be verified. Search again.',INVALID_QUERY:'Enter a valid customer name.',INVALID_SHARED_RESPONSE:'Shared response could not be verified.'})[e?.code]||'Shared information unavailable. Try again when service is available.';
+  const invalidate=e=>{clearAll();status.textContent=message(e);};
+  const isAccessFailure=e=>['SESSION_REQUIRED','FORBIDDEN','REVISION_CHANGED','IDENTITY_MISMATCH','INVALID_SHARED_RESPONSE'].includes(e?.code);
+  clearAll();
+  async function search(value){
+    if(destroyed)return;
+    const seq=++generation;clearAll();status.textContent='Searching customers…';
+    try{
+      const r=await consumer.searchCustomers(value);
+      if(!active(seq))return;
+      searchResult=r;
+      for(const c of r.customers)option(customer,c.customerId,c.displayName+' — '+c.customerId);
+      customer.disabled=!r.customers.length;
+      status.textContent=r.customers.length?(r.complete?'Select the exact customer.':'Incomplete customer search; more matches may exist. Select only an exact customer.'):(r.complete?'No matching customers.':'Incomplete search; no matches returned.');
+    }catch(e){if(active(seq))invalidate(e);}
+  }
+  async function selectCustomer(id){
+    if(destroyed)return;
+    const seq=++generation;clearOrders();
+    const selected=searchResult?.customers.find(c=>c.customerId===id);
+    if(!selected){customer.value='';status.textContent='Select the exact customer.';return;}
+    customer.value=id;selectedCustomer=id;customerLabel.textContent=selected.displayName;
+    status.textContent='Loading orders…';
+    try{
+      const r=await consumer.customerOrders(id);
+      if(!active(seq))return;
+      if(r.revision!==searchResult.revision)throw Object.assign(new Error('REVISION_CHANGED'),{code:'REVISION_CHANGED'});
+      orderResult=r;
+      customerLabel.textContent=r.customer.displayName;
+      for(const o of r.orders)option(sale,o.saleId,(o.invoiceNumber??o.saleId)+' — '+(o.state??o.status??'Status unavailable'));
+      status.textContent=r.orders.length?(r.complete?'Select an order for review. Eligibility not verified.':'Order list incomplete; eligibility not verified.'):(r.complete?'No candidate orders returned.':'Incomplete order list; no candidates returned.');
+      credit.textContent='Customer credit: loading…';
+      try{
+        const c=await consumer.customerCredit(id,r.revision);
+        if(!active(seq))return;
+        credit.textContent=c.status==='VERIFIED'?'Customer credit: '+c.amount+' '+c.currency:'Customer credit: '+(c.status==='UNAVAILABLE'?'unavailable':'unknown');
+      }catch(e){
+        if(!active(seq))return;
+        if(isAccessFailure(e)){invalidate(e);return;}
+        credit.textContent='Customer credit: unavailable';
+      }
+      sale.disabled=!r.orders.length;
+    }catch(e){if(active(seq))invalidate(e);}
+  }
+  async function selectOrder(id){
+    if(destroyed)return;
+    const seq=++generation;lines.replaceChildren();
+    const r=orderResult, customerId=selectedCustomer;
+    if(!r||!customerId||sale.disabled||!r.orders.some(o=>o.saleId===id)){sale.value='';status.textContent='Select an order for review.';return;}
+    sale.value=id;status.textContent='Loading order lines…';
+    try{
+      const detail=await consumer.orderDetail(customerId,id,r.revision);
+      if(!active(seq))return;
+      const table=node('table'),head=node('thead'),header=node('tr'),body=node('tbody');
+      for(const title of ['Product / variant','Line ID','Order quantity','Fulfilled','Outstanding']){const th=node('th',title);th.scope='col';header.append(th);}
+      head.append(header);table.append(head,body);
+      for(const l of detail.lines){
+        const tr=node('tr');
+        for(const text of [l.productId+(l.variantId===null?'':' / '+l.variantId),l.lineId,l.quantity===null?'Unknown':l.quantity+(l.unit?' '+l.unit:''),'Unknown','Unknown'])tr.append(node('td',text));
+        body.append(tr);
+      }
+      lines.append(table);
+      status.textContent=(detail.complete?'Order lines reviewed.':'Order evidence incomplete.')+' Fulfilled and outstanding quantities are not verified. Actions remain disabled.';
+    }catch(e){if(active(seq))invalidate(e);}
+  }
+  form.addEventListener('submit',e=>{e.preventDefault();void search(query.value);});
+  // Editing a query invalidates prior selections immediately, even before submit.
+  query.addEventListener('input',()=>{if(destroyed)return;++generation;clearAll();status.textContent='Search for a customer.';});
+  customer.addEventListener('change',()=>{void selectCustomer(customer.value);});
+  sale.addEventListener('change',()=>{void selectOrder(sale.value);});
+  return Object.freeze({search,selectCustomer,selectOrder,clear(){if(destroyed)return;++generation;clearAll();status.textContent='Search for a customer.';},destroy(){if(destroyed)return;destroyed=true;++generation;clearAll();root.replaceChildren();}});
+}
+
+// Existing isolated fixture route may explicitly render the shared review UI
+// with fictional envelopes. Actual hosts must inject their own approved GET.
+export function renderSplitSharedReviewFixture(){
+  const observedAt='2026-12-01T12:00:00.000Z';
+  const source={sourceRevision:'fixture-source',observedAt};
+  const data={
+    '/api/hc/v1/customers/fixture-a':{customerId:'fixture-a',name:'Alex Example'},
+    '/api/hc/v1/customers/fixture-b':{customerId:'fixture-b',name:'Alex Example'},
+    '/api/hc/v1/sales/search?customerId=fixture-a&limit=100':[{saleId:'fixture-0012',customerId:'fixture-a',invoiceNumber:'0012',state:'pending'}],
+    '/api/hc/v1/sales/search?customerId=fixture-b&limit=100':[],
+    '/api/hc/v1/customers/fixture-a/credit':{customerId:'fixture-a',balanceStatus:'VERIFIED',balance:{amount:'0.00',currency:'USD',basis:'balance'},...source},
+    '/api/hc/v1/customers/fixture-b/credit':{customerId:'fixture-b',balanceStatus:'UNAVAILABLE',balance:null,...source},
+    '/api/hc/v1/sales/fixture-0012':{saleId:'fixture-0012',customerId:'fixture-a',status:'pending',...source,lines:[{lineId:'0001',productId:'Model-Kit',variantId:null,quantity:'3',unit:'each'}]},
+    '/api/hc/v1/sales/fixture-0012/fulfillments':[{fulfillmentId:'fixture-f1',saleId:'fixture-0012',status:'COMPLETE',pickedUpQuantity:'1',unit:'each',...source}]
+  };
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Split / Recall — shared review fixture</title><style>body{font:16px system-ui,sans-serif;margin:20px;color:#18334c}button,input,select{font:inherit;padding:8px;margin:4px}label{display:block;margin:8px 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px;border-bottom:1px solid #cbd5e1}button:disabled{opacity:.65}</style><p><strong>FICTIONAL TEST — no actual customer data or Register navigation</strong></p><main id="review"></main><script>'+
+    createSplitSharedReadConsumer.toString()+'\n'+mountSplitSharedReview.toString()+'\nconst data='+JSON.stringify(data).replaceAll('<','\\u003c')+';\n'+
+    "const get=async path=>{let value;if(path.startsWith('/api/hc/v1/customers/search?q=')){const term=decodeURIComponent(path.split('?q=')[1].split('&')[0]).trim().toLowerCase();value=[data['/api/hc/v1/customers/fixture-a'],data['/api/hc/v1/customers/fixture-b']].filter(c=>c.name.toLowerCase().includes(term));}else{value=data[path];}if(value===undefined)return {status:503};return {status:200,body:{version:'hc.alpha.read/1',readOnly:true,revision:'fixture-scope',observedAt:'2026-12-01T12:00:00.000Z',complete:value.balanceStatus!=='UNAVAILABLE',data:value}}};mountSplitSharedReview({root:document.getElementById('review'),get});"+'</script></html>';
 }
 
 export function createOrderSplitRouter({ domain, token }) {
