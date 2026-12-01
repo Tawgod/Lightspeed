@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {aggregateDailyAttendance as a} from './daily-attendance.mjs';
+const base={employeeId:'42',startDate:'2027-01-04',endDate:'2027-01-05',coverage:['2027-01-04','2027-01-05'].map(date=>({employeeId:'42',date,reconciled:true,approvedPtoMinutes:0}))};
+const row=(id,clockIn,clockOut,breakMinutes=0)=>({id,employeeId:'42',clockIn,clockOut,breakMinutes,needsReview:false});
+const run=entries=>a({...base,entries});
+test('manual and routine entries aggregate without source distinction; explicit unpaid minutes only',()=>{const r=run([row('1','2027-01-04T15:00:00Z','2027-01-04T19:00:00Z'),row('2','2027-01-04T19:00:00Z','2027-01-04T23:30:00Z',30)]);assert.equal(r.status,'preview');assert.deepEqual(r.days.map(x=>x.workedMinutes),[480,0]);});
+test('overnight no-break interval apportioned at Central midnight',()=>{assert.deepEqual(run([row('1','2027-01-05T04:00:00Z','2027-01-05T08:00:00Z')]).days.map(x=>x.workedMinutes),[120,120]);});
+test('overnight unpaid break needs allocation',()=>{assert.equal(run([row('1','2027-01-05T04:00:00Z','2027-01-05T08:00:00Z',30)]).issues[0].code,'BREAK_ALLOCATION_REQUIRED');});
+test('missing coverage is not zero',()=>{const r=a({...base,entries:[],coverage:base.coverage.slice(0,1)});assert.deepEqual(r.missingDates,['2027-01-05']);assert.equal(r.days,undefined);});
+test('open, review and overlapping records block preview',()=>{const r=run([row('1','2027-01-04T15:00:00Z',null),{...row('2','2027-01-04T16:00:00Z','2027-01-04T17:00:00Z'),needsReview:true}]);assert.deepEqual(r.issues.map(x=>x.code),['OPEN_ENTRY','NEEDS_REVIEW','OVERLAP']);});
+test('fractional-minute totals need rounding policy',()=>{assert.equal(run([row('1','2027-01-04T15:00:01Z','2027-01-04T16:00:00Z')]).issues[0].code,'ROUNDING_REQUIRED');});
+test('mixed employees and duplicates rejected',()=>{const e=row('1','2027-01-04T15:00:00Z','2027-01-04T16:00:00Z');assert.throws(()=>run([e,e]));assert.throws(()=>run([{...e,employeeId:'43'}]));});
+test('DST spring elapsed duration correct',()=>{const r=a({employeeId:'42',startDate:'2026-03-08',endDate:'2026-03-08',coverage:[{employeeId:'42',date:'2026-03-08',approvedPtoMinutes:0,reconciled:true}],entries:[row('1','2026-03-08T07:30:00Z','2026-03-08T08:30:00Z')]});assert.equal(r.days[0].workedMinutes,60);});
