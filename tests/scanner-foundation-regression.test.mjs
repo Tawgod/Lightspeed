@@ -49,7 +49,7 @@ test('stale result and revision mismatch fail closed',async()=>{
  assert.equal((await mismatch.search('0001')).status,'INCOMPLETE');
 });
 class El{
- constructor(){this.listeners={};this.children=[];this.disabled=true;this.value='';this.textContent='';}
+ constructor(){this.listeners={};this.children=[];this.disabled=false;this.value='';this.textContent='';}
  addEventListener(k,f){this.listeners[k]=f;}
  removeEventListener(k){delete this.listeners[k];}
  replaceChildren(){this.children=[];}
