@@ -1,0 +1,32 @@
+// Feature-local DOM binding. Caller supplies admitted shared operations; no network or session implementation.
+import {createScannerLookup} from './scanner-lookup.mjs';
+export function mountScannerLookup(root,operations){
+ const form=root.querySelector('#identifier-lookup'), input=root.querySelector('#scan-identifier'), status=root.querySelector('#lookup-status'), results=root.querySelector('#lookup-results'), mode=root.querySelector('#lookup-mode'), submit=form.querySelector('button');
+ if(!operations || typeof operations.resolve!=='function'||typeof operations.verifySelection!=='function')return null;
+ const lookup=createScannerLookup(operations);
+ let epoch=0, disposed=false;
+ const messages={INVALID:'Enter a valid identifier.',NO_MATCH:'No matching product.',INCOMPLETE:'Lookup could not be verified.',UNAVAILABLE:'Shared lookup unavailable. Try again after checking access.',AMBIGUOUS:'Multiple matches. Choose the exact product.',INACTIVE:'Product is inactive.',SELECTED:'Verified product selected.'};
+ const render=(state)=>{
+  if(!state||disposed)return;
+  results.replaceChildren();status.textContent=messages[state.status]||'Lookup unavailable.';
+  if(state.status==='AMBIGUOUS')for(const item of state.candidates){
+   const button=root.createElement('button');button.type='button';button.className='hc-button hc-button--secondary';
+   button.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId)+(item.active?'':' (inactive)');
+   button.addEventListener('click',async()=>{const g=++epoch;results.replaceChildren();status.textContent='Verifying selection…';const next=await lookup.select(item);if(g===epoch)render(next);});
+   results.append(button);
+  }
+  if(state.status==='SELECTED'){
+   const item=state.selected, p=root.createElement('p');p.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId);results.append(p);
+   if(typeof operations.openProductManager==='function'){
+    const button=root.createElement('button');button.type='button';button.className='hc-button';button.textContent='Open Product Manager';
+    const g=epoch;button.addEventListener('click',async()=>{if(g!==epoch||disposed)return;button.disabled=true;try{await operations.openProductManager({productId:item.productId,variantId:item.variantId});}catch{if(g===epoch&&!disposed)status.textContent='Product Manager unavailable.';}finally{if(g===epoch&&!disposed)button.disabled=false;}});results.append(button);
+   }
+  }
+ };
+ const clear=()=>{epoch++;lookup.reset();results.replaceChildren();status.textContent='Ready to scan.';};
+ const onSubmit=async e=>{e.preventDefault();const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
+ const onKey=e=>{if(e.key==='Escape'){e.preventDefault();input.value='';clear();input.focus();}};
+ form.addEventListener('submit',onSubmit);input.addEventListener('input',clear);input.addEventListener('keydown',onKey);
+ input.disabled=false;submit.disabled=false;mode.textContent=operations.fixture===true?'FICTIONAL TEST DATA — no live access':'Shared Catalog lookup';status.textContent='Ready to scan.';
+ return ()=>{disposed=true;clear();form.removeEventListener('submit',onSubmit);input.removeEventListener('input',clear);input.removeEventListener('keydown',onKey);input.disabled=true;submit.disabled=true;mode.textContent='Shared Catalog connection unavailable.';status.textContent='Lookup disabled.';};
+}
