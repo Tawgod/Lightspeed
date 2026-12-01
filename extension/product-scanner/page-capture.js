@@ -9,8 +9,7 @@ export function captureSupplierProductPage() {
         const offer=Array.isArray(p?.offers)?p.offers[0]:p?.offers;
         const image=Array.isArray(p?.image)?p.image[0]:p?.image;
         // Never mistake a supplier's SKU/MPN for the store's general SKU or UPC.
-        const digits=v=>String(v??'').replace(/[^0-9]/g,'');
-        const validGtin=v=>{const n=digits(v);return [8,12,13,14].includes(n.length)?n:'';};
+        const validGtin=v=>typeof v==='string' && /^(?:[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$/.test(v)?v:'';
         const upcCandidates=[p?.gtin12,p?.gtin13,p?.gtin14,p?.gtin8,p?.gtin,p?.upc,meta('product:upc'),meta('product:gtin'),meta('gtin'),(document.querySelector('[itemprop="gtin12"],[itemprop="gtin13"],[itemprop="gtin14"],[itemprop="gtin8"],[itemprop="gtin"]')?.getAttribute('content')||document.querySelector('[itemprop="gtin12"],[itemprop="gtin13"],[itemprop="gtin14"],[itemprop="gtin8"],[itemprop="gtin"]')?.textContent)];
         // ACD displays product values as visible label/value pairs; fall back to
         // these only for acdd.com product pages when metadata omits a field.
@@ -35,8 +34,11 @@ export function captureSupplierProductPage() {
           const found=String(value||'').match(/(?:\$\s*)?([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/);
           return found?found[1].replace(/,/g,''):'';
         };
-        const acdUpc=validGtin(fromLabel('UPC|EAN|GTIN'));
-        const capturedUpc=upcCandidates.map(validGtin).find(Boolean)||acdUpc;
+        const acdRaw=fromLabel('UPC|EAN|GTIN');
+        const observedCodes=[...upcCandidates,acdRaw].filter(v=>v!==undefined&&v!==null&&v!=='');
+        const distinctCodes=[...new Set(observedCodes.map(validGtin).filter(Boolean))];
+        const identifierReviewRequired=observedCodes.some(v=>!validGtin(v))||distinctCodes.length>1;
+        const capturedUpc=identifierReviewRequired||products.length>1?'':(distinctCodes[0]||'');
         const acdSupplierSku=fromLabel('SKU');
         const acdManufacturer=fromLabel('Manufacturer');
         const acdMsrp=money(fromLabel('MSRP'));
@@ -47,7 +49,7 @@ export function captureSupplierProductPage() {
         const acdStatus=fromLabel('Category');
 
         const str=v=>typeof v==='string'?v.trim():'';
-        return {sourceUrl:location.href,capturedAt:new Date().toISOString(),candidates:products.length,requiresSelection:products.length>1,product:p?{
+        return {sourceUrl:location.href,capturedAt:new Date().toISOString(),candidates:products.length,requiresSelection:products.length>1,identifierReviewRequired,identifierEvidence:observedCodes.map(v=>({raw:typeof v==='string'?v:null,valid:!!validGtin(v)})),product:p?{
           name:str(p.name),description:str(p.description),sku:'',supplierSku:acdSupplierSku||str(p.sku),upc:capturedUpc,
           brand:acdManufacturer||str(typeof p.brand==='string'?p.brand:p.brand?.name),
           imageUrl:str(typeof image==='string'?image:image?.url),mapPrice:acdMap||explicitMap,cost:acdPrice,msrp:acdMsrp,weight:acdWeight,supplierName:isAcd?'ACD Distribution':'',availabilityNote:acdStatus
