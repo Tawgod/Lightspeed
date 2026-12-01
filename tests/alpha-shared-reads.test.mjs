@@ -29,3 +29,30 @@ test('credit requires explicit verified balance or explicit incomplete unknown',
 test('customer and sale search reject duplicates and contradictory filters',async()=>{assert.equal((await invoke(projected([{customerId:'C1'},{customerId:'C1'}]),'/api/hc/v1/customers/search?q=Kit')).status,503);assert.equal((await invoke(projected([{saleId:'S1',customerId:'C2',invoiceNumber:'001',state:'OPEN'}]),'/api/hc/v1/sales/search?customerId=C1&invoiceNumber=001')).status,503)});
 test('sale and fulfillment require exact line and parent evidence',async()=>{const sale={saleId:'S1',customerId:'C1',status:'OPEN',...evidence,lines:[{lineId:'L1'}]};assert.equal((await invoke(projected(sale),'/api/hc/v1/sales/S1')).status,503);assert.equal((await invoke(projected([{fulfillmentId:'F1',saleId:'S2',status:'OPEN',pickedUpQuantity:null,...evidence}]),'/api/hc/v1/sales/S1/fulfillments')).status,503);sale.lines=[{lineId:'L1',productId:'P1',variantId:null,quantity:'1',unit:'each'}];assert.equal((await invoke(projected(sale),'/api/hc/v1/sales/S1')).status,200)});
 test('PO evidence rejects negative quantity, missing scope, and contradictory receipt state',async()=>{const url='/api/hc/v1/purchase-orders/PO1';const line={lineId:'L1',productId:'P1',variantId:null,ordered:'4',received:'0',unit:'each',receivedState:'VERIFIED_ZERO'};const po={poId:'PO1',status:'CLOSED',supplierId:'SUP1',outletId:'outlet',...evidence,lines:[line]};for(const x of [{...po,outletId:null},{...po,lines:[{...line,ordered:'-1'}]},{...po,lines:[{...line,received:'-1'}]},{...po,lines:[{...line,received:null}]},{...po,lines:[{...line,receivedState:'UNKNOWN'}]}])assert.equal((await invoke(projected(x),url)).status,503);assert.equal((await invoke(projected(po),url)).status,200);assert.equal((await invoke(projected({...po,lines:[{...line,received:null,receivedState:'UNKNOWN'}]},false),url)).status,200)});
+
+const inventoryPath='/api/hc/v1/inventory/products/P1?variantId=V1';
+const inventoryData={productId:'P1',variantId:'V1',outletId:'outlet',quantity:'0.000',unit:'each',asOf:evidence.observedAt};
+test('outlet inventory requires exact authorized outlet and variant, explicit quantity/unit/effective time',async()=>{
+ for(const data of [{...inventoryData,outletId:'OTHER'},{...inventoryData,variantId:null},{...inventoryData,productId:'OTHER'},{...inventoryData,quantity:undefined},{...inventoryData,unit:null},{...inventoryData,asOf:null},{...inventoryData,asOf:'2026-12-02T00:00:00.000Z'},{...inventoryData,asOf:'yesterday'},{...inventoryData,quantity:null}]){
+  const r=await invoke(projected(data),inventoryPath);assert.equal(r.status,503);assert.equal(r.body.data,undefined);
+ }
+ const r=await invoke(projected(inventoryData),inventoryPath);assert.equal(r.status,200);assert.deepEqual(r.body.data,inventoryData);
+});
+test('outlet inventory preserves explicit unknown, verified zero and signed quantities',async()=>{
+ const unknown={...inventoryData,quantity:null,unit:null,asOf:null};
+ const r=await invoke(projected(unknown,false),inventoryPath);assert.equal(r.status,200);assert.equal(r.body.complete,false);assert.equal(r.body.data.quantity,null);
+ for(const quantity of ['0','-2.125','12.500']){
+  const good=await invoke(projected({...inventoryData,quantity}),inventoryPath);assert.equal(good.status,200);assert.equal(good.body.data.quantity,quantity);
+ }
+ const missing={...unknown};delete missing.quantity;assert.equal((await invoke(projected(missing,false),inventoryPath)).status,503);
+});
+test('actual shared inventory transport uses canonical member; only admitted scoped result disclosed',async()=>{
+ const paths=[],checks=[];const rawRow={product_id:'VENDOR-V',outlets:[{id:'outlet',current_inventory_level:'0'},{id:'OTHER',current_inventory_level:'99',private:'canary'}]};
+ const createSources=createAlphaReadSources({domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{assert.equal(opts.method,'GET');paths.push(url.split('.app')[1]);return new Response(JSON.stringify({data:rawRow}),{status:200})}});
+ const handler=setup({createSources,mapTarget:async q=>({verified:true,canonicalId:q.canonicalId,variantId:q.variantId,providerId:'VENDOR-V',revision:'r1'}),authorize:async(_r,q)=>{checks.push(q);return authority},admit:async({operation,input,raw,authority:a})=>{
+   assert.equal(operation,'inventory.read');assert.equal(input.variantId,'V1');assert.equal(raw.status,'OBSERVED');assert.equal(raw.kind,'inventory');assert.equal(raw.providerId,'VENDOR-V');assert.deepEqual(raw.data,rawRow);assert.equal(a.scope.location,'outlet');
+   // Independently specified fictional domain projection; raw rows are not authority.
+   return {verified:true,revision:'r1',observedAt:new Date(raw.observedAt).toISOString(),complete:true,data:{...inventoryData,quantity:'0'}};
+ }});
+ const r=await invoke(handler,inventoryPath);assert.equal(r.status,200);assert.equal(r.body.data.quantity,'0');assert.deepEqual(paths,['/api/2026-04/inventory/VENDOR-V']);assert.deepEqual(checks.map(q=>q.phase),['before','provider','beforeAdmission','disclose']);assert.deepEqual(checks.at(-1).projection.data,r.body.data);assert.doesNotMatch(JSON.stringify(r.body),/OTHER|canary|VENDOR-V|sourceRef/);
+});

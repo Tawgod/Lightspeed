@@ -36,5 +36,5 @@ jobs:
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = e83f7945b5da39420dc229889ab566059323114c
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProductProjection.js)" = d0b10511df045b50248aef4a1919de0eb070781b
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryProviderCodes.js)" = 5427ecc02c6b1512041b457c6edb9602f029a601
-      - name: Focused fictional Catalog product composition
-        run: node --test tests/alpha-read-composition.test.mjs
+      - name: Focused fictional inventory and shared handler regression
+        run: node --test tests/alpha-shared-reads.test.mjs

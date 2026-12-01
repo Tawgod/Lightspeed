@@ -145,7 +145,7 @@ function receiptQuantity(l){
  if(!literal(l.unit))throw Error('PROJECTION');
  if(l.receivedState==='UNKNOWN'?l.received!==null:l.receivedState==='VERIFIED_ZERO'?(!nonnegative(l.received)||positive(l.received)):l.receivedState==='VERIFIED_POSITIVE'?!positive(l.received):true)throw Error('PROJECTION');
 }
-function verifyProjection(method,input,data,complete){
+function verifyProjection(method,input,data,complete,scope,observedAt){
  const identities={categories:'id',brands:'id',tags:'id',suppliers:'id',outlets:'outletId',registers:'registerId',customFieldDefinitions:'definitionId',customFieldValues:'definitionId'};
  const key=identities[method];
  if(key&&(data.some(x=>!id(x[key]))||new Set(data.map(x=>x[key])).size!==data.length))throw Error('PROJECTION');
@@ -170,7 +170,16 @@ function verifyProjection(method,input,data,complete){
  if(['product','inventory'].includes(method)&&!Object.hasOwn(data,'variantId'))throw Error('PROJECTION');
  if(['product','inventory'].includes(method)&&(data.productId!==input.id||data.variantId!==input.variantId))throw Error('PROJECTION');
  if(['customer','credit','purchaseOrder','receipts','sale'].includes(method)&&data[identity]!==input.id)throw Error('PROJECTION');
- if(method==='inventory'&&!id(data.outletId))throw Error('PROJECTION');
+ if(method==='inventory'){
+   requireFields(data,['outletId','quantity','unit','asOf']);
+   if(!id(data.outletId)||data.outletId!==scope.location)throw Error('PROJECTION');
+   if(data.unit!==null&&!literal(data.unit))throw Error('PROJECTION');
+   if(data.asOf!==null&&(!utc(data.asOf)||Date.parse(data.asOf)>Date.parse(observedAt)))throw Error('PROJECTION');
+   // A known quantity requires explicit unit and source-effective time.
+   // An unavailable quantity remains null, never inferred from absent outlets.
+   if(data.quantity!==null&&(!decimal(data.quantity)||!literal(data.unit)||!utc(data.asOf)))throw Error('PROJECTION');
+   if(complete&&data.quantity===null)throw Error('PROJECTION');
+ }
  if(method==='credit'){
    requireFields(data,['balance','balanceStatus']);
    sourceEvidence(data);
@@ -255,7 +264,7 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
      const admitted=await admit({operation:route.operation,input,raw,authority:initial});
      if(!admitted||admitted.verified!==true||admitted.revision!==initial.scope.revision||typeof admitted.complete!=='boolean'||typeof admitted.observedAt!=='string'||!Number.isFinite(Date.parse(admitted.observedAt))||new Date(admitted.observedAt).toISOString()!==admitted.observedAt)throw Error('UNAVAILABLE');
      const data=project(admitted.data,schemas[route.method]);
-     verifyProjection(route.method,input,data,admitted.complete);
+     verifyProjection(route.method,input,data,admitted.complete,initial.scope,admitted.observedAt);
      if(Buffer.byteLength(JSON.stringify(data),'utf8')>1024*1024)throw Error('RESPONSE_LIMIT');
      // Security must evaluate the exact returned canonical targets and fields,
      // not merely the original query. The in-process adapter forwards only the
