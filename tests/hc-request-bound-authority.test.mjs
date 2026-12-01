@@ -66,6 +66,7 @@ function domainFixture(session,clock){
  }
  return {bind,counts,changePolicy:()=>policy='p2',deny:()=>{allow=false;policy='p3'},restrictFields:()=>{fields=fields.filter(x=>x!=='active');policy='p4'},removeSource:()=>sourceNow=null,restoreSource:()=>sourceNow=bundle,removeEvidence:()=>evidence=null};
 }
+
 test('F01 request-bound authorization with real loopback Timeclock and actual Catalog/Inventory modules',async t=>{
  const tc=await listener();let now=Date.now(),localView=null;const clock=()=>now;
  const options={enabled:true,identity:tc.identity,store:store(),verifyContext:async()=>ctx,admitLogin:async()=>true,now:clock,requestMaxMs:5000,idleMs:60000,absoluteMs:120000};
