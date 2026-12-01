@@ -76,8 +76,9 @@ const sameIds = (raw,normalized,key) => uniqueIds(raw,'id')&&uniqueIds(normalize
 const stateQuantity = l => l.receivedState==='UNKNOWN'&&l.received===null ? null : received(l);
 const requireIdentity = l => need(id(l.productId)&&Object.hasOwn(l,'variantId')&&(l.variantId===null||id(l.variantId))&&l.variantVerified===true&&text(l.unit)&&text(l.evidenceRef),'LINE_IDENTITY_UNVERIFIED');
 
-export function createPurchaseOrderReceiptEvidence({readMapping,readObservation,fingerprint,clock=Date.now,maxObservationAgeMs}={}) {
+export function createPurchaseOrderReceiptEvidence({readMapping,readObservation,readListObservation,fingerprint,clock=Date.now,maxObservationAgeMs}={}) {
   if([readMapping,readObservation,fingerprint,clock].some(f=>typeof f!=='function')||!Number.isSafeInteger(maxObservationAgeMs)||maxObservationAgeMs<=0)throw TypeError('Trusted mapping, observation, fingerprint and freshness policy required');
+  if(readListObservation!==undefined&&typeof readListObservation!=='function')throw TypeError('Trusted list observation reader required');
   async function mapping(q) {
     need(validInput(q),'INVALID_TARGET');
     const m=await readMapping(q);
@@ -124,5 +125,31 @@ export function createPurchaseOrderReceiptEvidence({readMapping,readObservation,
     // Core owns final scoped disclosure; internal evidence never crosses its schema.
     return immutable({verified:true,revision:authority.scope.revision,complete:v.complete,observedAt:v.observedAt,data});
   }
-  return Object.freeze({admissions:Object.freeze(Object.fromEntries(ops.map(op=>[op,q=>{need(q?.operation===op,'OPERATION_MISMATCH');return admit(q);}]))),mappings:Object.freeze(Object.fromEntries(ops.map(op=>[op,q=>{need(q?.operation===op,'OPERATION_MISMATCH');return mapping(q);}])))});
+  // List admission is opt-in. The whole query universe must already be authorized
+  // by Security before Core fetches it; this callback is only source admission.
+  // No cross-outlet filtering, inferred completeness, or quantity authority.
+  async function admitList({operation,input,raw,authority}={}) {
+    need(operation==='purchaseOrder.list'&&input&&Object.getPrototypeOf(input)===Object.prototype&&Reflect.ownKeys(input).length===0&&text(authority?.binding)&&authority?.scope?.environment==='test'&&sameAuthorityScope(authority.scope,authority.scope),'INVALID_LIST_TARGET');
+    need(uniqueIds(raw,'id'),'LIST_RAW_IDENTITY_INVALID');
+    const digest=await fingerprint(raw);need(text(digest),'RAW_FINGERPRINT_INVALID');
+    const o=await readListObservation({operation,input:{},rawDigest:digest,authority});
+    need(o?.verified===true&&o.operation===operation&&o.input&&Object.getPrototypeOf(o.input)===Object.prototype&&Reflect.ownKeys(o.input).length===0&&o.binding===authority.binding&&sameAuthorityScope(o.scope,authority.scope)&&o.rawDigest===digest,'LIST_OBSERVATION_UNAVAILABLE');
+    const v=o.observation,now=clock();
+    const fresh=t=>utc(t)&&Date.parse(t)<=now&&now-Date.parse(t)<=maxObservationAgeMs;
+    need(Number.isSafeInteger(now)&&v?.available===true&&typeof v.complete==='boolean'&&id(v.scope?.providerAccount)&&exactScope(v.scope,{tenant:authority.scope.tenant,environment:'test',providerAccount:v.scope.providerAccount,outletId:authority.scope.location})&&v.sourceRef===authority.scope.sourceRef&&text(v.sourceRevision)&&text(v.evidenceRef)&&fresh(v.observedAt),'LIST_SCOPE_OR_TIME');
+    // Every raw provider-exact row must have exactly one independently mapped header.
+    // Account-wide raw results spanning multiple outlets remain unavailable until
+    // Core and Security agree an independently scoped collection contract.
+    need(sameIds(raw,v.rows,'providerId')&&uniqueIds(v.rows,'poId'),'LIST_COVERAGE_OR_IDENTITY');
+    const refs=new Set([v.evidenceRef]);
+    const data=v.rows.map(row=>{
+      need(row.mappingVerified===true&&exactScope(row.scope,v.scope)&&row.outletId===v.scope.outletId&&id(row.supplierId)&&['OPEN','RECEIVED','CLOSED','CANCELLED'].includes(row.status)&&text(row.sourceRevision)&&fresh(row.observedAt)&&row.observedAt<=v.observedAt,'LIST_ROW_SCOPE_OR_TIME');
+      need(text(row.evidenceRef)&&!refs.has(row.evidenceRef),'SOURCE_ASSOCIATION_AMBIGUOUS');refs.add(row.evidenceRef);
+      return {poId:row.poId,supplierId:row.supplierId,outletId:row.outletId,status:row.status,sourceRevision:row.sourceRevision,observedAt:row.observedAt};
+    });
+    return immutable({verified:true,revision:authority.scope.revision,complete:v.complete,observedAt:v.observedAt,data});
+  }
+  const admissions=Object.fromEntries(ops.map(op=>[op,q=>{need(q?.operation===op,'OPERATION_MISMATCH');return admit(q);}]));
+  if(readListObservation)admissions['purchaseOrder.list']=admitList;
+  return Object.freeze({admissions:Object.freeze(admissions),mappings:Object.freeze(Object.fromEntries(ops.map(op=>[op,q=>{need(q?.operation===op,'OPERATION_MISMATCH');return mapping(q);}]))) });
 }
