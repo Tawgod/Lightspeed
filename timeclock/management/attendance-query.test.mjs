@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildAttendanceQuery as q} from './attendance-query.mjs';
+test('no unused parameters in unfiltered query',()=>{assert.deepEqual(q().values,[100]);assert.match(q().text,/LIMIT \$1::integer/);});
+test('exact bigint employee filter',()=>{const x=q({employeeId:'9223372036854775807'});assert.deepEqual(x.values,['9223372036854775807',100]);assert.match(x.text,/te.employee_id = \$1::bigint/);});
+test('date overlap uses Central boundaries and open punches',()=>{const x=q({startDate:'2026-11-01',endDate:'2026-11-15'});assert.deepEqual(x.values,['2026-11-01','2026-11-15',100]);assert.match(x.text,/America\/Chicago/);assert.match(x.text,/clock_out IS NULL/);});
+test('combined filter and deterministic cursor',()=>{const x=q({employeeId:'7',startDate:'2026-12-01',endDate:'2026-12-15',before:{id:'8',clockIn:'2026-12-03T02:00:00.123456Z'},limit:10});assert.equal(x.values.length,6);assert.match(x.text,/\$4::timestamptz, \$5::bigint/);assert.match(x.text,/LIMIT \$6::integer/);});
+test('reject invalid IDs',()=>{for(const employeeId of [1,'0','01','9223372036854775808','1 OR 1=1'])assert.throws(()=>q({employeeId}));});
+test('reject invalid date ranges and incomplete filters',()=>{for(const x of [{startDate:'2026-02-30',endDate:'2026-03-01'},{startDate:'2026-12-02',endDate:'2026-12-01'},{startDate:'2026-12-01'}])assert.throws(()=>q(x));});
+test('reject bad pagination',()=>{for(const x of [{limit:201},{limit:0},{before:{id:'8',clockIn:'bad'}},{limit:'10'}])assert.throws(()=>q(x));});
