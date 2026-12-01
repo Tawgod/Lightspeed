@@ -9,7 +9,7 @@ const start=source.indexOf('const VALID_STATUSES =');
 const end=source.indexOf('let pool = null;',start);
 assert.ok(start>=0 && end>start);
 const block=source.slice(start,end).replace(/^export function /gm,'function ');
-const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql,createUnifiedOrdersAlphaConsumer:alpha,orderSnoozeUntil:snooze,orderReviewState:review,resolveOrderDiscordDestination:destination}=vm.runInNewContext(block+'\n({orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql,createUnifiedOrdersAlphaConsumer,orderSnoozeUntil,orderReviewState,resolveOrderDiscordDestination})');
+const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql,createUnifiedOrdersAlphaConsumer:alpha,orderSnoozeUntil:snooze,orderReviewState:review,resolveOrderDiscordDestination:destination,createUnifiedOrdersCoreReadServices:coreServices}=vm.runInNewContext(block+'\n({orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql,createUnifiedOrdersAlphaConsumer,orderSnoozeUntil,orderReviewState,resolveOrderDiscordDestination,createUnifiedOrdersCoreReadServices})');
 const rows=[{id:'1',requested_quantity:5,already_allocated:2},{id:'2',requested_quantity:4,already_allocated:0}];
 const amounts=result=>Array.from(result.need,r=>r.give);
 
@@ -226,4 +226,27 @@ test('Discord preview isolates test channel and refuses invalid destinations',()
  assert.equal(destination({...args,verifiedChannels:[verifiedChannels[0],verifiedChannels[0]]}).reason,'CHANNEL_NOT_VERIFIED');
  assert.equal(destination({...args,mode:'production',category:'Other'}).reason,'CATEGORY_NOT_CONFIGURED');
  assert.equal(destination({...args,settings:{...settings,testChannelId:Number(testChannelId)}}).reason,'CHANNEL_NOT_CONFIGURED');
+});
+
+test('Orders consumes pinned Core routes without vendor or order-effect fallback',async()=>{
+ const seen=[];const stamp='2026-12-01T12:00:00.000Z';
+ let data=[{customerId:'001',name:'Fixture'}],complete=true,revision='r1',status=200;
+ const services=coreServices({scopeRevision:'r1',sharedGet:async(ctx,request)=>{seen.push(request);return {status,body:{version:'hc.alpha.read/1',readOnly:true,revision,complete,observedAt:stamp,data}}}});
+ const dispatch=alpha({scope:{environment:'isolated-alpha'},session:async()=>({opaque:true}),authorize:async()=>true,services});
+ const read=(operation,input)=>dispatch.dispatch({operation,method:'GET',request:{},input});
+ let result=await read('customerSearch',{q:'Fixture'});
+ assert.equal(result.status,200);assert.equal(result.body.value[0].customerId,'001');
+ assert.equal(seen[0].path,'/api/hc/v1/customers/search');assert.equal(seen[0].params.limit,20);
+ complete=false;data=[];result=await read('customerSearch',{q:'Fixture'});assert.equal(result.body.coverage,'INCOMPLETE');
+ revision='r2';assert.equal((await read('customerSearch',{q:'Fixture'})).status,503);revision='r1';
+ status=403;assert.equal((await read('customerSearch',{q:'Fixture'})).status,503);status=200;
+ complete=true;data={customerId:'001',balanceStatus:'VERIFIED',balance:{amount:'0.00',currency:'USD',basis:'credit'},sourceRevision:'s1',observedAt:stamp};
+ result=await read('customerCredit',{id:'001'});assert.equal(result.body.value.balance.amount,'0.00');
+ assert.equal(seen.at(-1).path,'/api/hc/v1/customers/001/credit');
+ complete=false;data={...data,balanceStatus:'UNKNOWN',balance:null};result=await read('customerCredit',{id:'001'});assert.equal(result.body.value.balance,null);assert.equal(result.body.coverage,'INCOMPLETE');
+ complete=true;assert.equal((await read('customerCredit',{id:'001'})).status,503);
+ assert.equal((await read('customerCredit',{id:'../001'})).status,503);
+ data={poId:'PO1',lines:[{lineId:'L1',received:'0',receivedState:'VERIFIED_ZERO'}]};result=await read('poReceipt',{id:'PO1'});assert.equal(result.body.value.allocationEligible,false);
+ assert.equal((await read('orderDetail',{id:'001'})).status,503);
+ assert.equal((await dispatch.dispatch({operation:'orderCreate',method:'POST',request:{},input:{}})).status,423);
 });
