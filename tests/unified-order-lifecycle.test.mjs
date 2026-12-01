@@ -9,7 +9,7 @@ const start=source.indexOf('const VALID_STATUSES =');
 const end=source.indexOf('let pool = null;',start);
 assert.ok(start>=0 && end>start);
 const block=source.slice(start,end).replace(/^export function /gm,'function ');
-const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql}=vm.runInNewContext(block+'\n({orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql})');
+const {orderStatusTransition:status,preorderPickupTransition:pickup,verifiedReceivedQuantity:quantity,planPreorderAllocation:plan,missedPickupPenalty:penalty,pickupDeadlinePassed:deadlinePassed,createUnifiedOrdersReadRehearsal:rehearse,verifiedPreorderMissSql:missSql,createUnifiedOrdersAlphaConsumer:alpha}=vm.runInNewContext(block+'\n({orderStatusTransition,preorderPickupTransition,verifiedReceivedQuantity,planPreorderAllocation,missedPickupPenalty,pickupDeadlinePassed,createUnifiedOrdersReadRehearsal,verifiedPreorderMissSql,createUnifiedOrdersAlphaConsumer})');
 const rows=[{id:'1',requested_quantity:5,already_allocated:2},{id:'2',requested_quantity:4,already_allocated:0}];
 const amounts=result=>Array.from(result.need,r=>r.give);
 
@@ -136,4 +136,35 @@ test('receipt aliases conflict safely and historical SQL is provenance-bound',()
   assert.ok(source.includes('count(DISTINCT e.preorder_request_id) FILTER'));
   assert.ok(source.includes('req.body?.confirm_uncollected!==true'));
   assert.ok(source.includes('const missedPenalty = 0;'));
+});
+
+test('Alpha dispatch requires current shared session and operation authorization',async()=>{
+  let calls=0;const svc={customerSearch:async()=>{calls++;return {status:'COMPLETE',data:[]}}};
+  const opts={scope:{environment:'isolated-alpha'},session:async()=>({opaque:true}),authorize:async()=>true,services:svc};
+  const req={operation:'customerSearch',method:'GET',request:{},input:{q:'Fixture'}};
+  assert.equal((await alpha().dispatch(req)).status,503);
+  assert.equal((await alpha({...opts,scope:{environment:'production'}}).dispatch(req)).status,503);
+  assert.equal((await alpha({...opts,session:async()=>null}).dispatch(req)).status,401);
+  assert.equal((await alpha({...opts,authorize:async()=>false}).dispatch(req)).status,403);
+  assert.equal(calls,0);
+  assert.equal((await alpha(opts).dispatch(req)).status,200);
+  assert.equal(calls,1);
+  assert.equal((await alpha(opts).dispatch({...req,method:'POST'})).status,404);
+  assert.equal((await alpha(opts).dispatch({...req,operation:'toString'})).status,404);
+});
+test('Alpha fails closed on missing service, read revocation and unknown mutation outcome',async()=>{
+  const opts={scope:{environment:'isolated-alpha'},session:async()=>({opaque:true}),authorize:async()=>true};
+  const read={operation:'customerCredit',method:'GET',request:{},input:{id:'001'}};
+  assert.equal((await alpha(opts).dispatch(read)).status,503);
+  let checks=0;
+  assert.equal((await alpha({...opts,authorize:async()=>++checks===1,services:{customerCredit:async()=>({status:'COMPLETE',data:{amount:'0.00'}})}}).dispatch(read)).status,403);
+  let effects=0;
+  const write={operation:'orderCreate',method:'POST',request:{},input:{id:'001'}};
+  assert.equal((await alpha(opts).dispatch(write)).status,503);
+  assert.equal((await alpha({...opts,services:{orderCreate:async()=>{effects++;throw Error('unknown')}}}).dispatch(write)).status,409);
+  assert.equal(effects,1);
+  assert.equal((await alpha({...opts,services:{orderCreate:async()=>({status:'VERIFIED'})}}).dispatch(write)).status,409);
+  const p=await alpha({...opts,services:{orderCreate:async()=>({status:'VERIFIED',receiptId:'R01'})}}).dispatch(write);
+  assert.equal(p.status,200);assert.equal(p.body.receiptId,'R01');
+  assert.equal((await alpha(opts).dispatch({...write,operation:'payment'})).status,404);
 });
