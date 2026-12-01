@@ -13,8 +13,10 @@ export async function captureLocalPreview(api,origins=APPROVED_SUPPLIER_ORIGINS)
  if(probe?.frameId!==0||!probe.documentId||probe.result!==tab.url)throw Error('Supplier page changed.');
  const [capture]=await api.scripting.executeScript({target:{tabId:tab.id,documentIds:[probe.documentId]},func:captureSupplierProductPage});
  const draft=capture?.result;
+ const [after]=await api.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>location.href});
  const [current]=await api.tabs.query({active:true,currentWindow:true});
  if(capture?.frameId!==0||capture.documentId!==probe.documentId||draft?.sourceUrl!==tab.url||
+ after?.frameId!==0||after.documentId!==probe.documentId||after.result!==tab.url||
  current?.id!==tab.id||current.url!==tab.url)throw Error('Supplier page changed.');
  if(!draft||typeof draft.product!=='object'||draft.product===null)throw Error('No product preview available.');
  const fields=['name','supplierSku','upc','brand','msrp','cost'];
