@@ -321,7 +321,9 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
       if(v.balanceStatus==='VERIFIED'){
         if(!v.balance||typeof v.balance.amount!=='string'||! /^-?\d+(\.\d+)?$/.test(v.balance.amount)||! /^[A-Z]{3}$/.test(v.balance.currency))return null;
       }else if(v.balance!==null||complete)return null;
-      return v;
+      // Incomplete coverage is not a verified customer balance, even if a
+      // predecessor producer labels the observed amount VERIFIED.
+      return !complete&&v.balanceStatus==='VERIFIED'?{...v,balanceStatus:'UNKNOWN',balance:null}:v;
     }):unavailable(),
     productSearch:(ctx,i)=>q(i.input.q)?call(ctx,i,'/catalog/search',{q:i.input.q,limit:20},(v,complete)=>v&&v.complete===complete&&Array.isArray(v.candidates)&&['CANDIDATES','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v.status)?v:null):unavailable(),
     productLookup:(ctx,i)=>q(i.input.value)&&(i.input.kind===undefined||kinds.has(i.input.kind))?call(ctx,i,'/catalog/lookup',{value:i.input.value,...(i.input.kind===undefined?{}:{kind:i.input.kind})},(v,complete)=>v?.status!=='VERIFIED_SELECTION'?catalogResult(v,complete):null):invalidInput(),
