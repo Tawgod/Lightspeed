@@ -17,6 +17,7 @@ const safeEmployee=employeeId=>({id:employeeId,active:true,employeeNumber:null})
 // touch(key,revision,now,newIdle,lastActivityAt?)->true iff current, unrevoked and unexpired;
 // Continuous mode must atomically persist lastActivityAt with idleUntil and revision.
 // revoke(key)->true iff row exists and is now irreversibly revoked.
+// Optional expireIfDue(key,revision,now) atomically expires an unchanged due row.
 // Adapter methods must be atomic individually. No cross-system atomicity implied.
 export function createHcInstoreSession({enabled=false,identity,store,verifyContext,admitLogin,now=Date.now,idleMs=900000,absoluteMs=28800000,readEligibility,eligibilityMaxAgeMs,requestMaxMs,continuousSession}={}){
  const ready=enabled===true&&typeof identity?.verifyPin==='function'&&typeof identity?.checkActive==='function'&&['insert','get','touch','revoke'].every(k=>typeof store?.[k]==='function')&&typeof verifyContext==='function'&&typeof admitLogin==='function'&&Number.isSafeInteger(idleMs)&&Number.isSafeInteger(absoluteMs)&&idleMs>=1000&&absoluteMs>=idleMs&&absoluteMs<=86400000;
@@ -36,7 +37,9 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
   // If a reduced inactivity setting expires a matched session, do not let a
   // later settings increase revive that already observed logout.
   if(continuous&&r?.revoked===false&&same(r.scope,s)&&Number.isSafeInteger(r.lastActivityAt)&&t>=r.lastActivityAt+idleSetting(s)){
-   if(await store.revoke(key)!==true)throw Error('STORE');
+   if(typeof store.expireIfDue==='function'){
+    if(await store.expireIfDue(key,r.revision,t)!==true)throw Error('STORE_CHANGED');
+   }else if(await store.revoke(key)!==true)throw Error('STORE');
   }
   return false;
  }
@@ -62,11 +65,14 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
   try{
    const s=await context(request);if(!s)return denied();
    if(await admitLogin({employeeId,scope:{...s}})!==true)return denied();
+   const before=continuous?centralState(employeeId,s):null;
+   if(continuous&&(!before||before.status!=='ACTIVE'))return before?denied():unavailable();
    const r=await identity.verifyPin(employeeId,pin);if(r?.status==='NOT_VERIFIED')return denied();if(!verified(r,employeeId))return unavailable();
    if(!same(s,await context(request)))return denied();
    let assigned;
    if(continuous){
     const e=centralState(employeeId,s);if(!e)return unavailable();if(e.status!=='ACTIVE')return denied();
+    if(e.employmentGeneration!==before.employmentGeneration)return unavailable();
     const p=structuredClone(await continuousSession.loadPermissions({employeeId,scope:structuredClone(s)}));
     const next=centralState(employeeId,s);
     if(!snapshot(p)||!next||next.status!=='ACTIVE'||next.employmentGeneration!==e.employmentGeneration||next.permissionRevision!==e.permissionRevision||p.revision!==e.permissionRevision)return unavailable();
