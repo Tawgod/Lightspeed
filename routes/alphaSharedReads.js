@@ -146,6 +146,11 @@ function receiptQuantity(l){
  if(l.receivedState==='UNKNOWN'?l.received!==null:l.receivedState==='VERIFIED_ZERO'?(!nonnegative(l.received)||positive(l.received)):l.receivedState==='VERIFIED_POSITIVE'?!positive(l.received):true)throw Error('PROJECTION');
 }
 function verifyProjection(method,input,data,complete){
+ const identities={categories:'id',brands:'id',tags:'id',suppliers:'id',outlets:'outletId',registers:'registerId',customFieldDefinitions:'definitionId',customFieldValues:'definitionId'};
+ const key=identities[method];
+ if(key&&(data.some(x=>!id(x[key]))||new Set(data.map(x=>x[key])).size!==data.length))throw Error('PROJECTION');
+ if(method==='registers'&&data.some(x=>!id(x.outletId)))throw Error('PROJECTION');
+ if(method==='customFieldValues'&&data.some(x=>!Object.hasOwn(x,'value')))throw Error('PROJECTION');
  if(['lookup','name','selection'].includes(method)){
    if(typeof data.status!=='string'||typeof data.complete!=='boolean'||data.complete!==complete||!Array.isArray(data.candidates))throw Error('PROJECTION');
    for(const c of data.candidates)if(!id(c.productId)||!Object.hasOwn(c,'variantId')||typeof c.name!=='string')throw Error('PROJECTION');
@@ -254,8 +259,10 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
      // Security must evaluate the exact returned canonical targets and fields,
      // not merely the original query. The in-process adapter forwards only the
      // metadata needed by its approved authority contract.
-     await check('disclose',route.operation,input,{revision:admitted.revision,complete:admitted.complete,observedAt:admitted.observedAt,data});
-     return send(res,200,{version:'hc.alpha.read/1',readOnly:true,revision:initial.scope.revision,complete:admitted.complete,observedAt:admitted.observedAt,data});
+     const response={version:'hc.alpha.read/1',readOnly:true,revision:initial.scope.revision,complete:admitted.complete,observedAt:admitted.observedAt,data};
+     const payload=JSON.stringify(response);
+     await check('disclose',route.operation,input,JSON.parse(JSON.stringify({revision:response.revision,complete:response.complete,observedAt:response.observedAt,data})));
+     res.writeHead(200,noStore);return res.end(payload);
    }catch{return err(res,denied?403:503,denied?'FORBIDDEN':'READ_UNAVAILABLE')}
  };
 }

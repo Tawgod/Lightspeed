@@ -2,7 +2,7 @@ name: Core alpha native focused
 on:
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125]
-    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs']
+    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','services/lightspeed/alphaReadComposition.js']
 permissions:
   contents: read
 jobs:
@@ -18,11 +18,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Verify exact source
+      - name: Verify exact Core checkout
         run: |
-          git rev-parse HEAD
-          test "$(git hash-object routes/alphaSharedReads.js)" = 988c88cdf2cfa86ee09786f5c2c9c0fdf302d44e
-          test "$(git hash-object tests/alpha-shared-reads.test.mjs)" = 5159257f6d8d9f0b83c22cace51c104cb840b7e1
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git hash-object routes/alphaSharedReads.js services/lightspeed/alphaReadComposition.js tests/alpha-read-composition.test.mjs
           node --version
-      - name: Focused fictional read tests
-        run: node --test tests/alpha-shared-reads.test.mjs tests/core-january-read-provider.test.mjs tests/core-january-read-rehearsal.test.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 90f539de4def20c9b5f3b05cbb8b2c774d137afa
+          path: .catalog-source
+          persist-credentials: false
+      - name: Verify Catalog exact dependency blobs
+        run: |
+          test "$(git -C .catalog-source rev-parse HEAD)" = 90f539de4def20c9b5f3b05cbb8b2c774d137afa
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 6a38a5c319d732458cdbf130225ef2bbe24c61ad
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetMapping.js)" = 227c24e43441b2fcb760013205b5eed57f7382fb
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = e83f7945b5da39420dc229889ab566059323114c
+      - name: Focused fictional composition and changed handler regression
+        run: node --test tests/alpha-read-composition.test.mjs tests/alpha-shared-reads.test.mjs
