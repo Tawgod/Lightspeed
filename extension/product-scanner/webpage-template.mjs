@@ -3,6 +3,8 @@
 export const WEB_TEMPLATE_VERSION='hc.scanner.web-template/1';
 const types=['PRODUCT_PAGE','PRODUCT_LIST','INVOICE','ORDER_CONFIRMATION','SHIPPING_NOTICE'];
 const fields=['name','description','supplierSku','sku','upc','ean','isbn','custom','brand','quantity','unitCost','lineTotal','currency','msrp','mapPrice','weight','supplierName','poReference','invoiceReference','orderReference','tracking'];
+export const WEB_TEMPLATE_FIELDS=Object.freeze([...fields]);
+export const WEB_TEMPLATE_TYPES=Object.freeze([...types]);
 // Deliberately narrow CSS subset: tags, classes, IDs, descendant and child combinators.
 // No arbitrary attribute selectors, pseudo classes, selector lists, URLs or executable rules.
 const simple='(?:[a-zA-Z][a-zA-Z0-9-]*)?(?:(?:[.#][a-zA-Z_][a-zA-Z0-9_-]*))+|[a-zA-Z][a-zA-Z0-9-]*';
