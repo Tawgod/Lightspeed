@@ -1,6 +1,7 @@
 // Alpha read handler: no listener, credentials, session implementation, or legacy fallback.
 // Central Security and domain admission adapters are mandatory server dependencies.
 import {createLightspeedTransport} from '../services/lightspeed/client.js';
+import {readLightspeedCollection} from '../services/lightspeed/readCollection.js';
 import {createV10JanuaryReadProvider} from '../services/lightspeed/januaryReadProvider.js';
 import {createLightspeedCatalogRead} from '../services/lightspeed/catalog.js';
 import {createLightspeedCustomersRead} from '../services/lightspeed/customers.js';
@@ -27,8 +28,15 @@ const routes=Object.freeze([
  ['customer.credit','/customers/:id/credit','credit'],
  ['purchaseOrder.list','/purchase-orders','purchaseOrders'],
  ['purchaseOrder.read','/purchase-orders/:id','purchaseOrder'],
+ ['sale.search','/sales/search','saleSearch'],
  ['sale.read','/sales/:id','sale'],
- ['fulfillment.read','/sales/:id/fulfillments','fulfillments']
+ ['fulfillment.read','/sales/:id/fulfillments','fulfillments'],
+ ['configuration.account','/configuration/account','account'],
+ ['configuration.outlets','/configuration/outlets','outlets'],
+ ['configuration.registers','/configuration/registers','registers'],
+ ['catalog.customFields','/catalog/custom-fields','customFieldDefinitions'],
+ ['catalog.productCustomFields','/products/:id/custom-fields','customFieldValues'],
+ ['purchaseOrder.receipts','/purchase-orders/:id/receipts','receipts']
 ].map(r=>Object.freeze(r)));
 export const ALPHA_READ_ROUTES=routes;
 const exactKeys=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>keys.includes(k));
@@ -44,7 +52,7 @@ function match(url){
  return null;
 }
 function inputFor(route,params){
- const p={};for(const [k,v] of params){if(Object.hasOwn(p,k)||!['value','kind','supplierId','manufacturerId','q','limit','productId','variantId'].includes(k))throw Error('INVALID');p[k]=v;}
+ const p={};for(const [k,v] of params){if(Object.hasOwn(p,k)||!['value','kind','supplierId','manufacturerId','q','limit','productId','variantId','invoiceNumber','customerId','state'].includes(k))throw Error('INVALID');p[k]=v;}
  const m=route.method;
  if(m==='lookup'){
    if(!exactKeys(p,['value','kind','supplierId','manufacturerId'])||!literal(p.value)||(p.kind!==undefined&&!kinds.has(p.kind))||(p.supplierId!==undefined&&(p.kind!=='SUPPLIER_SKU'||!id(p.supplierId)))||(p.manufacturerId!==undefined&&(p.kind!=='MANUFACTURER_PART'||!id(p.manufacturerId))))throw Error('INVALID');
@@ -53,6 +61,10 @@ function inputFor(route,params){
  if(m==='name'||m==='customerSearch'){
    if(!exactKeys(p,['q','limit'])||!literal(p.q)||(p.limit!==undefined&&!/^(?:[1-9]|[1-9][0-9]|100)$/.test(p.limit)))throw Error('INVALID');
    return {q:p.q,limit:Number(p.limit??20)};
+ }
+ if(m==='saleSearch'){
+   if(!exactKeys(p,['invoiceNumber','customerId','state','limit'])||!(p.invoiceNumber||p.customerId||p.state)||(p.invoiceNumber!==undefined&&!literal(p.invoiceNumber))||(p.customerId!==undefined&&!id(p.customerId))||(p.state!==undefined&&!/^[A-Za-z0-9_-]{1,40}$/.test(p.state))||(p.limit!==undefined&&!/^(?:[1-9]|[1-9][0-9]|100)$/.test(p.limit)))throw Error('INVALID');
+   return {...p,limit:Number(p.limit??20)};
  }
  if(m==='selection'){
    if(!exactKeys(p,['productId','variantId'])||!id(p.productId)||!(p.variantId===''||id(p.variantId)))throw Error('INVALID');
@@ -67,19 +79,24 @@ const schemas={
  lookup:{status:'status',complete:'boolean',candidates:[{productId:'id',variantId:'nullableId',name:'text',active:'boolean'}]},
  name:{status:'status',complete:'boolean',candidates:[{productId:'id',variantId:'nullableId',name:'text',active:'boolean'}]},
  selection:{status:'status',complete:'boolean',candidates:[{productId:'id',variantId:'nullableId',name:'text',active:'boolean'}]},
- product:{productId:'id',variantId:'nullableId',name:'text',sku:'text',description:'text',retail:'money',wholesale:'money',identifiers:[{kind:'kind',value:'text'}]},
- inventory:{productId:'id',variantId:'nullableId',outletId:'id',quantity:'decimal',unit:'text',asOf:'text'},
+ product:{productId:'id',variantId:'nullableId',name:'text',sku:'text',description:'text',retail:'money',wholesale:'money',categoryId:'nullableId',brandId:'nullableId',tagIds:['id'],supplierLinks:[{supplierId:'id',supplierCode:'text',cost:'money'}],identifiers:[{kind:'kind',value:'text'}]},
+ inventory:{productId:'id',variantId:'nullableId',outletId:'id',quantity:'decimal',unit:'text',asOf:'text',wholesaleValue:'money',retailValue:'money'},
  categories:[{id:'id',name:'text',parentId:'nullableId'}],brands:[{id:'id',name:'text'}],tags:[{id:'id',name:'text'}],suppliers:[{id:'id',name:'text'}],
  customerSearch:[{customerId:'id',name:'text'}],customer:{customerId:'id',name:'text'},
  credit:{customerId:'id',balance:'money'},
  purchaseOrders:[{poId:'id',status:'text',supplierId:'id',outletId:'id'}],
  purchaseOrder:{poId:'id',status:'text',supplierId:'id',outletId:'id',lines:[{lineId:'id',productId:'id',variantId:'nullableId',ordered:'decimal',received:'decimal',supplierSku:'text'}]},
+ saleSearch:[{saleId:'id',customerId:'nullableId',status:'text',state:'text',invoiceNumber:'text'}],
  sale:{saleId:'id',customerId:'nullableId',status:'text',lines:[{lineId:'id',productId:'id',variantId:'nullableId',quantity:'decimal'}]},
- fulfillments:[{fulfillmentId:'id',saleId:'id',status:'text'}]
+ fulfillments:[{fulfillmentId:'id',saleId:'id',status:'text'}],
+ account:{accountId:'id',name:'text',currency:'text',timezone:'text'},outlets:[{outletId:'id',name:'text'}],registers:[{registerId:'id',outletId:'id',name:'text'}],
+ customFieldDefinitions:[{definitionId:'id',name:'text',title:'text',type:'text'}],customFieldValues:[{definitionId:'id',value:'scalar'}],
+ receipts:{poId:'id',deliveries:[{deliveryId:'id',outletId:'id',lines:[{deliveryLineId:'id',poLineId:'id',productId:'id',variantId:'nullableId',received:'decimal'}]}]}
 };
 const decimal=x=>typeof x==='string'&&/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(x);
 const statuses=new Set(['EXACT_UNIQUE','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE','CANDIDATES','VERIFIED_SELECTION']);
 function project(value,schema){
+ if(schema==='scalar'){if(value===null||typeof value==='boolean'||typeof value==='string'&&value.length<=16384&&!/[\u0000]/.test(value))return value;throw Error('PROJECTION')}
  if(schema==='nullableId'){if(value===null||id(value))return value;throw Error('PROJECTION')}
  if(value===null&&['decimal','money','text'].includes(schema))return null;
  if(schema==='id'&&id(value)||schema==='text'&&typeof value==='string'&&value.length<=16384&&!/[\u0000]/.test(value)||schema==='boolean'&&typeof value==='boolean'||schema==='decimal'&&decimal(value)||schema==='status'&&statuses.has(value)||schema==='kind'&&kinds.has(value))return value;
@@ -103,7 +120,10 @@ export function createAlphaReadSources({domain,token,fetchImpl}={}){
    }});
    const provider=createV10JanuaryReadProvider({transport,scope});
    const refs=createLightspeedCatalogRead({transport}),customers=createLightspeedCustomersRead({transport}),credit=createLightspeedStoreCreditRead({transport}),po=createLightspeedPurchaseOrdersRead({transport}),sales=createLightspeedSalesRead({transport}),fulfillment=createLightspeedFulfillmentsRead({transport});
-   return Object.freeze({product:x=>provider.product(x.id),inventory:x=>provider.quantities(x.id),categories:()=>refs.categories(),brands:()=>refs.brands(),tags:()=>refs.tags(),suppliers:()=>refs.suppliers(),customerSearch:x=>customers.search(x.q),customer:x=>customers.get(x.id),credit:x=>credit.get(x.id),purchaseOrders:()=>po.list(),purchaseOrder:x=>po.get(x.id),sale:x=>sales.get(x.id),fulfillments:x=>fulfillment.forSale(x.id)});
+   const list=path=>readLightspeedCollection({transport,path,maxPages:20,maxRows:20000});
+   const saleSearch=x=>{let path='/api/2026-04/search?type=sales&page_size=100';for(const [local,remote] of [['invoiceNumber','invoice_number'],['customerId','customer_id'],['state','state']])if(x[local]!==undefined)path+='&'+remote+'='+encodeURIComponent(x[local]);return readLightspeedCollection({transport,path,pagination:'offset',maxPages:20,maxRows:20000})};
+   const receipts=async x=>{const base='/api/2026-07/purchase_orders/'+encodeURIComponent(x.id)+'/deliveries';const rows=await list(base+'?page_size=1000');if(rows.some(r=>!id(r?.id))||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('INCOMPLETE');const deliveries=[];for(const row of rows)deliveries.push({raw:row,lines:await list(base+'/'+encodeURIComponent(row.id)+'/line_items?page_size=1000')});return {poId:x.id,deliveries}};
+   return Object.freeze({product:x=>provider.product(x.id),inventory:x=>provider.quantities(x.id),categories:()=>refs.categories(),brands:()=>refs.brands(),tags:()=>refs.tags(),suppliers:()=>refs.suppliers(),customerSearch:x=>customers.search(x.q),customer:x=>customers.get(x.id),credit:x=>credit.get(x.id),purchaseOrders:()=>po.list(),purchaseOrder:x=>po.get(x.id),sale:x=>sales.get(x.id),fulfillments:x=>fulfillment.forSale(x.id),saleSearch,account:()=>transport.request('/api/2026-04/retailer'),outlets:()=>list('/api/2026-04/outlets?page_size=1000'),registers:()=>list('/api/2026-07/registers?page_size=1000'),customFieldDefinitions:()=>transport.request('/api/2026-07/workflows/custom_fields?entity=product'),customFieldValues:x=>transport.request('/api/2026-07/workflows/custom_fields/values?entity=product&entity_id='+encodeURIComponent(x.id)),receipts});
  };
 }
 function verifyProjection(method,input,data,complete){
@@ -119,13 +139,15 @@ function verifyProjection(method,input,data,complete){
    if(['INCOMPLETE','UNAVAILABLE'].includes(data.status)&&complete)throw Error('PROJECTION');
    if(method==='selection'&&['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(data.status)&&(data.candidates[0].productId!==input.productId||data.candidates[0].variantId!==input.variantId))throw Error('PROJECTION');
  }
- const identity={product:'productId',inventory:'productId',customer:'customerId',credit:'customerId',purchaseOrder:'poId',sale:'saleId'}[method];
+ const identity={product:'productId',inventory:'productId',customer:'customerId',credit:'customerId',purchaseOrder:'poId',sale:'saleId',account:'accountId',receipts:'poId'}[method];
  // Provider identifiers may differ from canonical domain IDs; domain admission
  // owns the mapping. Require a visible canonical identity, not an empty success.
  if(identity&&!id(data[identity]))throw Error('PROJECTION');
  if(['product','inventory'].includes(method)&&!Object.hasOwn(data,'variantId'))throw Error('PROJECTION');
  if(method==='inventory'&&!id(data.outletId))throw Error('PROJECTION');
  if(method==='purchaseOrder'&&(!Array.isArray(data.lines)||data.lines.some(l=>!id(l.lineId)||!id(l.productId)||!Object.hasOwn(l,'variantId'))||new Set(data.lines.map(l=>l.lineId)).size!==data.lines.length))throw Error('PROJECTION');
+ if(method==='receipts'&&(!Array.isArray(data.deliveries)||data.deliveries.some(d=>!id(d.deliveryId)||!id(d.outletId)||!Array.isArray(d.lines)||d.lines.some(l=>!id(l.deliveryLineId)||!id(l.poLineId)||!id(l.productId)||!Object.hasOwn(l,'variantId'))||new Set(d.lines.map(l=>l.deliveryLineId)).size!==d.lines.length)||new Set(data.deliveries.map(d=>d.deliveryId)).size!==data.deliveries.length))throw Error('PROJECTION');
+ if(['customerSearch','saleSearch'].includes(method)&&data.length>input.limit)throw Error('PROJECTION');
  if(method==='sale'&&(!Array.isArray(data.lines)||data.lines.some(l=>!id(l.lineId))||new Set(data.lines.map(l=>l.lineId)).size!==data.lines.length))throw Error('PROJECTION');
 }
 const noStore={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
@@ -135,8 +157,8 @@ const err=(res,status,code)=>send(res,status,{version:'hc.alpha.read/1',readOnly
 // returning a current server-bound scope + authority binding or null. Not a
 // credential parser. admit is DOMAIN-owned; it must independently verify source
 // identity/coverage/currentness, field rights and canonical projection.
-export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup}={}){
- if(typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function')throw TypeError('Central authority and domain adapters required');
+export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,environment='test'}={}){
+ if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function')throw TypeError('Central authority and domain adapters required');
  return async(req,res)=>{
    let route,input;
    try{if(req.method!=='GET')return err(res,405,'METHOD_NOT_ALLOWED');
@@ -146,7 +168,7 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
    let initial,denied=false;
    const check=async(phase,operation=route.operation,requestInput=input)=>{
      try{const a=await authorize(req,{operation,input:requestInput,phase,previous:initial??null});
-       if(!a||!literal(a.binding)||!scopeKeys.every(k=>literal(a.scope?.[k]))||!['test','production'].includes(a.scope.environment))throw Error('DENIED');
+       if(!a||!literal(a.binding)||!scopeKeys.every(k=>literal(a.scope?.[k]))||a.scope.environment!==environment)throw Error('DENIED');
        if(initial&&(a.binding!==initial.binding||scopeKeys.some(k=>a.scope[k]!==initial.scope[k])))throw Error('DENIED');
        return a;
      }catch{denied=true;throw Error('DENIED')}
@@ -169,12 +191,12 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
      if(denied)throw Error('DENIED');
      await check('beforeAdmission');
      const admitted=await admit({operation:route.operation,input,raw,authority:initial});
-     if(!admitted||admitted.verified!==true||admitted.revision!==initial.scope.revision||typeof admitted.complete!=='boolean')throw Error('UNAVAILABLE');
+     if(!admitted||admitted.verified!==true||admitted.revision!==initial.scope.revision||typeof admitted.complete!=='boolean'||typeof admitted.observedAt!=='string'||!Number.isFinite(Date.parse(admitted.observedAt))||new Date(admitted.observedAt).toISOString()!==admitted.observedAt)throw Error('UNAVAILABLE');
      const data=project(admitted.data,schemas[route.method]);
      verifyProjection(route.method,input,data,admitted.complete);
-     if(JSON.stringify(data).length>1024*1024)throw Error('RESPONSE_LIMIT');
+     if(Buffer.byteLength(JSON.stringify(data),'utf8')>1024*1024)throw Error('RESPONSE_LIMIT');
      await check('disclose');
-     return send(res,200,{version:'hc.alpha.read/1',readOnly:true,revision:initial.scope.revision,complete:admitted.complete,data});
+     return send(res,200,{version:'hc.alpha.read/1',readOnly:true,revision:initial.scope.revision,complete:admitted.complete,observedAt:admitted.observedAt,data});
    }catch{return err(res,denied?403:503,denied?'FORBIDDEN':'READ_UNAVAILABLE')}
  };
 }
