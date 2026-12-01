@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildRestrictedIdentityPoolOptions as build} from './restricted-identity-pool.mjs';
+// Fictional connection strings; no DB driver, network, or actual certificate use.
+const env={HC_SECURE_IDENTITY_ENABLED:'true',DATABASE_URL:'postgresql://attendance:fictional@db.invalid:5432/timeclock',HC_SECURE_IDENTITY_DATABASE_URL:'postgresql://identity:fictional@db.invalid/timeclock',HC_SECURE_IDENTITY_DATABASE_CA:'-----BEGIN CERTIFICATE-----\nfictional\n-----END CERTIFICATE-----'};
+const reject=changes=>assert.throws(()=>build({...env,...changes}),{message:'Restricted identity database configuration invalid.'});
+test('disabled by default without parsing connection configuration',()=>{assert.equal(build(),null);assert.equal(build({...env,HC_SECURE_IDENTITY_ENABLED:'false'}),null);assert.equal(build({...env,HC_SECURE_IDENTITY_ENABLED:true}),null);});
+test('separate pool role and explicit verified TLS with bounded options',()=>{const o=build(env);assert.equal(o.connectionString,env.HC_SECURE_IDENTITY_DATABASE_URL);assert.deepEqual(o.ssl,{ca:env.HC_SECURE_IDENTITY_DATABASE_CA,rejectUnauthorized:true});assert.equal(o.max,2);assert.equal(o.connectionTimeoutMillis,1000);assert.equal(o.statement_timeout,1000);assert.equal(o.lock_timeout,500);assert.equal(o.query_timeout,1000);});
+test('reject same role including percent encoding',()=>{for(const user of ['attendance','%61ttendance'])reject({HC_SECURE_IDENTITY_DATABASE_URL:`postgresql://${user}:other@db.invalid/timeclock`});});
+test('reject a different database, host, or port',()=>{for(const target of ['db.invalid/other','other.invalid/timeclock','db.invalid:5433/timeclock'])reject({HC_SECURE_IDENTITY_DATABASE_URL:`postgresql://identity:fictional@${target}`});});
+test('reject URL query overrides and fragments',()=>{for(const tail of ['?sslmode=disable','?user=attendance','?options=-c%20statement_timeout=0','#extra'])reject({HC_SECURE_IDENTITY_DATABASE_URL:env.HC_SECURE_IDENTITY_DATABASE_URL+tail});});
+test('reject missing or malformed restricted or primary connection',()=>{for(const value of [undefined,'','postgresql://identity@db.invalid/timeclock','http://identity:fictional@db.invalid/timeclock','postgresql://identity:fictional@db.invalid/','not a url'])reject({HC_SECURE_IDENTITY_DATABASE_URL:value});reject({DATABASE_URL:undefined});reject({DATABASE_URL:env.DATABASE_URL+'?user=identity'});});
+test('reject missing or malformed CA configuration',()=>{for(const ca of [undefined,'','not a PEM','-----BEGIN CERTIFICATE-----\nfictional'])reject({HC_SECURE_IDENTITY_DATABASE_CA:ca});});
+test('errors do not echo supplied connection values',()=>{const marker='private-fictional-marker';assert.throws(()=>build({...env,HC_SECURE_IDENTITY_DATABASE_URL:marker}),error=>!error.message.includes(marker));});
