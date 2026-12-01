@@ -1,0 +1,440 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hobby Corner | Inventory Counting Test</title><style>
+*{box-sizing:border-box}body{font:15px system-ui;margin:0;background:#f3f5f8;color:#182230}main{max-width:1100px;margin:auto;padding:20px}header{background:#20354e;color:white;padding:16px 24px}h1{font-size:23px;margin:0}section{background:white;border:1px solid #c7d0d8;border-radius:10px;padding:16px;margin:16px 0}h2{font-size:18px;margin:0 0 12px}label{display:block;font-weight:600}input,button,select{font:inherit;padding:10px;border:1px solid #aab8c5;border-radius:6px;min-height:44px}button{cursor:pointer;background:#fff;color:#182230}button.primary{background:#116b69;color:white}button:disabled{opacity:.5;cursor:default}input:focus,button:focus,select:focus{outline:3px solid #3285ae;outline-offset:2px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.grow{flex:1;min-width:200px}.grow input{width:100%}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:9px;border-bottom:1px solid #d9e0e6}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}.scroll{overflow:auto}.warning{color:#8b4800}.muted{color:#526273}.stats{display:flex;gap:24px;flex-wrap:wrap}.stats strong{font-size:24px;display:block}#status{min-height:24px;margin:12px 0}#qty{width:100px}small{display:block} @media(max-width:600px){main{padding:10px}td,th{padding:6px}}
+</style><header><h1>Hobby Corner — Initial Inventory Counting</h1><div>OFFLINE CATALOG TEST · No live inventory access</div></header><main><section><div class="stats" id="stats"></div><p class="muted">Test 5: pinned shared Catalog and Inventory functions, running locally. No live API, provider coverage, shared database or stock application. Starts a fresh test session; previous test data is not imported.</p><form id="scan" class="row"><label class="grow">Scan or type identifier<input id="code" autocomplete="off" autofocus required></label><label>Quantity<input id="qty" type="number" min="1" max="99999" step="1" value="1" required></label><button class="primary">Count</button></form><div id="status" role="status" aria-live="polite"></div><div class="row"><label class="grow">Find by product name<input id="name" autocomplete="off"></label><label>Fictional employee/source<select id="source"><option>Employee A</option><option>Employee B</option></select></label></div><div id="matches"></div><details open><summary>Load product catalog</summary><p>Use the updated product-only CSV template: all twelve identifier namespaces, repeated product/variant rows combine identifiers. Supplier and manufacturer codes require their scope IDs. No stock or costs imported. File-scoped matches are provisional, not verified current Lightspeed matches. Loading requires an empty count.</p><input id="catalogFile" type="file" accept=".csv,text/csv"><button id="loadCatalog">Load local catalog</button><p id="catalogStatus" role="status"></p></details><details><summary>Test identifiers</summary><div id="fixtures"></div></details><details><summary>Import count CSV</summary><p>Required header: identifier,quantity. Quoted fields supported. Select the original count sheet independently of the uploading employee. Maximum 500 rows per import. Same-origin reimports are blocked.</p><label>Original count sheet<select id="origin"><option>Count sheet A</option><option>Count sheet B</option></select></label><input type="file" id="importFile" accept=".csv,text/csv"><button id="previewImport">Preview import</button><button id="commitImport" disabled>Commit preview</button><pre id="importStatus" role="status"></pre></details><p id="storageStatus" role="status"></p></section><section><h2>Count entries</h2><label>Search entries<input id="search" placeholder="Name, code or source"></label><div class="scroll"><table><thead><tr><th>Product / identifier</th><th>Source</th><th>Quantity</th><th>Actions</th></tr></thead><tbody id="entries"></tbody></table></div></section><section><h2>Count review</h2><label>Review mode<select id="reviewMode"><option value="opening">Initial opening inventory</option><option value="variance">Future inventory discrepancies (fixture)</option></select></label><div class="row"><button id="consolidate" class="primary">Consolidate counts</button></div><div id="openingPanel"><p id="openingStatus" role="status"></p><button id="openingExport">Export physical count CSV</button><div class="scroll"><table><thead><tr><th>Product</th><th>Product ID</th><th>Variant ID</th><th>SKU</th><th>Counted</th><th>Unit cost</th><th>Counted value</th></tr></thead><tbody id="openingRows"></tbody></table></div><p>Local rehearsal only. No uncounted zeroing or stock application.</p></div><div id="variancePanel" hidden><div class="row"><label>Filter<select id="filter"><option value="all">All</option><option value="over">Over</option><option value="under">Under</option><option value="unvalued">Unvalued</option><option value="unresolved">Unresolved</option></select></label><label>Sort<select id="sort"><option value="name">Product name</option><option value="variance">Over to under</option><option value="magnitude">Quantity magnitude</option><option value="value">Value magnitude</option></select></label><button id="export">Export filtered CSV</button><button id="exportAll">Export all CSV</button></div><p id="reportStatus" role="status">Consolidate when ready.</p><div class="scroll"><table><thead><tr><th>Product / exact code</th><th>Expected</th><th>Counted</th><th>Variance</th><th>Unit cost</th><th>Value</th></tr></thead><tbody id="report"></tbody></table></div></div></section><section><h2>Test count finalization</h2><p>Freezes this local test count only. No stock application. Resolve or remove set-aside entries first.</p><button id="finalize">Finalize test count</button><button id="manifest">Download frozen manifest</button><button id="reset">Start new local count</button><p id="finalStatus" role="status"></p></section></main><script>
+const browserCrypto=(()=>{
+
+// Rehearsal-only Node crypto compatibility for the generated offline HTML.
+// The exact shared modules are tested separately under native Node crypto.
+const K=Uint32Array.from([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+const bytes=x=>typeof x==='string'?new TextEncoder().encode(x):x instanceof Uint8Array?x:new Uint8Array(x);
+const rotr=(x,n)=>(x>>>n)|(x<<(32-n));
+function sha256(input){const b=bytes(input),l=b.length,n=Math.ceil((l+9)/64)*64,p=new Uint8Array(n);p.set(b);p[l]=128;const dv=new DataView(p.buffer);dv.setUint32(n-8,Math.floor(l/0x20000000));dv.setUint32(n-4,(l*8)>>>0);const h=Uint32Array.from([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]),w=new Uint32Array(64);for(let o=0;o<n;o+=64){for(let i=0;i<16;i++)w[i]=dv.getUint32(o+i*4);for(let i=16;i<64;i++){const a=w[i-15],b=w[i-2];w[i]=(w[i-16]+(rotr(a,7)^rotr(a,18)^(a>>>3))+w[i-7]+(rotr(b,17)^rotr(b,19)^(b>>>10)))>>>0}let [a,b,c,d,e,f,g,j]=h;for(let i=0;i<64;i++){const t1=(j+(rotr(e,6)^rotr(e,11)^rotr(e,25))+((e&f)^(~e&g))+K[i]+w[i])>>>0,t2=((rotr(a,2)^rotr(a,13)^rotr(a,22))+((a&b)^(a&c)^(b&c)))>>>0;j=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0}for(const [i,v] of [a,b,c,d,e,f,g,j].entries())h[i]=(h[i]+v)>>>0}return [...h].map(x=>x.toString(16).padStart(8,'0')).join('')}
+function createHash(alg){if(alg!=='sha256')throw Error('Unsupported hash');let input=null;return {update(x){if(input!==null)throw Error('Single input only');input=x;return this},digest(enc){if(enc!=='hex'||input===null)throw Error('Expected hex digest');return sha256(input)}}}
+const Buffer={byteLength:s=>bytes(s).length};
+function randomUUID(){if(globalThis.crypto.randomUUID)return globalThis.crypto.randomUUID();const b=globalThis.crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
+
+return {createHash,randomUUID,Buffer,sha256};
+})();
+const coreIdempotency=(()=>{
+const {createHash,Buffer}=browserCrypto;
+
+// Atomic durable-store contract. Never substitute an in-process Map for production mutations.
+// Fingerprints must describe the JSON that can actually be sent over HTTP.
+// Reject Date/toJSON/class instances, accessors, circular objects and non-JSON data:
+// otherwise distinct wire payloads could accidentally share an idempotency key.
+const MAX_NODES = 20000;
+const MAX_DEPTH = 64;
+const MAX_PAYLOAD_BYTES = 1024 * 1024;
+function canonical(value, seen = new WeakSet(), budget = { nodes: 0 }, depth = 0) {
+  if (++budget.nodes > MAX_NODES || depth > MAX_DEPTH) throw new TypeError('Mutation payload exceeds safety limits.');
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('Non-finite payload value.');
+    return JSON.stringify(value);
+  }
+  if (typeof value !== 'object') throw new TypeError('Unsupported payload value.');
+  if (seen.has(value)) throw new TypeError('Cyclic mutation payload.');
+  const proto = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) {
+    throw new TypeError('Mutation payload must use plain JSON objects.');
+  }
+  if (Object.getOwnPropertySymbols(value).length || Object.hasOwn(value, 'toJSON')) {
+    throw new TypeError('Mutation payload contains non-JSON behavior.');
+  }
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const parts = [];
+      for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i)) throw new TypeError('Sparse mutation arrays are not allowed.');
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(i));
+        if (!Object.hasOwn(descriptor, 'value')) throw new TypeError('Mutation payload accessors are not allowed.');
+        parts.push(canonical(descriptor.value, seen, budget, depth + 1));
+      }
+      return '[' + parts.join(',') + ']';
+    }
+    const parts = [];
+    for (const key of Object.keys(value).sort()) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor || !Object.hasOwn(descriptor, 'value')) {
+        throw new TypeError('Mutation payload accessors are not allowed.');
+      }
+      parts.push(JSON.stringify(key) + ':' + canonical(descriptor.value, seen, budget, depth + 1));
+    }
+    return '{' + parts.join(',') + '}';
+  } finally {
+    seen.delete(value);
+  }
+}
+
+function canonicalPayload(value) {
+  const json = canonical(value);
+  if (Buffer.byteLength(json, 'utf8') > MAX_PAYLOAD_BYTES) {
+    throw new TypeError('Mutation payload exceeds maximum serialized size.');
+  }
+  return json;
+}
+
+function fingerprintLightspeedPayload(payload) {
+  return createHash('sha256').update(canonicalPayload(payload)).digest('hex');
+}
+const invalid = (code, status = 409) => Object.assign(new Error('Lightspeed mutation cannot be safely repeated.'), { code, status });
+
+function createLightspeedIdempotency({ store } = {}) {
+  if (!store || ['claim', 'complete', 'markUnknown'].some(name => typeof store[name] !== 'function')) {
+    throw new TypeError('Atomic persistent idempotency store required.');
+  }
+  async function run({ key, scope, payload, execute, verifyReadback } = {}) {
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_.:-]{8,150}$/.test(key) ||
+        typeof scope !== 'string' || !/^[a-z][a-z0-9_.:-]{2,95}$/.test(scope) ||
+        typeof execute !== 'function' || typeof verifyReadback !== 'function') throw new TypeError('Invalid idempotent mutation contract.');
+    const fingerprint = fingerprintLightspeedPayload(payload);
+    // Give the writer a detached JSON snapshot, not a mutable caller-owned object.
+    const approvedPayload = JSON.parse(canonicalPayload(payload));
+    // The adapter MUST atomically reserve the (scope,key), retain the fingerprint,
+    // and return an exclusive lease token only for a fresh claim.
+    const claim = await store.claim({ scope, key, fingerprint });
+    if (claim?.state === 'replay' && claim.verified === true && claim.fingerprint === fingerprint) {
+      return Object.freeze({ result: claim.result, replayed: true });
+    }
+    if (claim?.state === 'conflict') throw invalid('LIGHTSPEED_KEY_CONFLICT');
+    if (claim?.state !== 'claimed' || !claim.lease) throw invalid('LIGHTSPEED_MUTATION_UNKNOWN');
+
+    let attempted = false;
+    try {
+      if (fingerprintLightspeedPayload(payload) !== fingerprint) {
+        throw invalid('LIGHTSPEED_PAYLOAD_CHANGED');
+      }
+      attempted = true;
+      const result = await execute(approvedPayload);
+      if (fingerprintLightspeedPayload(payload) !== fingerprint) {
+        throw invalid('LIGHTSPEED_PAYLOAD_CHANGED', 503);
+      }
+      if ((await verifyReadback(result)) !== true) throw invalid('LIGHTSPEED_READBACK_UNKNOWN', 503);
+      await store.complete({ scope, key, fingerprint, lease: claim.lease, result, verified: true });
+      return Object.freeze({ result, replayed: false });
+    } catch (cause) {
+      if (attempted) {
+        try {
+          await store.markUnknown({ scope, key, fingerprint, lease: claim.lease });
+        } catch { /* Do not retry a potentially successful write after store failure. */ }
+      }
+      const err = invalid('LIGHTSPEED_MUTATION_UNKNOWN', 503);
+      err.mayHaveWritten = attempted;
+      err.cause = cause;
+      throw err;
+    }
+  }
+  return Object.freeze({ run });
+}
+
+return {fingerprintLightspeedPayload};
+})();
+const catalogModule=(()=>{
+
+// Offline trusted normalized evidence only. No authority, vendor I/O, writes or routes.
+function createJanuaryCatalogLookup(snapshot) {
+ const kinds=['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN'];
+ const text=v=>typeof v==='string'&&v.length<=256&&v.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(v);
+ const scopeKeys=['tenant','environment','location','sourceRef','revision'];
+ if(!snapshot||!scopeKeys.every(k=>text(snapshot[k]))||!Array.isArray(snapshot.records))throw new TypeError('Trusted scoped snapshot required');
+ const scope=Object.freeze(Object.fromEntries(scopeKeys.map(k=>[k,snapshot[k]])));
+ const targetComplete=snapshot.coverage?.TARGET===true;
+ const coverage=new Set(kinds.filter(k=>snapshot.coverage?.[k]===true)), nameComplete=snapshot.coverage?.NAME===true;
+ const index=new Map(), targets=new Map(), uncertain=new Set(); let malformed=false;
+ for(const row of snapshot.records){
+  if(!row||!text(row.productId)||!Object.hasOwn(row,'variantId')||!(row.variantId===null||text(row.variantId))||row.variantVerified!==true||!text(row.name)||typeof row.active!=='boolean'||!Array.isArray(row.identifiers)){malformed=true;continue}
+  const key=JSON.stringify([row.productId,row.variantId]), target=Object.freeze({productId:row.productId,variantId:row.variantId,name:row.name,active:row.active});
+  const prior=targets.get(key);if(prior&&(prior.name!==target.name||prior.active!==target.active)){malformed=true;continue}targets.set(key,target);
+  for(const id of row.identifiers){
+   if(!id||!kinds.includes(id.kind)||!text(id.value)||!text(id.provenance)||typeof id.verified!=='boolean'||(id.kind==='SUPPLIER_SKU'?!text(id.supplierId):id.supplierId!=null)||(id.kind==='MANUFACTURER_PART'?!text(id.manufacturerId):id.manufacturerId!=null)){malformed=true;continue}
+   if(!id.verified){uncertain.add(id.value);continue}
+   const entries=index.get(id.value)||[];entries.push(Object.freeze({key,kind:id.kind,supplierId:id.supplierId??null,manufacturerId:id.manufacturerId??null}));index.set(id.value,entries);
+  }
+ }
+ const scoped=q=>scopeKeys.every(k=>q?.[k]===scope[k]);
+ const result=(status,complete,candidates)=>({status,complete,scope:{...scope},candidates:candidates.map(x=>({...x}))});
+ function resolve(q){
+  if(!scoped(q)||!text(q.value)||(q.kind!=null&&!kinds.includes(q.kind))||(q.supplierId!=null&&(!text(q.supplierId)||q.kind!=='SUPPLIER_SKU'))||(q.manufacturerId!=null&&(!text(q.manufacturerId)||q.kind!=='MANUFACTURER_PART')))throw new TypeError('Exact query and snapshot scope required');
+  const found=(index.get(q.value)||[]).filter(e=>(q.kind==null||e.kind===q.kind)&&(q.supplierId==null||e.supplierId===q.supplierId)&&(q.manufacturerId==null||e.manufacturerId===q.manufacturerId));
+  const candidates=[...new Set(found.map(e=>e.key))].sort().map(k=>targets.get(k));
+  const complete=!malformed&&!uncertain.has(q.value)&&(q.kind==null?kinds.every(k=>coverage.has(k)):coverage.has(q.kind));
+  return result(candidates.length>1?'AMBIGUOUS':!complete?'INCOMPLETE':candidates.length?'EXACT_UNIQUE':'NO_MATCH',complete,candidates);
+ }
+ function searchName(q){
+  if(!scoped(q)||!text(q.name)||!Number.isInteger(q.limit)||q.limit<1||q.limit>100)throw new TypeError('Scoped name query and limit required');
+  const matches=[...targets.values()].filter(t=>t.name.toLowerCase().includes(q.name.toLowerCase())).sort((a,b)=>{const x=JSON.stringify([a.productId,a.variantId]),y=JSON.stringify([b.productId,b.variantId]);return x<y?-1:x>y?1:0});
+  const complete=nameComplete&&!malformed&&matches.length<=q.limit;
+  return result(!complete?'INCOMPLETE':matches.length?'CANDIDATES':'NO_MATCH',complete,matches.slice(0,q.limit));
+ }
+ // Exact selected target, not an identifier or name search. TARGET coverage is
+ // independent proof of complete canonical member mapping for this snapshot.
+ function verifySelection(q){
+  if(!scoped(q)||!text(q.productId)||!Object.hasOwn(q,'variantId')||!(q.variantId===null||text(q.variantId)))throw new TypeError('Exact selected target and snapshot scope required');
+  const target=targets.get(JSON.stringify([q.productId,q.variantId]));
+  const complete=targetComplete&&!malformed;
+  return result(!complete?'INCOMPLETE':target?'EXACT_UNIQUE':'NO_MATCH',complete,target?[target]:[]);
+ }
+ return Object.freeze({resolve,searchName,verifySelection});
+}
+
+return {createJanuaryCatalogLookup};
+})();
+const inventoryModule=(()=>{
+const hash=coreIdempotency.fingerprintLightspeedPayload;
+// HC-INITIAL-COUNT/0.1: pure server-side domain functions, not an endpoint or auth engine.
+const VERSION='HC-INITIAL-COUNT/0.1';
+const require=(ok,code='INVALID_INPUT')=>{if(!ok)throw Object.assign(new Error(code),{code})};
+const str=x=>typeof x==='string'&&x.length>0&&x.length<=512&&x.trim()===x&&!/[\u0000-\u001f\u007f]/.test(x);
+const rawIdentifier=x=>typeof x==='string'&&x.length<=256&&x.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(x);
+const instant=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
+const copy=x=>structuredClone(x);
+const key=x=>JSON.stringify([x.productId,x.variantId]);
+const identity=x=>x&&str(x.productId)&&(x.variantId===null||str(x.variantId));
+const exact=(x,ks)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
+const n=(x,signed=false)=>{require(typeof x==='string'&&(signed?/^-?\d{1,12}(?:\.\d{1,6})?$/:/^\d{1,12}(?:\.\d{1,6})?$/).test(x),'INVALID_QUANTITY');const [a,b='']=x.replace(/^-/,'').split('.');return (BigInt(a)*1000000n+BigInt(b.padEnd(6,'0')))*(x.startsWith('-')?-1n:1n)};
+const fmt=(v,p=6)=>{const d=(v<0n?-v:v).toString().padStart(p+1,'0'),f=d.slice(-p).replace(/0+$/,'');return (v<0n?'-':'')+d.slice(0,-p)+(f?'.'+f:'')};
+const abs=x=>x<0n?-x:x;
+const amount=x=>{const [a,b='']=x.replace(/^-/,'').split('.');return (BigInt(a)*1000000000000n+BigInt(b.padEnd(12,'0')))*(x.startsWith('-')?-1n:1n)};
+const qty=x=>{const v=n(x??'1');require(v>0n,'INVALID_QUANTITY');return fmt(v)};
+function createSession({tenant,sessionId,outletId,actorId,at}){
+ require([tenant,sessionId,outletId,actorId].every(str)&&instant(at));
+ return {version:VERSION,tenant,sessionId,outletId,revision:0,state:'open',openedBy:actorId,openedAt:at,entries:[],imports:[],receipts:[],audit:[],finalization:null};
+}
+// Catalog owns resolution. Trusted caller supplies the exact result and independently admitted scope.
+// null permits fast capture before lookup; it never constitutes a verified no-match.
+function resolve(result,s,scope,selection=null){
+ if(result===null)return {status:'PENDING'};
+ require(result&&scope&&['tenant','environment','location','sourceRef','revision'].every(k=>str(scope[k])&&result.scope?.[k]===scope[k])&&scope.tenant===s.tenant&&scope.location===s.outletId,'CATALOG_SCOPE');
+ require(['EXACT_UNIQUE','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(result.status)&&Array.isArray(result.candidates),'CATALOG_RESULT');
+ const evidence={sourceRef:scope.sourceRef,revision:scope.revision,environment:scope.environment};
+ if(result.status==='EXACT_UNIQUE'){
+  require(result.complete===true&&result.candidates.length===1&&identity(result.candidates[0])&&str(result.candidates[0].name),'CATALOG_RESULT');
+  const c=result.candidates[0];if(selection)require(key(c)===key(selection),'SELECTION_MISMATCH');
+  if(c.active!==true)return {status:'INACTIVE',...evidence};
+  return {status:'EXACT_UNIQUE',productId:c.productId,variantId:c.variantId,name:c.name,...evidence};
+ }
+ if(result.status==='NO_MATCH')require(result.complete===true&&result.candidates.length===0,'CATALOG_RESULT');
+ return {status:result.status,...evidence};
+}
+function entry(row,s,t,source,result){
+ require(exact(row,['entryId','identifier','selection','quantity','observedAt'])&&str(row.entryId)&&instant(row.observedAt)&&row.observedAt<=t.at&&row.observedAt>=s.openedAt);
+ require((rawIdentifier(row.identifier)&&row.selection===null)||(row.identifier===null&&identity(row.selection)&&exact(row.selection,['productId','variantId'])));
+ const quantity=qty(row.quantity),resolution=resolve(result,s,t.catalogScope,row.selection);
+ if(result!==null) require(t.lookupBinding===hash([row.entryId,row.identifier,row.selection,t.catalogScope]),'LOOKUP_BINDING');
+ return {entryId:row.entryId,revision:1,original:{...copy(row),quantity,resolution:copy(resolution),actorId:t.actorId,recordedAt:t.at,source},current:{quantity,resolution,removed:false},corrections:[]};
+}
+// Must execute under Core-owned atomic session transaction; state is trusted persisted JSON.
+// Security must authorize operation before calling, including replay/readback, with current actor.
+function transition(s,c,t){
+ require(s?.version===VERSION&&t?.tenant===s.tenant&&t.sessionId===s.sessionId&&t.outletId===s.outletId&&str(t.actorId)&&instant(t.at)&&t.at>=s.openedAt,'SCOPE');
+ require(exact(c,['requestId','type','data'])&&str(c.requestId)&&['add','import','correct','finalize'].includes(c.type));
+ const digest=hash({actorId:t.actorId,command:c}),old=s.receipts.find(r=>r.requestId===c.requestId);
+ if(old){require(old.digest===digest,'REPLAY_CONFLICT');return {state:copy(s),receipt:copy(old.receipt),replayed:true}}
+ require(s.state==='open','FINALIZED');
+ const next=copy(s),d=c.data;let affected=[];
+ const insert=e=>{require(!next.entries.some(x=>x.entryId===e.entryId),'DUPLICATE_ENTRY');next.entries.push(e);affected.push(e.entryId)};
+ if(c.type==='add'){
+  require(exact(d,['sourceId','row'])&&str(d.sourceId)&&d.sourceId===t.sourceId&&['scan','manual'].includes(t.sourceKind),'SOURCE');
+  insert(entry(d.row,s,t,{kind:t.sourceKind,sourceId:t.sourceId},t.resolution??null));
+ }else if(c.type==='import'){
+  require(exact(d,['sourceId','batchId','fileDigest','rows'])&&str(d.sourceId)&&d.sourceId===t.sourceId&&t.sourceKind==='csv'&&str(d.batchId)&&/^[a-f0-9]{64}$/.test(d.fileDigest)&&d.fileDigest===t.fileDigest&&Array.isArray(d.rows)&&d.rows.length>0&&d.rows.length<=500,'IMPORT');
+  require(Array.isArray(t.resolutions)&&t.resolutions.length===d.rows.length,'IMPORT');
+  const semantic=hash(d.rows.map(r=>[r.identifier,r.selection,qty(r.quantity)]));
+  require(!s.imports.some(x=>x.batchId===d.batchId||(x.sourceId===t.sourceId&&(x.fileDigest===d.fileDigest||x.semantic===semantic))),'DUPLICATE_IMPORT');
+  d.rows.forEach((r,i)=>insert(entry(r,s,{...t,lookupBinding:t.lookupBindings?.[i]},{kind:'csv',sourceId:t.sourceId,batchId:d.batchId,fileDigest:d.fileDigest,row:i+1},t.resolutions[i])));
+  next.imports.push({batchId:d.batchId,fileDigest:d.fileDigest,semantic,entryIds:copy(affected),actorId:t.actorId,sourceId:t.sourceId,recordedAt:t.at});
+ }else if(c.type==='correct'){
+  require(exact(d,['entryId','expectedRevision','action','quantity','reason'])&&str(d.entryId)&&str(d.reason)&&Number.isSafeInteger(d.expectedRevision)&&['quantity','remove','resolve'].includes(d.action));
+  const e=next.entries.find(x=>x.entryId===d.entryId);require(e&&e.revision===d.expectedRevision&&!e.current.removed,'STALE_ENTRY');
+  const before=copy(e.current);
+  if(d.action==='quantity'){require(d.quantity!==null,'INVALID_QUANTITY');e.current.quantity=qty(d.quantity)}
+  else if(d.action==='remove'){require(d.quantity===null);e.current.removed=true}
+  else {require(d.quantity===null&&e.current.resolution.status!=='EXACT_UNIQUE','RESOLUTION_NOT_PENDING');require(t.lookupBinding===hash([e.entryId,e.original.identifier,e.original.selection,t.catalogScope]),'LOOKUP_BINDING');const r=resolve(t.resolution,s,t.catalogScope,e.original.selection);require(r.status==='EXACT_UNIQUE','UNRESOLVED');e.current.resolution=r}
+  require(hash(before)!==hash(e.current),'NO_CHANGE');e.revision++;
+  e.corrections.push({requestId:c.requestId,revision:e.revision,action:d.action,reason:d.reason,actorId:t.actorId,recordedAt:t.at,before,after:copy(e.current)});affected=[e.entryId];
+ }else{
+  require(exact(d,['confirmed','expectedRevision'])&&d.confirmed===true,'CONFIRMATION');
+  require(d.expectedRevision===s.revision,'STALE_SESSION');
+  require(next.entries.some(e=>!e.current.removed)&&next.entries.every(e=>e.current.removed||e.current.resolution.status==='EXACT_UNIQUE'),'UNRESOLVED_OR_EMPTY');
+  const items=consolidate(next).items.map(({productId,variantId,counted})=>({productId,variantId,counted})).sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
+  const manifest={tenant:s.tenant,sessionId:s.sessionId,outletId:s.outletId,revision:s.revision+1,items};
+  next.state='finalized';next.finalization={actorId:t.actorId,recordedAt:t.at,revision:s.revision+1,requestId:c.requestId,manifest,digest:hash(manifest)};
+ }
+ next.revision++;
+ const receipt={sessionId:s.sessionId,revision:next.revision,requestId:c.requestId,state:next.state,affected};
+ next.receipts.push({requestId:c.requestId,digest,receipt:copy(receipt)});
+ next.audit.push({requestId:c.requestId,operation:c.type,actorId:t.actorId,recordedAt:t.at,revision:next.revision,affected});
+ return {state:next,receipt,replayed:false};
+}
+function consolidate(s){
+ const groups=new Map(),unresolved=[];
+ for(const e of s.entries){if(e.current.removed)continue;const r=e.current.resolution;if(r.status!=='EXACT_UNIQUE'){unresolved.push({entryId:e.entryId,identifier:e.original.identifier,quantity:e.current.quantity,status:r.status,source:copy(e.original.source)});continue}
+ const k=key(r),g=groups.get(k)||{productId:r.productId,variantId:r.variantId,name:r.name,total:0n,entryIds:[]};g.total+=n(e.current.quantity);g.entryIds.push(e.entryId);groups.set(k,g)}
+ return {sessionId:s.sessionId,revision:s.revision,items:[...groups.values()].map(({total,...g})=>({...g,counted:fmt(total)})),unresolved};
+}
+function history(s,{query='',limit=50,offset=0}={}){
+ require(typeof query==='string'&&query.length<=512&&Number.isSafeInteger(limit)&&limit>0&&limit<=500&&Number.isSafeInteger(offset)&&offset>=0);
+ const q=query.toLowerCase();return {revision:s.revision,entries:s.entries.slice().reverse().filter(e=>[e.entryId,e.original.identifier,e.original.actorId,e.current.resolution.name,e.current.resolution.productId,e.current.resolution.variantId,e.original.source.sourceId].some(x=>typeof x==='string'&&x.toLowerCase().includes(q))).slice(offset,offset+limit).map(copy)};
+}
+// Baseline and valuation are trusted authorized projections, never browser-supplied facts.
+function report(s,b,{valuation='none',retail=false,uncounted='pending'}={}){
+ require(['none','wholesale'].includes(valuation)&&typeof retail==='boolean'&&['pending','zero','exclude'].includes(uncounted));
+ require(b&&b.tenant===s.tenant&&b.outletId===s.outletId&&str(b.snapshotId)&&str(b.source)&&instant(b.asOf)&&typeof b.complete==='boolean'&&Array.isArray(b.items),'BASELINE');
+ const {items,unresolved}=consolidate(s),counts=new Map(items.map(x=>[key(x),x])),expected=new Map();
+ for(const r of b.items){require(identity(r)&&r.verified===true&&str(r.name)&&!expected.has(key(r)),'BASELINE_IDENTITY');if(r.expected!==null)n(r.expected,true);expected.set(key(r),r)}
+ const money=v=>{if(!v||v.verified!==true||v.amount===null||!/^[A-Z]{3}$/.test(v.currency)||!str(v.basis)||!instant(v.asOf))return null;return {amount:fmt(n(v.amount)),currency:v.currency,basis:v.basis,asOf:v.asOf}};
+ const rows=[];
+ for(const k of new Set([...expected.keys(),...counts.keys()])){
+  const a=expected.get(k),c=counts.get(k),p=c||a,counted=c?.counted??(uncounted==='zero'?'0':null),exp=a?.expected??null;
+  const diff=counted===null||exp===null?null:n(counted)-n(exp,true),cost=valuation==='wholesale'?money(a?.wholesale):null,price=retail?money(a?.retail):null;
+  const value=diff===null||cost===null?null:fmt(diff*n(cost.amount),12);
+  rows.push({productId:p.productId,variantId:p.variantId,name:p.name,sku:typeof a?.sku==='string'?a.sku:null,expected:exp,counted,difference:diff===null?null:fmt(diff),direction:diff===null?'unknown':diff>0n?'over':diff<0n?'under':'equal',wholesale:cost,retail:price,value,retailValue:diff===null||price===null?null:fmt(diff*n(price.amount),12),uncounted:!c,excluded:!c&&uncounted==='exclude',unvalued:value===null});
+ }
+ return {sessionId:s.sessionId,sessionRevision:s.revision,outletId:s.outletId,state:s.state,baseline:{snapshotId:b.snapshotId,source:b.source,asOf:b.asOf,complete:b.complete},valuation,uncounted,rows,unresolved};
+}
+function view(snapshot,{direction='all',unvalued=false,query='',sort='quantity',descending=true}={}){
+ require(['all','over','under','equal','unknown'].includes(direction)&&['quantity','value','direction','name'].includes(sort)&&typeof unvalued==='boolean'&&typeof descending==='boolean'&&typeof query==='string');
+ const q=query.toLowerCase(),matches=x=>[x.name,x.sku,x.productId,x.variantId,x.identifier,x.entryId].some(v=>typeof v==='string'&&v.toLowerCase().includes(q));
+ const rows=snapshot.rows.filter(r=>(direction==='all'||r.direction===direction)&&(!unvalued||r.unvalued)&&(!q||matches(r)));
+ const val=r=>sort==='quantity'?(r.difference===null?null:abs(amount(r.difference))):sort==='value'?(r.value===null?null:abs(amount(r.value))):sort==='direction'?r.direction:r.name;
+ const cmp=(a,b)=>a<b?-1:a>b?1:0;
+ rows.sort((a,b)=>{const x=val(a),y=val(b);return x===null||y===null?(x===y?cmp(key(a),key(b)):x===null?1:-1):(descending?-1:1)*cmp(x,y)||cmp(key(a),key(b))});
+ const totals=rs=>{const m=new Map();let unknown=0;for(const r of rs){if(r.excluded)continue;if(r.value===null){unknown++;continue}const cur=r.wholesale.currency,g=m.get(cur)||{over:0n,under:0n},v=amount(r.value);if(v>0n)g.over+=v;else g.under-=v;m.set(cur,g)}return {currencies:[...m].map(([currency,g])=>({currency,overage:fmt(g.over,12),shortage:fmt(g.under,12),net:fmt(g.over-g.under,12)})),unknownValueRows:unknown}};
+ const unresolved=(direction==='all'||direction==='unknown')?snapshot.unresolved.filter(e=>!q||matches(e)):[];
+ return {...copy(snapshot),rows:copy(rows),unresolved:copy(unresolved),filter:{direction,unvalued,query,sort,descending},overallTotals:totals(snapshot.rows),filteredTotals:totals(rows)};
+}
+// Exact column mapping, including totals when all valuations are unknown.
+function csv(v){
+ const cols=['kind','session','revision','baseline','source','asOf','product','variant','sku','name','expected','counted','difference','direction','wholesale','currency','basis','costAsOf','value','retail','retailCurrency','retailValue','status','identifier','entry','quantity','scope','unknownValueRows','filter'];
+ const numeric=new Set(['revision','expected','counted','difference','wholesale','value','retail','retailValue','quantity','unknownValueRows']);
+ const cell=(x,k)=>{if(x==null)return '';let s=String(x);if(numeric.has(k)){require(/^-?\d+(?:\.\d+)?$/.test(s),'CSV_NUMBER');return s}if(/^[\s]*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
+ const meta={session:v.sessionId,revision:v.sessionRevision,baseline:v.baseline.snapshotId,source:v.baseline.source,asOf:v.baseline.asOf,filter:JSON.stringify(v.filter)};
+ const lines=[cols.join(',')],emit=r=>lines.push(cols.map(k=>cell({...meta,...r}[k],k)).join(','));
+ for(const r of v.rows)emit({kind:'product',product:r.productId,variant:r.variantId,sku:r.sku,name:r.name,expected:r.expected,counted:r.counted,difference:r.difference,direction:r.direction,wholesale:r.wholesale?.amount,currency:r.wholesale?.currency,basis:r.wholesale?.basis,costAsOf:r.wholesale?.asOf,value:r.value,retail:r.retail?.amount,retailCurrency:r.retail?.currency,retailValue:r.retailValue,status:r.excluded?'excluded':r.unvalued?'unvalued':'valued'});
+ for(const e of v.unresolved)emit({kind:'unresolved',status:e.status,identifier:e.identifier,entry:e.entryId,quantity:e.quantity});
+ for(const [scope,t] of [['overall',v.overallTotals],['filtered',v.filteredTotals]]){emit({kind:'summary',scope,unknownValueRows:t.unknownValueRows});for(const g of t.currencies)for(const k of ['overage','shortage','net'])emit({kind:'total',scope,direction:k,currency:g.currency,value:g[k]})}
+ return lines.join('\r\n')+'\r\n';
+}
+function applicationManifest(s){
+ require(s.state==='finalized'&&s.finalization?.revision===s.revision,'FINALIZATION_REQUIRED');
+ const f=s.finalization,m=f.manifest;require(hash(m)===f.digest,'MANIFEST_MISMATCH');
+ const items=consolidate(s).items.map(({productId,variantId,counted})=>({productId,variantId,counted})).sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
+ require(hash({tenant:s.tenant,sessionId:s.sessionId,outletId:s.outletId,revision:s.revision,items})===f.digest,'MANIFEST_MISMATCH');
+ return {manifest:copy(m),digest:f.digest,executable:false,retryAllowed:false};
+}
+
+return {createSession,transition,consolidate,history,report,view,csv,applicationManifest,VERSION};
+})();
+const adapterModule=(()=>{
+const {createJanuaryCatalogLookup}=catalogModule;const count=inventoryModule;const fingerprint=coreIdempotency.fingerprintLightspeedPayload;const {createHash,randomUUID}=browserCrypto;
+// Isolated owner rehearsal only. No provider access, durable shared storage or authority.
+const KINDS=['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN'];
+const ORIGINS=['Count sheet A','Count sheet B'];
+const tenant='offline-rehearsal',outletId='local-outlet';
+const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+const clean=s=>typeof s==='string'&&s.length>0&&s.length<=256&&s.trim()===s&&!/[\x00-\x1f\x7f]/.test(s);
+const rawIdentifier=s=>typeof s==='string'&&s.length<=256&&s.trim().length>0&&!/[\x00-\x1f\x7f]/.test(s);
+const now=()=>new Date().toISOString();
+const exactKey=p=>JSON.stringify([p.productId,p.variantId]);
+const selection=p=>({productId:p.productId,variantId:p.variantId});
+const pairEqual=(a,b)=>exactKey(a)===exactKey(b);
+const id=(kind,value,extra={})=>({kind,value,verified:true,provenance:'local-rehearsal-record',...extra});
+function csvRows(raw){const rows=[];let row=[],field='',quoted=false,closed=false;const t=raw.replace(/^\uFEFF/,'');for(let i=0;i<t.length;i++){const c=t[i];if(quoted){if(c==='"'){if(t[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}}else field+=c;continue}if(c==='"'&&!field&&!closed){quoted=true;continue}if(c===','||c==='\r'||c==='\n'){row.push(field);field='';closed=false;if(c!==','){if(c==='\r'&&t[i+1]==='\n')i++;rows.push(row);row=[]}continue}if(closed||c==='"')throw Error('Invalid CSV quoting');field+=c}if(quoted)throw Error('Unclosed quote');if(field||row.length||closed){row.push(field);rows.push(row)}return rows}
+const fields={store_tag:'STORE_TAG',sku:'SKU',upc:'UPC',ean:'EAN',isbn:'ISBN',gtin:'GTIN',supplier_code:'SUPPLIER_SKU',manufacturer_part:'MANUFACTURER_PART',alias:'ALIAS',custom:'CUSTOM',itf:'ITF',jan:'JAN'};
+const allowed=new Set(['product_id','variant_id','name','supplier_id','manufacturer_id','active',...Object.keys(fields)]);
+function parseCatalog(raw){const rows=csvRows(raw),head=rows.shift()??[];check(head.length===new Set(head).size&&['product_id','variant_id','name'].every(k=>head.includes(k))&&head.every(k=>allowed.has(k)),'Use the product-only template (product_id, variant_id, name required). Unknown columns are not imported.');check(rows.length&&rows.length<=100000,'Use 1–100000 catalog rows');const map=new Map();for(const [i,row] of rows.entries()){check(row.length===head.length,`Invalid catalog row ${i+2}`);const r=Object.fromEntries(head.map((k,j)=>[k,row[j]]));check(clean(r.product_id)&&clean(r.name)&&(r.variant_id===''||clean(r.variant_id))&&(!r.active||['true','false'].includes(r.active)),`Invalid product/variant/name/active at row ${i+2}`);const p={productId:r.product_id,variantId:r.variant_id||null,name:r.name,active:r.active!=='false',variantVerified:true,identifiers:[]};const k=exactKey(p),prior=map.get(k);check(!prior||(prior.name===p.name&&prior.active===p.active),`Conflicting product/variant at row ${i+2}`);const item=prior||p;for(const [field,kind] of Object.entries(fields)){const value=r[field];if(!value)continue;check(rawIdentifier(value),`Invalid ${field} at row ${i+2} (no silent trimming)`);const extra={};if(kind==='SUPPLIER_SKU'){check(clean(r.supplier_id),`supplier_id required for supplier_code at row ${i+2}`);extra.supplierId=r.supplier_id}if(kind==='MANUFACTURER_PART'){check(clean(r.manufacturer_id),`manufacturer_id required for manufacturer_part at row ${i+2}`);extra.manufacturerId=r.manufacturer_id}const entry=id(kind,value,extra);if(!item.identifiers.some(x=>fingerprint(x)===fingerprint(entry)))item.identifiers.push(entry)}map.set(k,item)}return makeCatalog('imported',[...map.values()]);}
+function sampleCatalog(){const mk=(productId,variantId,name,identifiers,expected,cost)=>({productId,variantId,name,identifiers,expected,cost,active:true,variantVerified:true});return makeCatalog('sample',[
+ mk('A',null,'Model kit',[id('STORE_TAG','001234'),id('UPC','012345678905'),id('SKU','KIT-A'),id('EAN','0012345678905'),id('GTIN','00012345678905'),id('SUPPLIER_SKU','SUP-001',{supplierId:'S1'}),id('MANUFACTURER_PART','M-001',{manufacturerId:'M1'}),id('ALIAS','RMS-001'),id('CUSTOM','CUSTOM-001'),id('ITF','00000000000001'),id('JAN','4900000000001')],5,2400),
+ mk('B','blue','Blue paint',[id('STORE_TAG','000042'),id('SKU','PAINT-B'),id('SUPPLIER_SKU','SHARED',{supplierId:'S1'})],8,350),
+ mk('C',null,'RPG rulebook',[id('ISBN','9780000000002'),id('SKU','BOOK-C')],3,1800),
+ mk('D',null,'Accessory',[id('SKU','ACC-D'),id('SUPPLIER_SKU','SHARED',{supplierId:'S2'})],2,null),
+ mk('E',null,'Unlabelled sample',[ ],null,null)]);}
+function makeCatalog(mode,records){return {mode,records,revision:digestBytes(new TextEncoder().encode(JSON.stringify(records))),providerCoverageVerified:false};}
+function parseImport(raw){const rows=csvRows(raw);check(rows.shift()?.join(',')==='identifier,quantity','Expected identifier,quantity header');check(rows.length&&rows.length<=500,'Use 1–500 rows per import (shared contract limit); no automatic splitting');return rows.map((r,i)=>{check(r.length===2&&rawIdentifier(r[0])&&/^[1-9]\d{0,4}$/.test(r[1]),`Invalid count CSV row ${i+2}`);return {identifier:r[0],quantity:r[1]}})}
+function digestBytes(bytes){return createHash('sha256').update(bytes).digest('hex')}
+function newSession(actorId='Employee A'){return count.createSession({tenant,sessionId:randomUUID(),outletId,actorId,at:now()})}
+function makeRehearsal(catalog=sampleCatalog(),state=newSession(),prepared=null){
+ if(!prepared)check(catalog.providerCoverageVerified===false&&catalog.revision===digestBytes(new TextEncoder().encode(JSON.stringify(catalog.records))),'Invalid local catalog snapshot');
+ const scope={tenant,environment:'local-rehearsal',location:outletId,sourceRef:catalog.mode==='sample'?'fictional-catalog':'local-export-only',revision:catalog.revision};
+ // Coverage applies ONLY to the supplied, validated local file/fixture, not to Lightspeed.
+ // No provider proof or executable stock manifest can result from this isolated adapter.
+ const resolver=prepared??createJanuaryCatalogLookup({...scope,coverage:Object.fromEntries([...KINDS,'NAME','TARGET'].map(k=>[k,true])),records:catalog.records});
+ const bind=row=>fingerprint([row.entryId,row.identifier,row.selection,scope]);
+ const resolve=row=>row.selection?resolver.verifySelection({...scope,...row.selection}):resolver.resolve({...scope,value:row.identifier});
+ const row=(identifier,selected,quantity)=>({entryId:randomUUID(),identifier,selection:selected,quantity:String(quantity),observedAt:now()});
+ function apply(type,data,actor,extra={},requestId=randomUUID()){check(['Employee A','Employee B'].includes(actor),'Choose fictional employee');const out=count.transition(state,{type,data,requestId},{tenant,sessionId:state.sessionId,outletId,actorId:actor,at:now(),catalogScope:scope,...extra});state=out.state;return out;}
+ function add(identifier,quantity,actor,selected=null){check(selected?identifier===null:rawIdentifier(identifier),'Enter exact identifier (no trimming)');const r=row(identifier,selected,quantity);return apply('add',{sourceId:'local-station',row:r},actor,{sourceId:'local-station',sourceKind:selected?'manual':'scan',resolution:resolve(r),lookupBinding:bind(r)});}
+ function correct(entryId,expectedRevision,action,quantity,actor,reason,selected=null){const e=state.entries.find(x=>x.entryId===entryId);check(e,'Entry unavailable');let extra={};if(action==='resolve'){check(selected&&e.original.identifier!==null,'Review must bind to the original scanned identifier');const original=resolver.resolve({...scope,value:e.original.identifier});check(original.status==='AMBIGUOUS'&&original.candidates.some(c=>pairEqual(c,selected)),'Selected target is not a candidate for the original scan');const resolution=resolver.verifySelection({...scope,...selected});check(resolution.status==='EXACT_UNIQUE'&&resolution.candidates[0]?.active===true,'Selected target could not be verified locally');extra={resolution,lookupBinding:bind(e.original)}}return apply('correct',{entryId,expectedRevision,action,quantity:quantity===null?null:String(quantity),reason},actor,extra);}
+ function importPreview(rows,fileDigest,origin){check(ORIGINS.includes(origin),'Select original count sheet');check(/^[a-f0-9]{64}$/.test(fileDigest),'Invalid file digest');const semantic=fingerprint(rows.map(r=>[r.identifier,null,String(r.quantity)]));const duplicate=state.imports.some(i=>i.sourceId===origin&&(i.fileDigest===fileDigest||i.semantic===semantic));const other=state.imports.some(i=>i.sourceId!==origin&&(i.fileDigest===fileDigest||i.semantic===semantic));return {duplicate,other,unresolved:rows.filter(r=>resolver.resolve({...scope,value:r.identifier}).status!=='EXACT_UNIQUE').length};}
+ function importRows(rows,fileDigest,origin,actor,independentConfirmed=false){const p=importPreview(rows,fileDigest,origin);check(!p.duplicate,'Duplicate import for this original count sheet — nothing added');check(!p.other||independentConfirmed,'Identical content from another origin requires independent count confirmation');const rs=rows.map(r=>row(r.identifier,null,r.quantity));return apply('import',{sourceId:origin,batchId:randomUUID(),fileDigest,rows:rs},actor,{sourceId:origin,sourceKind:'csv',fileDigest,resolutions:rs.map(resolve),lookupBindings:rs.map(bind)});}
+ function baseline(){return {tenant,outletId,snapshotId:catalog.revision,source:scope.sourceRef,asOf:state.openedAt,complete:catalog.mode==='sample',items:catalog.records.map(p=>({productId:p.productId,variantId:p.variantId,name:p.name,sku:p.identifiers.find(i=>i.kind==='SKU')?.value??null,verified:true,expected:catalog.mode==='sample'&&p.expected!=null?String(p.expected):null,wholesale:catalog.mode==='sample'&&p.cost!=null?{amount:(p.cost/100).toFixed(2),currency:'USD',basis:'fictional-wholesale',asOf:state.openedAt,verified:true}:null}))};}
+ function report(){return count.report(state,baseline(),{valuation:'wholesale',uncounted:catalog.mode==='sample'?'zero':'pending'});}
+ function finalize(actor,expectedRevision){check(state.entries.every(e=>e.current.removed||e.current.resolution.revision===scope.revision),'Mixed catalog revisions — cannot freeze');return apply('finalize',{confirmed:true,expectedRevision},actor);}
+ return {get state(){return state},fork:()=>makeRehearsal(catalog,state,resolver),catalog,scope,add,correct,importPreview,importRows,report,finalize,searchName:q=>resolver.searchName({...scope,name:q,limit:100}),lookup:code=>resolver.resolve({...scope,value:code}),verifySelection:p=>resolver.verifySelection({...scope,...p}),history:q=>count.history(state,q),consolidate:()=>count.consolidate(state),manifest:()=>count.applicationManifest(state)};
+}
+function reportView(snapshot,filter='all',sort='name'){
+ const options={direction:['over','under'].includes(filter)?filter:filter==='unresolved'?'unknown':'all',unvalued:filter==='unvalued',sort:sort==='value'?'value':sort==='name'?'name':'quantity',descending:sort!=='name'};
+ const full=count.view(snapshot,options);let v=full;
+ if(filter==='unresolved'){v=count.view({...snapshot,rows:[]},options);v.overallTotals=full.overallTotals;v.filter={...v.filter,unresolvedOnly:true};}
+ if(filter==='unvalued')v.unresolved=[];
+ if(sort==='variance'){const scaled=s=>{if(s===null)return null;const [a,b='']=s.replace(/^-/,'').split('.');return (BigInt(a)*1000000n+BigInt(b.padEnd(6,'0')))*(s.startsWith('-')?-1n:1n)};v.rows.sort((a,b)=>{const x=scaled(a.difference),y=scaled(b.difference);return x===null?y===null?0:1:y===null?-1:x>y?-1:x<y?1:0});v.filter={...v.filter,sort:'signed-quantity'};}
+ return v;
+}
+const exportCsv=count.csv;
+
+// Tool-owned presentation only: shared consolidation is authoritative within the local rehearsal.
+function openingReview(app){
+ const s=app.consolidate(),catalog=app.catalog,products=new Map(catalog.records.map(p=>[exactKey(p),p]));
+ let units=0n,known=0n,unknown=0;
+ const scaled=v=>{const [a,b='']=v.split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'))};
+ const decimal=(n,d)=>{const t=n.toString().padStart(d+1,'0');return t.slice(0,-d)+'.'+t.slice(-d)};
+ const rows=s.items.map(r=>{const p=products.get(exactKey(r)),q=scaled(r.counted),cost=catalog.mode==='sample'&&Number.isSafeInteger(p?.cost)&&p.cost>=0?BigInt(p.cost):null;units+=q;if(cost===null)unknown++;else known+=q*cost;return {...r,sku:p?.identifiers.find(i=>i.kind==='SKU')?.value??null,unitCost:cost===null?null:decimal(cost,2),countedValue:cost===null?null:decimal(q*cost,8)}});
+ return {sessionId:s.sessionId,revision:s.revision,catalogRevision:catalog.revision,mode:catalog.mode,rows,unresolved:s.unresolved,matchedUnits:decimal(units,6),knownValue:unknown===rows.length?null:decimal(known,8),unknownCostProducts:unknown,executable:false};
+}
+function openingCsv(review){
+ const cell=x=>{if(x==null)return '';let s=String(x);if(/^[\s]*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
+ const row=(kind,values)=>[kind,review.sessionId,review.revision,review.catalogRevision,review.mode,...values].map(cell).join(',');
+ return ['kind,session,revision,catalog_revision,mode,product_id,variant_id,sku,name,counted,unit_cost_usd,counted_value_usd,status,identifier,entry_id',...review.rows.map(r=>row('product',[r.productId,r.variantId,r.sku,r.name,r.counted,r.unitCost,r.countedValue,'local-provisional',null,null])),...review.unresolved.map(r=>row('unresolved',[null,null,null,null,r.quantity,null,null,r.status,r.identifier,r.entryId]))].join('\r\n')+'\r\n';
+}
+
+return {KINDS,ORIGINS,csvRows,parseCatalog,sampleCatalog,parseImport,digestBytes,newSession,makeRehearsal,reportView,exportCsv,openingReview,openingCsv};
+})();
+(()=>{const A=adapterModule;
+// Reuses accepted Test 3 HTML structure. Only the local rehearsal adapter mutates count state.
+const $=id=>document.getElementById(id),storageKey='hc-inventory-shared-rehearsal-v5';
+const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+const button=(text,fn)=>{const b=node('button',text);b.type='button';b.onclick=fn;return b};
+const cell=(tr,value)=>tr.append(node('td',value??'—'));
+const actor=()=>$('source').value;
+const money=v=>v==null?'Unknown':Number(v).toLocaleString('en-US',{style:'currency',currency:'USD'});
+const validQty=v=>/^[1-9]\d{0,4}$/.test(String(v));
+let app,stored=null,report=null,preview=null,blocked=false;
+const fail=err=>{$('status').textContent=err.message;$('status').className='warning'};
+function save(next){if(blocked)throw Error('Local storage changed or could not be restored. Reopen the test before changing counts.');if(localStorage.getItem(storageKey)!==stored)throw Error('Another tab changed this local count; reload before continuing.');const data=JSON.stringify({catalog:next.catalog,state:next.state});localStorage.setItem(storageKey,data);stored=data;app=next;$('storageStatus').textContent='Saved locally in this browser. Use one tab only; no shared session.';}
+function change(fn){const candidate=app.fork();fn(candidate);save(candidate);report=null;render();}
+function catalogDisplay(){const c=app.catalog;$('fixtures').replaceChildren();for(const p of c.records.slice(0,20))$('fixtures').append(node('p',p.name+': '+p.identifiers.map(i=>i.kind+' '+i.value).join(', ')));$('catalogStatus').textContent=c.mode==='sample'?'Fictional sample catalog, all twelve namespaces.':c.records.length+' local product/variant records. Matches and selected identities are provisional within this file only; no provider coverage verified.';}
+function displayName(r){return r.name??({AMBIGUOUS:'Ambiguous',NO_MATCH:app.catalog.mode==='sample'?'Unmatched':'Not in local export',INCOMPLETE:'Incomplete catalog',INACTIVE:'Inactive',PENDING:'Pending',UNAVAILABLE:'Unavailable'}[r.status]||r.status);}
+const active=()=>app.state.entries.filter(e=>!e.current.removed);
+function add(selected=null){try{const q=$('qty').value;if(!validQty(q))throw Error('Enter a positive whole quantity, 1–99999.');const code=$('code').value;let entry;change(a=>{a.add(selected?null:code,q,actor(),selected);entry=a.state.entries.at(-1)});const r=entry.current.resolution;$('status').textContent=r.status==='EXACT_UNIQUE'?(app.catalog.mode==='imported'?'Provisional count ':'Counted ')+q+' × '+r.name:displayName(r)+' — set physical item aside and continue counting.';$('status').className=r.status==='EXACT_UNIQUE'?'':'warning';$('code').value='';$('qty').value=1;$('name').value='';$('matches').replaceChildren();$('code').focus()}catch(e){fail(e)}}
+function render(){const s=app.state,frozen=s.state==='finalized',a=active();$('finalStatus').textContent=frozen?'Finalized — local counted manifest, non-executable. Revision '+s.revision:'Open local rehearsal · revision '+s.revision;$('finalize').disabled=frozen||blocked;$('commitImport').disabled=frozen||!preview||blocked;$('scan').querySelector('button').disabled=frozen||blocked;$('stats').replaceChildren(...[['Units counted',a.reduce((n,e)=>n+Number(e.current.quantity),0)],['Matched products',new Set(a.filter(e=>e.current.resolution.status==='EXACT_UNIQUE').map(e=>JSON.stringify([e.current.resolution.productId,e.current.resolution.variantId]))).size],['Needs review',a.filter(e=>e.current.resolution.status!=='EXACT_UNIQUE').length]].map(([l,v])=>{const d=node('div',l);d.append(node('strong',v));return d}));$('entries').replaceChildren();const q=$('search').value.toLowerCase();for(const e of a.slice().reverse()){const r=e.current.resolution,name=displayName(r),code=e.original.identifier??[e.original.selection.productId,e.original.selection.variantId].filter(x=>x!==null).join(' / '),src=e.original.actorId+' / '+e.original.source.sourceId;if(![name,code,src].join(' ').toLowerCase().includes(q))continue;const tr=document.createElement('tr');cell(tr,name+' / '+code);cell(tr,src);const td=document.createElement('td'),i=document.createElement('input');i.type='number';i.min=1;i.max=99999;i.value=e.current.quantity;i.style.width='85px';i.disabled=frozen||blocked;i.setAttribute('aria-label','Quantity for entry '+e.entryId);td.append(i);tr.append(td);const actions=document.createElement('td');const saveQty=button('Save qty',()=>{try{if(!validQty(i.value))throw Error('Invalid quantity');change(x=>x.correct(e.entryId,e.revision,'quantity',i.value,actor(),'Local quantity correction'));$('status').textContent='Quantity corrected.'}catch(err){fail(err)}});const remove=button('Remove',()=>{try{if(confirm('Remove this count entry? Confirm the physical item has been addressed.')){change(x=>x.correct(e.entryId,e.revision,'remove',null,actor(),'Local incorrect entry removed'));$('code').focus()}}catch(err){fail(err)}});const rescan=button('Rescan',()=>{if(e.original.identifier===null){$('name').value=r.name??'';$('name').oninput();$('name').focus()}else{$('code').value=e.original.identifier;$('qty').value=1;$('code').focus();$('code').select()}$('status').textContent='Ready to rescan. Remove the incorrect original separately if needed.'});for(const b of [saveQty,remove,rescan]){b.disabled=frozen||blocked;actions.append(b)}if(r.status==='AMBIGUOUS'&&e.original.identifier){const found=app.lookup(e.original.identifier);for(const c of found.candidates.filter(c=>c.active)){const b=button('Review: '+c.name+' / '+c.productId+(c.variantId?' / '+c.variantId:''),()=>{try{if(confirm('Physically verify this item matches '+c.name+' / '+c.productId+'. This is a local rehearsal selection only.')){change(x=>x.correct(e.entryId,e.revision,'resolve',null,actor(),'Physical item reviewed against original local candidates',{productId:c.productId,variantId:c.variantId}));$('status').textContent='Original entry resolved.'}}catch(err){fail(err)}});b.disabled=frozen||blocked;actions.append(b)}}tr.append(actions);$('entries').append(tr)}renderReport();}
+function renderReport(){const opening=$('reviewMode').value==='opening';$('openingPanel').hidden=!opening;$('variancePanel').hidden=opening; if(opening){renderOpening();}renderVariance();}
+function renderVariance(){$('report').replaceChildren();$('export').disabled=$('exportAll').disabled=!report;if(!report){$('reportStatus').textContent='Consolidate to refresh report.';return}const v=A.reportView(report,$('filter').value,$('sort').value),t=v.filteredTotals,g=t.currencies.find(x=>x.currency==='USD');$('reportStatus').textContent='Current view: '+v.rows.length+' products · '+(g?'Known overage '+money(g.overage)+' · Known shortage '+money(g.shortage):'Known valuation totals unavailable')+' · '+t.unknownValueRows+' unknown value rows · '+v.unresolved.length+' unresolved';for(const r of v.rows){const tr=document.createElement('tr');[r.name+' / '+(r.sku??r.productId)+(r.variantId?' / '+r.variantId:''),r.expected,r.counted,r.difference,money(r.wholesale?.amount),money(r.value)].forEach(x=>cell(tr,x));$('report').append(tr)}for(const e of v.unresolved){const tr=document.createElement('tr');[displayName({status:e.status})+' / '+e.identifier,null,e.quantity,null,'Unknown','Unknown'].forEach(x=>cell(tr,x));$('report').append(tr)}}
+function renderOpening(){const body=$('openingRows');body.replaceChildren();$('openingExport').disabled=!report;if(!report){$('openingStatus').textContent='Consolidate to refresh physical count.';return}const v=A.openingReview(app);$('openingStatus').textContent=v.rows.length+' counted products · '+v.matchedUnits+' matched units · known wholesale value '+(v.knownValue===null?'Unknown':money(v.knownValue))+' · '+v.unknownCostProducts+' unknown cost products · '+v.unresolved.length+' unresolved';for(const r of v.rows){const tr=document.createElement('tr');[r.name,r.productId,r.variantId,r.sku,r.counted,money(r.unitCost),money(r.countedValue)].forEach(x=>cell(tr,x));body.append(tr)}for(const r of v.unresolved){const tr=document.createElement('tr');[displayName({status:r.status})+' / '+r.identifier,null,null,null,r.quantity,'Unknown','Unknown'].forEach(x=>cell(tr,x));body.append(tr)}}
+$('reviewMode').onchange=renderReport;$('openingExport').onclick=()=>{if(!report)return;const url=URL.createObjectURL(new Blob([A.openingCsv(A.openingReview(app))],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='offline-opening-count.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+function download(view){const url=URL.createObjectURL(new Blob([A.exportCsv(view)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='offline-inventory-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('scan').onsubmit=e=>{e.preventDefault();add()};$('search').oninput=render;$('name').oninput=()=>{try{$('matches').replaceChildren();const q=$('name').value;if(q)for(const p of app.searchName(q).candidates.filter(x=>x.active))$('matches').append(button(p.name+' / '+p.productId+(p.variantId?' / '+p.variantId:''),()=>add({productId:p.productId,variantId:p.variantId})));}catch(e){fail(e)}};
+$('consolidate').onclick=()=>{try{report=app.report();renderReport()}catch(e){fail(e)}};$('filter').onchange=$('sort').onchange=renderReport;$('export').onclick=()=>download(A.reportView(report,$('filter').value,$('sort').value));$('exportAll').onclick=()=>download(A.reportView(report,'all',$('sort').value));
+$('loadCatalog').onclick=async()=>{try{if(app.state.entries.length||app.state.state!=='open')throw Error('Start a new count before changing catalog');const f=$('catalogFile').files[0];if(!f||f.size>30000000)throw Error('Choose a CSV up to 30 MB');const revision=app.state.revision,session=app.state.sessionId,parsed=A.parseCatalog(await f.text());if(app.state.sessionId!==session||app.state.revision!==revision)throw Error('Count changed during catalog load');save(A.makeRehearsal(parsed,A.newSession(actor())));report=null;preview=null;catalogDisplay();render();$('code').focus()}catch(e){$('catalogStatus').textContent=e.message+' — catalog not changed.'}};
+$('previewImport').onclick=async()=>{preview=null;$('commitImport').disabled=true;try{const f=$('importFile').files[0];if(!f||f.size>2000000)throw Error('Choose a CSV up to 2 MB');const origin=$('origin').value,session=app.state.sessionId,bytes=new Uint8Array(await f.arrayBuffer()),rows=A.parseImport(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),digest=A.digestBytes(bytes);if(app.state.sessionId!==session||app.state.state!=='open')throw Error('Session changed');const p=app.importPreview(rows,digest,origin);if(p.duplicate)throw Error('Duplicate import for this original count sheet — nothing added');preview={rows,digest,origin,session};$('importStatus').textContent=rows.length+' rows / '+rows.reduce((n,r)=>n+Number(r.quantity),0)+' units / '+p.unresolved+' unresolved / '+origin+(p.other?' / Identical content in another origin: verify independent physical count.':'');$('commitImport').disabled=false}catch(e){$('importStatus').textContent=e.message}};
+$('commitImport').onclick=()=>{try{if(!preview||preview.session!==app.state.sessionId)throw Error('Preview first');const p=app.importPreview(preview.rows,preview.digest,preview.origin);if(p.other&&!confirm('Is this a genuinely independent physical count sheet, not a copied file?'))return;const n=preview.rows.length;change(a=>a.importRows(preview.rows,preview.digest,preview.origin,actor(),p.other));preview=null;$('commitImport').disabled=true;$('importStatus').textContent=n+' rows imported.'}catch(e){$('importStatus').textContent=e.message}};
+$('importFile').onchange=$('origin').onchange=()=>{preview=null;$('commitImport').disabled=true};
+$('finalize').onclick=()=>{try{if(!report||report.sessionRevision!==app.state.revision)throw Error('Consolidate current entries first');if(!confirm('Freeze this local rehearsal count? No stock changes will occur.'))return;change(x=>x.finalize(actor(),report.sessionRevision));report=app.report();render();}catch(e){$('finalStatus').textContent=e.message}};
+$('manifest').onclick=()=>{try{const m=app.manifest();const url=URL.createObjectURL(new Blob([JSON.stringify(m,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='local-non-executable-count-manifest.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){fail(e)}};
+$('reset').onclick=()=>{try{if(!confirm('Discard this local count and start a new one?'))return;save(A.makeRehearsal(app.catalog,A.newSession(actor())));report=null;preview=null;render()}catch(e){fail(e)}};
+window.addEventListener('storage',e=>{if(e.key===storageKey){blocked=true;render();fail(Error('Another tab changed this local test. Reload before editing.'))}});
+try{stored=localStorage.getItem(storageKey);if(stored){const x=JSON.parse(stored);app=A.makeRehearsal(x.catalog,x.state);if(app.state.state==='finalized'){app.manifest();report=app.report()}}else{app=A.makeRehearsal();save(app)}$('storageStatus').textContent='Local rehearsal recovered or initialized. One browser tab only.';}catch(e){blocked=true;app=A.makeRehearsal();fail(Error('Local storage unavailable or invalid — changes blocked. '+e.message));}
+catalogDisplay();render();
+
+})();
+</script></html>
