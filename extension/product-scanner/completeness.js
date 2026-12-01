@@ -3,7 +3,9 @@
 export function productCompleteness(match={}){
   const missing=[],unknown=[];
   const hasValue=x=>String(x??'').trim().length>0;
-  if(!hasValue(match.upc))missing.push('UPC');
+  if(match.upcKnown===true){
+    if(!hasValue(match.upc))missing.push('UPC');
+  }else if(!hasValue(match.upc))unknown.push('UPC');
   if(match.weightKnown===true){
     const value=String(match.weight??'').trim();
     // A numeric zero with units (0 lb, 0.0 oz, etc.) is still missing.
