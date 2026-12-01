@@ -106,6 +106,28 @@ export function createAlphaReadSources({domain,token,fetchImpl}={}){
    return Object.freeze({product:x=>provider.product(x.id),inventory:x=>provider.quantities(x.id),categories:()=>refs.categories(),brands:()=>refs.brands(),tags:()=>refs.tags(),suppliers:()=>refs.suppliers(),customerSearch:x=>customers.search(x.q),customer:x=>customers.get(x.id),credit:x=>credit.get(x.id),purchaseOrders:()=>po.list(),purchaseOrder:x=>po.get(x.id),sale:x=>sales.get(x.id),fulfillments:x=>fulfillment.forSale(x.id)});
  };
 }
+function verifyProjection(method,input,data,complete){
+ if(['lookup','name','selection'].includes(method)){
+   if(typeof data.status!=='string'||typeof data.complete!=='boolean'||data.complete!==complete||!Array.isArray(data.candidates))throw Error('PROJECTION');
+   for(const c of data.candidates)if(!id(c.productId)||!Object.hasOwn(c,'variantId')||typeof c.name!=='string')throw Error('PROJECTION');
+   const keys=data.candidates.map(c=>JSON.stringify([c.productId,c.variantId]));
+   if(new Set(keys).size!==keys.length)throw Error('PROJECTION');
+   if(data.status==='EXACT_UNIQUE'&&(!complete||keys.length!==1||method==='name'))throw Error('PROJECTION');
+   if(data.status==='VERIFIED_SELECTION'&&(!complete||keys.length!==1||method!=='selection'))throw Error('PROJECTION');
+   if(data.status==='NO_MATCH'&&(!complete||keys.length!==0))throw Error('PROJECTION');
+   if(data.status==='AMBIGUOUS'&&keys.length<2)throw Error('PROJECTION');
+   if(['INCOMPLETE','UNAVAILABLE'].includes(data.status)&&complete)throw Error('PROJECTION');
+   if(method==='selection'&&['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(data.status)&&(data.candidates[0].productId!==input.productId||data.candidates[0].variantId!==input.variantId))throw Error('PROJECTION');
+ }
+ const identity={product:'productId',inventory:'productId',customer:'customerId',credit:'customerId',purchaseOrder:'poId',sale:'saleId'}[method];
+ // Provider identifiers may differ from canonical domain IDs; domain admission
+ // owns the mapping. Require a visible canonical identity, not an empty success.
+ if(identity&&!id(data[identity]))throw Error('PROJECTION');
+ if(['product','inventory'].includes(method)&&!Object.hasOwn(data,'variantId'))throw Error('PROJECTION');
+ if(method==='inventory'&&!id(data.outletId))throw Error('PROJECTION');
+ if(method==='purchaseOrder'&&(!Array.isArray(data.lines)||data.lines.some(l=>!id(l.lineId)||!id(l.productId)||!Object.hasOwn(l,'variantId'))||new Set(data.lines.map(l=>l.lineId)).size!==data.lines.length))throw Error('PROJECTION');
+ if(method==='sale'&&(!Array.isArray(data.lines)||data.lines.some(l=>!id(l.lineId))||new Set(data.lines.map(l=>l.lineId)).size!==data.lines.length))throw Error('PROJECTION');
+}
 const noStore={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const send=(res,status,body)=>{res.writeHead(status,noStore);res.end(JSON.stringify(body))};
 const err=(res,status,code)=>send(res,status,{version:'hc.alpha.read/1',readOnly:true,error:{code}});
@@ -149,6 +171,7 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
      const admitted=await admit({operation:route.operation,input,raw,authority:initial});
      if(!admitted||admitted.verified!==true||admitted.revision!==initial.scope.revision||typeof admitted.complete!=='boolean')throw Error('UNAVAILABLE');
      const data=project(admitted.data,schemas[route.method]);
+     verifyProjection(route.method,input,data,admitted.complete);
      if(JSON.stringify(data).length>1024*1024)throw Error('RESPONSE_LIMIT');
      await check('disclose');
      return send(res,200,{version:'hc.alpha.read/1',readOnly:true,revision:initial.scope.revision,complete:admitted.complete,data});
