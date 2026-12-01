@@ -1,0 +1,54 @@
+// Native reciprocal test: actual Inventory journal, frozen M10/M8 and disposable PG.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as security from '../.journal-security-source/tests/fixtures/hc-secure-s25h-contract.mjs';
+import {withDisposableCorePg} from './fixtures/coreDisposablePg.mjs';
+import {prepareExecutionM7} from '../services/lightspeed/localTransactionM7.js';
+import {fingerprintLightspeedPayload as hash} from '../services/lightspeed/idempotency.js';
+import {createInitialInventoryJournal,journalHeadTarget,journalEventTarget,journalOperationKey,planInitialInventoryJournal,restoreInitialInventoryJournal} from '../.inventory-source/services/lightspeed/initialInventoryJournal.js';
+import {createInitialInventoryCheckpoint,restoreInitialInventoryCheckpoint} from '../.inventory-source/services/lightspeed/initialInventoryCheckpoint.js';
+const tenant='shop',outletId='01',sessionId='fixture-count',at='2027-01-06T15:00:00.000Z',later='2027-01-06T15:01:00.000Z',now=2000000;
+const cat={tenant,environment:'test',location:outletId,sourceRef:'catalog',revision:'r1'};
+const headTarget=journalHeadTarget(tenant,outletId,sessionId);
+const req=(requestId,type,data)=>({sessionId,outletId,command:{requestId,type,data}});
+const head=p=>({revision:p.head.revision,record:p.head});
+const original=(request,prior,actorId,stamp=at)=>({tenant,actorId,request,at:stamp,expectedRevision:prior?.revision??null,headDigest:hash(prior?.record??null),trusted:{},approvalRef:'approval-'+request.command.requestId});
+function add(id,prior,actorId){
+ const row={entryId:id,identifier:'000123',selection:null,quantity:'1',observedAt:at},sourceId='pc-'+actorId,r=req('add-'+id,'add',{sourceId,row});
+ const o=original(r,prior,actorId,later);o.trusted={catalogScope:cat,sourceId,sourceKind:'scan',resolution:{status:'EXACT_UNIQUE',complete:true,scope:cat,candidates:[{productId:'P1',variantId:null,name:'Game',active:true}]},lookupBinding:hash([row.entryId,row.identifier,row.selection,cat])};return o;
+}
+function engine(f,o,prior,snapshot,{fence=true}={}){
+ const actor={type:'employee',realm:'employee',id:o.actorId,tenant,delegation:{kind:'none'}},authActor={realm:'employee',id:o.actorId,tenant,environment:'test',jobId:null,jobRevision:null,delegationId:null,audience:null};
+ const event=journalEventTarget(tenant,outletId,sessionId,o.request.command.requestId),targets=[headTarget,event];
+ const es=(operation,field)=>targets.map(target=>({operation,target,location:outletId,fields:[field]}));
+ const mapping={effects:es('fixture.journal.write','state'),readEffects:es('fixture.journal.read','id'),reconcileEffects:es('fixture.journal.inspect','receipt')};
+ const command=prepareExecutionM7({tenant,scope:'test.inventory.initial-journal',key:journalOperationKey(tenant,o.request),actor,targets,effects:mapping.effects,expectedRevisions:[{target:headTarget,revision:o.expectedRevision},{target:event,revision:null}],payload:o});
+ const approval={reference:o.approvalRef,executionDigest:hash(command),reviewerId:'reviewer',expiresAt:now+100000};
+ const map=xs=>xs.flatMap(e=>e.fields.map(field=>({operation:e.operation,tenant,environment:'test',location:e.location,resourceType:e.target.type,resourceId:e.target.id,field,revision:null,relationships:[],quantity:null,amount:null,currency:null,purpose:null,audience:null})));
+ const facts={evidenceRef:'ev-'+o.request.command.requestId,executionEffects:map(command.effects),readEffects:map(mapping.readEffects),inspectEffects:map(mapping.reconcileEffects)};
+ const all=[...facts.executionEffects,...facts.readEffects,...facts.inspectEffects],narrow=({operation,tenant,environment,location,resourceType,resourceId,field})=>({operation,tenant,environment,location,resourceType,resourceId,field});
+ const live={active:true,revoked:false,startsAt:0,expiresAt:now+100000};
+ const state={evidenceRef:facts.evidenceRef,policyVersion:'v1',employee:{realm:'employee',id:o.actorId,tenant,active:true},session:{...live,id:'s1',actorId:o.actorId,tenant,deviceId:'d1',locked:false,method:'timeclock-pin',offsiteAllowed:false},device:{...live,id:'d1',tenant,kind:'personal',actorId:o.actorId},site:{...live,id:'site1',tenant,deviceId:'d1',sessionId:'s1',verified:true,networkClass:'trusted-store'},policy:{tenant,environment:'test',version:'v1',roles:[{id:'r',active:true,rules:all.map((e,i)=>({id:'r'+i,kind:'grant',effect:narrow(e),startsAt:0,expiresAt:live.expiresAt,revoked:false}))}],assignments:[{id:'a',actorId:o.actorId,roleId:'r',startsAt:0,expiresAt:live.expiresAt,revoked:false}],individual:[]},approval:{id:approval.reference,scopeDigest:security.executionScopeDigest({actor:authActor,executionDigest:hash(command),executionEffects:facts.executionEffects}),actorId:o.actorId,tenant,approved:true,revoked:false,reviewerAuthorized:true,reviewerId:approval.reviewerId,expiresAt:live.expiresAt},admittedScopes:all};
+ const registry=['fixture.journal.write','fixture.journal.read','fixture.journal.inspect'].map((operation,i)=>({operation,mode:['execute','read','inspect'][i],required:[],approvalRequired:i===0,assurance:'business'}));
+ const readPolicyVersion=async()=>'v1',clock=()=>now,decide=security.createOfflineAuthorization({registry,readTrustedState:async()=>state,readPolicyVersion,clock,decisionMaxMs:50});
+ const authorityOptions={security,decide,readPolicyVersion,clock,deriveScope:async({command:c})=>{assert.equal(hash(c),hash(command));return facts}};
+ return createInitialInventoryJournal({tenant,resolveActor:()=>actor,loadOriginal:()=>structuredClone(o),loadSnapshot:({headRow})=>{assert.deepEqual(headRow,prior);return structuredClone(snapshot)},loadApproval:({digest})=>{assert.equal(digest,approval.executionDigest);return approval},resolveEffects:()=>mapping,authorizationOptions:authorityOptions,transaction:f.transaction,auditDenied:f.auditDenied,inspectCommitted:f.inspectCommitted,verifyAdmission:async()=>true,fence:async()=>fence});
+}
+const invoke=(e,o)=>e.run({context:{},request:o.request});
+const read=async(f,targets)=>f.transaction(async tx=>{const rows=[];for(const t of targets)rows.push(await tx.lockDomain(t));return rows},{targets});
+test('F06 actual M10 journal in disposable PostgreSQL: concurrent revision conflict, replay, atomic fence rollback and checkpoint',()=>withDisposableCorePg(async f=>{
+ const o=original(req('create','create',{}),null,'e1'),p=planInitialInventoryJournal({original:o,headRow:null,state:null}),a=engine(f,o,null,null);
+ assert.deepEqual(await invoke(a,o),{state:'verified',retryAllowed:false,replayed:false,result:{}});
+ const [actual]=await read(f,[headTarget]);assert.deepEqual(actual,head(p));
+ const x=add('a',actual,'e1'),y=add('b',actual,'e2'),ex=engine(f,x,actual,p.next),ey=engine(f,y,actual,p.next);
+ const results=await Promise.all([invoke(ex,x),invoke(ey,y)]);assert.deepEqual(results.map(r=>r.state).sort(),['revision_conflict','verified']);
+ const idx=results.findIndex(r=>r.state==='verified'),winner=idx===0?x:y,winningEngine=idx===0?ex:ey;
+ const next=planInitialInventoryJournal({original:winner,headRow:actual,state:p.next}),event=journalEventTarget(tenant,outletId,sessionId,winner.request.command.requestId);
+ const [committed,eventRow]=await read(f,[headTarget,event]);assert.deepEqual(committed,head(next));assert.deepEqual(eventRow.record,next.event);assert.equal((await invoke(winningEngine,winner)).replayed,true);
+ const z=add('rollback',committed,'e2'),ez=engine(f,z,committed,next.next,{fence:false});assert.notEqual((await invoke(ez,z)).state,'verified');
+ assert.deepEqual((await read(f,[headTarget]))[0],committed);assert.equal((await f.counts()).commands,2);assert.equal((await f.typedCounts()).typed_domain,3);
+ const [createdEvent]=await read(f,[journalEventTarget(tenant,outletId,sessionId,o.request.command.requestId)]);
+ assert.deepEqual(restoreInitialInventoryJournal({headRow:committed,events:[createdEvent.record,eventRow.record],maxEvents:2}),next.next);
+ const cp=createInitialInventoryCheckpoint({committedHead:actual,state:p.next,maxRecords:100});
+ assert.deepEqual(restoreInitialInventoryCheckpoint({checkpoint:cp,checkpointHead:actual,currentHead:committed,events:[eventRow.record],maxEvents:1,maxRecords:100}),next.next);
+}));

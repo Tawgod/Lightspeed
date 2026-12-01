@@ -1,3 +1,4 @@
+import {createAlphaReadReceipt} from './alphaReadReceipt.js';
 // Core-owned test composition of the existing shared API and Catalog adapters.
 import {createAlphaSharedReadHandler,createAlphaReadSources,ALPHA_READ_ROUTES} from '../../routes/alphaSharedReads.js';
 const lookupOps=new Set(['catalog.lookup','catalog.name','catalog.selection']);
@@ -30,7 +31,7 @@ export function createAlphaDomainDispatch({admissions,mappings}={}){
   mapDomainTarget:q=>requireAdapter(m,q.operation)(q)
  });
 }
-export function createAlphaReadComposition({environment='test',authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget,domainAdapters,catalogProduct,inventoryProjection,provider,authorityFailure,confirmDisclosure,completeActivity}={}){
+export function createAlphaReadComposition({environment='test',authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget,domainAdapters,catalogProduct,inventoryProjection,provider,authorityFailure,confirmDisclosure,completeActivity,captureRetrieval}={}){
  const dispatch=domainAdapters===undefined?null:createAlphaDomainDispatch(domainAdapters);
  if(dispatch){if(admitDomain!==undefined||mapDomainTarget!==undefined)throw TypeError('Use one domain dispatch contract');({admitDomain,mapDomainTarget}=dispatch)}
  if(environment!=='test'||[authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget].some(f=>typeof f!=='function')||typeof provider?.fetchImpl!=='function')throw TypeError('Test composition requires explicit trusted callbacks and isolated transport');
@@ -50,7 +51,7 @@ export function createAlphaReadComposition({environment='test',authorize,createC
    if(typeof inventoryAdmission!=='function')throw TypeError('Inventory admission callback required');
  }
  return createAlphaSharedReadHandler({
-   environment,authorityFailure,confirmDisclosure,completeActivity,
+   environment,authorityFailure,confirmDisclosure,completeActivity,captureRetrieval,
    authorize:(req,q)=>held.has(q.operation)?null:authorize(req,q),
    getLookup:catalog.getLookup,
    ...(dispatch?{assertAvailable:q=>{if(!(productAdmission&&q.operation==='product.read')&&!(inventoryAdmission&&q.operation==='inventory.read'))return dispatch.assertAvailable(q)}}:{}),
@@ -62,7 +63,7 @@ export function createAlphaReadComposition({environment='test',authorize,createC
 
 // Per-request isolated runtime seam. The Security owner supplies session-token
 // extraction and a one-shot authority factory; no credential parsing here.
-export function createAlphaProtectedReadHandler({enabled=false,environment='test',authority,readSessionToken,composition,catalogProofIndex,classifyActivity,requestInventory}={}){
+export function createAlphaProtectedReadHandler({enabled=false,environment='test',authority,readSessionToken,composition,catalogProofIndex,classifyActivity,requestInventory,requestDomains}={}){
  if(environment!=='test')throw TypeError('Isolated test runtime only');
  const unavailable=res=>{res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(JSON.stringify({version:'hc.alpha.read/1',readOnly:true,error:{code:'READ_UNAVAILABLE'}}))};
  if(enabled!==true)return async(_req,res)=>unavailable(res);
@@ -72,9 +73,10 @@ export function createAlphaProtectedReadHandler({enabled=false,environment='test
  if(classifyActivity!==undefined&&typeof classifyActivity!=='function')throw TypeError('Trusted activity classifier required');
  if(typeof readSessionToken!=='function'||!composition||Object.keys(composition).some(k=>!keys.includes(k)&&k!=='inventoryProjection')||keys.some(k=>!Object.hasOwn(composition,k)))throw TypeError('Explicit owner dependencies required');
  if(catalogProofIndex!==undefined&&(typeof catalogProofIndex?.bindRequest!=='function'||typeof composition.catalogProduct?.createCatalogAlphaProductProjection!=='function'))throw TypeError('Trusted Catalog proof index required');
+ if(requestDomains!==undefined&&(typeof requestDomains?.createAdapters!=='function'||Object.keys(composition.domainAdapters?.admissions??{}).length||Object.keys(composition.domainAdapters?.mappings??{}).length))throw TypeError('Exclusive request-local domain registration required');
  const deps=Object.freeze({...composition});
  return async(req,res)=>{
-  let handler,evidence;
+  let handler,evidence,retrieval;
   try{
    try{
    const token=await readSessionToken(req);
@@ -88,9 +90,11 @@ export function createAlphaProtectedReadHandler({enabled=false,environment='test
    const guard=catalogProofIndex?.bindRequest();
    if(catalogProofIndex&&(!guard||typeof guard.readObservation!=='function'||typeof guard.confirmDisclosure!=='function'))return unavailable(res);
    if(classifyActivity&&typeof bound.completeActivity!=='function')return unavailable(res);
-   handler=createAlphaReadComposition({...deps,...(evidence?{inventoryProjection:{...deps.inventoryProjection,readObservation:evidence.readObservation}}:{}),...(classifyActivity?{completeActivity:async q=>{const legitimate=await classifyActivity(req,{operation:q.operation,input:q.input});if(legitimate===false)return true;if(legitimate!==true)return false;return bound.completeActivity()}}:{}),...(guard?{catalogProduct:{...deps.catalogProduct,readObservation:guard.readObservation},confirmDisclosure:q=>q.operation==='product.read'?guard.confirmDisclosure(q):true}:{}),environment,authorize:bound.authorize,authorizeProjection:bound.authorizeProjection,authorityFailure:bound.getFailure});
+   if(requestDomains)retrieval=createAlphaReadReceipt();
+   const domainAdapters=requestDomains?requestDomains.createAdapters({authorizeProjection:bound.authorizeProjection,readRetrievalReceipt:retrieval.read}):deps.domainAdapters;
+   handler=createAlphaReadComposition({...deps,domainAdapters,...(retrieval?{captureRetrieval:retrieval.capture}:{}),...(evidence?{inventoryProjection:{...deps.inventoryProjection,readObservation:evidence.readObservation}}:{}),...(classifyActivity?{completeActivity:async q=>{const legitimate=await classifyActivity(req,{operation:q.operation,input:q.input});if(legitimate===false)return true;if(legitimate!==true)return false;return bound.completeActivity()}}:{}),...(guard?{catalogProduct:{...deps.catalogProduct,readObservation:guard.readObservation},confirmDisclosure:q=>q.operation==='product.read'?guard.confirmDisclosure(q):true}:{}),environment,authorize:bound.authorize,authorizeProjection:bound.authorizeProjection,authorityFailure:bound.getFailure});
    }catch{return unavailable(res)}
    return await handler(req,res);
-  }finally{evidence?.close?.()}
+  }finally{retrieval?.close();evidence?.close?.()}
  };
 }

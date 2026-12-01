@@ -1,3 +1,4 @@
+import {createAlphaReadReceipt} from '../services/lightspeed/alphaReadReceipt.js';
 // Core-owned isolated reciprocal tests, not a replacement Security evaluator.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,4 +58,16 @@ test('F07/F08 missing independent evidence, mismatched proof and final denial ca
  const c=fixture({denyBefore:true});assert.equal((await c.invoke('/customers/C')).status,403);assert.deepEqual(c.paths,[]);
  const d=fixture({denyDisclose:true});const r=await d.invoke('/purchase-orders/0001');assert.equal(r.status,403);assert.equal(r.body.data,undefined);
  const e=fixture({unknown:true});const po=await e.invoke('/purchase-orders/0001');assert.equal(po.status,200);assert.equal(po.body.complete,false);assert.equal(po.body.data.lines[0].received,null);assert.equal((await e.invoke('/purchase-orders')).status,503);
+});
+
+test('F07/F08 retrieval-only receipt bound to canonical input, provider target, request and parsed data',async()=>{
+ const r=createAlphaReadReceipt({clock}),paths=[];
+ const s=createAlphaSharedReadHandler({authorize:async()=>authority,mapTarget:async()=>({verified:true,canonicalId:'C',providerId:'REMOTE-C',revision:scope.revision}),getLookup:async()=>null,createSources:createAlphaReadSources({domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{paths.push(url.split('.app')[1]);assert.equal(opts.method,'GET');return new Response(JSON.stringify(customerRaw),{status:200})}}),captureRetrieval:r.capture,admit:async q=>{
+   const lookup={operation:'customer.read',input:{id:'C'},scope,rawDigest:fingerprint(customerRaw)};
+   const observed=r.read(lookup);assert.equal(observed.binding,authority.binding);assert.deepEqual(observed.providerInput,{id:'REMOTE-C'});assert.deepEqual(observed.attemptedPathDigests,[fingerprint('/api/2.0/customers/REMOTE-C')]);assert.equal(observed.retrievedAt,new Date(clock()).toISOString());assert.equal(observed.verified,undefined);assert.equal(observed.complete,undefined);assert.equal(observed.sourceRevision,undefined);assert.equal(observed.raw,undefined);
+   assert.equal(r.read({...lookup,input:{id:'wrong'}}),null);assert.equal(r.read({...lookup,rawDigest:'wrong'}),null);assert.equal(r.read({...lookup,scope:{...scope,location:'wrong'}}),null);
+   // Retrieval is necessary but insufficient. No independent source admission.
+   return null;
+ }});
+ let status,body;await s({method:'GET',url:'/api/hc/v1/customers/C'},{writeHead(s){status=s},end(x){body=JSON.parse(x)}});assert.equal(status,503);assert.equal(body.data,undefined);assert.equal(paths.length,1);r.close();assert.equal(r.read({operation:'customer.read',input:{id:'C'},scope,rawDigest:fingerprint(customerRaw)}),null);
 });

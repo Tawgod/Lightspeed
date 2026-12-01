@@ -2,7 +2,7 @@ name: Core alpha native focused
 on:
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125]
-    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js']
+    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js','services/lightspeed/alphaReadReceipt.js']
 permissions:
   contents: read
 jobs:
@@ -78,5 +78,5 @@ jobs:
           test "$(git -C .purchasing-source rev-parse HEAD)" = 1dbb566bf8f5d246b98917c661ea02f0e227c161
           test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = ee28ddd0479bc9baa07ed82afefcc209aa51a451
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
-      - name: Focused native continuous session and Inventory binding integration
-        run: node --test tests/alpha-protected-read.test.mjs
+      - name: Focused retrieval receipt and affected domain handler
+        run: node --test tests/alpha-domain-owner-read.test.mjs

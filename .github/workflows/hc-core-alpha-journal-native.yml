@@ -1,0 +1,59 @@
+name: Core Alpha inventory journal native PG
+on:
+  pull_request:
+    branches: [test/hc-foundation-combined-v10-20261125]
+    paths: ['.github/workflows/hc-core-alpha-journal-native.yml','tests/alpha-inventory-journal-m10.test.mjs']
+permissions:
+  contents: read
+jobs:
+  journal:
+    if: github.head_ref == 'feature/core-january-read-provider-20261127' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/checkout@v4
+        with:
+          ref: 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
+          path: .inventory-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ee4e417fcfc1ae4358b0e256ccd8a8dee9073ecd
+          path: .journal-security-source
+          persist-credentials: false
+      - name: Verify exact owner modules and frozen transaction dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git -C .inventory-source rev-parse HEAD)" = 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
+          test "$(git -C .journal-security-source rev-parse HEAD)" = ee4e417fcfc1ae4358b0e256ccd8a8dee9073ecd
+          test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryJournal.js)" = 18b3f3c7030914e2a8122e88459200544d7be5c4
+          test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryCheckpoint.js)" = be9857ee367b110f306854caf1e9287befe924cc
+          test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryCount.js)" = c0804db913288fc8712d0d6165ed86265ac4a80e
+          for f in domainAdapterM10.js authorizationM8.js localTransactionM7.js localTransactionM8Internal.js idempotency.js; do
+            test "$(git hash-object services/lightspeed/$f)" = "$(git -C .inventory-source hash-object services/lightspeed/$f)"
+          done
+          test "$(git -C .journal-security-source hash-object tests/fixtures/hc-secure-s25h-contract.mjs)" = d04a6db6995e982371c2f7ea25a43faf64090279
+          test "$(git -C .journal-security-source hash-object tests/fixtures/hc-secure-s25e-role-policy.mjs)" = 79c99f79252f0cc391d0a5c6be7d73f21dd60ff9
+          test "$(git -C .journal-security-source hash-object tests/fixtures/hc-secure-s25g-lifecycle.mjs)" = e82a630c567294df0b58d0efc8bac32d3c3a0d73
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: node --test tests/alpha-inventory-journal-m10.test.mjs

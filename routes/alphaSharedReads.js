@@ -1,3 +1,4 @@
+import {receiptOperations} from '../services/lightspeed/alphaReadReceipt.js';
 // Alpha read handler: no listener, credentials, session implementation, or legacy fallback.
 // Central Security and domain admission adapters are mandatory server dependencies.
 import {createLightspeedTransport} from '../services/lightspeed/client.js';
@@ -222,8 +223,8 @@ const err=(res,status,code)=>send(res,status,{version:'hc.alpha.read/1',readOnly
 // returning a current server-bound scope + authority binding or null. Not a
 // credential parser. admit is DOMAIN-owned; it must independently verify source
 // identity/coverage/currentness, field rights and canonical projection.
-export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},authorityFailure,confirmDisclosure,completeActivity,environment='test'}={}){
- if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function'||(authorityFailure!==undefined&&typeof authorityFailure!=='function')||(confirmDisclosure!==undefined&&typeof confirmDisclosure!=='function')||(completeActivity!==undefined&&typeof completeActivity!=='function'))throw TypeError('Central authority and domain adapters required');
+export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},authorityFailure,confirmDisclosure,completeActivity,captureRetrieval,environment='test'}={}){
+ if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function'||(authorityFailure!==undefined&&typeof authorityFailure!=='function')||(confirmDisclosure!==undefined&&typeof confirmDisclosure!=='function')||(completeActivity!==undefined&&typeof completeActivity!=='function')||(captureRetrieval!==undefined&&typeof captureRetrieval!=='function'))throw TypeError('Central authority and domain adapters required');
  return async(req,res)=>{
    let route,input;
    try{if(req.method!=='GET')return err(res,405,'METHOD_NOT_ALLOWED');
@@ -241,14 +242,14 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
    try{
      const first=await check('before');initial=Object.freeze({binding:first.binding,scope:Object.freeze(Object.fromEntries(scopeKeys.map(k=>[k,first.scope[k]])))});
      await assertAvailable({operation:route.operation,input});
-     let raw;
+     let raw,providerInput=input;const attemptedPaths=[];
      if(['lookup','name','selection'].includes(route.method)){
        const lookup=await getLookup(initial.scope);
        if(!lookup)throw Error('UNAVAILABLE');
        const q={...initial.scope,...input};
        raw=route.method==='lookup'?await lookup.resolve(q):route.method==='name'?await lookup.searchName({...initial.scope,name:input.q,limit:input.limit}):await lookup.verifySelection(q);
      }else{
-       let providerInput=input;
+       providerInput=input;
        const resolveMapping=async(canonicalId,variantId,operation)=>{
          const m=await mapTarget({operation,canonicalId,...(variantId===undefined?{}:{variantId}),authority:initial});
          if(!m||m.verified!==true||m.revision!==initial.scope.revision||m.canonicalId!==canonicalId||!id(m.providerId)||(variantId!==undefined&&m.variantId!==variantId))throw Error('UNAVAILABLE');
@@ -256,11 +257,12 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
        };
        if(route.targetId!==null)providerInput=Object.freeze({...input,id:await resolveMapping(input.id,input.variantId,route.operation)});
        if(route.method==='saleSearch'&&input.customerId!==undefined)providerInput=Object.freeze({...input,customerId:await resolveMapping(input.customerId,undefined,'sale.search.customer')});
-       const sources=createSources({scope:initial.scope,beforeRequest:async()=>{await check('provider')}});
+       const sources=createSources({scope:initial.scope,beforeRequest:async path=>{await check('provider');if(captureRetrieval&&receiptOperations.includes(route.operation))attemptedPaths.push(path)}});
        raw=await sources[route.method](providerInput);
      }
      if(denied)throw Error('DENIED');
      await check('beforeAdmission');
+     if(captureRetrieval&&receiptOperations.includes(route.operation)&&await captureRetrieval({operation:route.operation,input,providerInput,authority:initial,raw,attemptedPaths})!==true)throw Error('UNAVAILABLE');
      const admitted=await admit({operation:route.operation,input,raw,authority:initial});
      if(!admitted||admitted.verified!==true||admitted.revision!==initial.scope.revision||typeof admitted.complete!=='boolean'||typeof admitted.observedAt!=='string'||!Number.isFinite(Date.parse(admitted.observedAt))||new Date(admitted.observedAt).toISOString()!==admitted.observedAt)throw Error('UNAVAILABLE');
      const data=project(admitted.data,schemas[route.method]);
