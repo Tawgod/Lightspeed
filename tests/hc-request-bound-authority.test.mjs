@@ -5,7 +5,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:https';
-import {X509Certificate} from 'node:crypto';
+import {X509Certificate,createHash} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {createHcContinuousSessionSqlite} from '../services/security/hcContinuousSessionSqlite.mjs';
 import {createHcSecureIdentityProvider} from '../timeclock/hcSecureIdentity.js';
 import {createHcSecureIdentityHttp} from '../timeclock/hcSecureIdentityHttp.js';
 import {createHcInstoreTimeclockClient} from '../services/security/hcInstoreTimeclockClient.mjs';
@@ -42,7 +44,7 @@ async function listener(){
   return {identity,calls,mode:x=>mode=x,close:async()=>{await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true})}};
  }catch(e){if(server?.listening)await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true});throw e;}
 }
-function domainFixture(session,clock){
+function domainFixture(session,clock,continuous=false){
  const start=clock(),observedAt=iso(start),asOf=iso(start-1000),expiresAt=iso(start+30000),row={id:'REMOTE',name:'Kit',sku:'0003',product_codes:[{type:'UPC',code:'0001'}]};
  const ids=[{kind:'UPC',value:'0001'},{kind:'SKU',value:'0003',source:'legacy-sku'}];
  const verified=value=>({state:'VERIFIED',value});
@@ -56,7 +58,7 @@ function domainFixture(session,clock){
  let evidence=stockEvidence;
  const targetGrant=(q,rev=policy,permitted=fields,allowed=allow)=>({...q,revision:rev,allowed,restricted:false,fields:permitted,supplierIds:[],identifierKinds:['UPC','SKU']});
  const readScope=async()=>{counts.scope++;return sourceNow&&{site:ctx.site,scope}};
- const authority=createHcInstoreProductAuthority({enabled:true,session,requestBound:true,readScope,readGrant:async q=>{counts.policy++;return targetGrant(q)},readQueryPolicy:async q=>{counts.policy++;const rev=policy,permitted=[...fields],allowed=allow;return {grant:{...q,revision:rev,allowed,restricted:false,visibility:'FULL_QUERY'},evaluateCandidate:t=>{counts.candidates++;return targetGrant(t,rev,permitted,allowed)}}},readInventoryScope:readScope,readInventoryGrant:async q=>{counts.policy++;return {...q,revision:policy,allowed:allow,restricted:false,fields:['productId','variantId','outletId','quantity','unit','asOf']}},readInventoryEvidence:async()=>{counts.evidence++;return evidence&&{verified:true,scope,projection:stockProjection}},checkAuthorityFence:({decision})=>{counts.fence++;return !sourceNow||clock()>=Date.parse(expiresAt)?'UNAVAILABLE':decision.revision!==policy||!allow?'DENIED':'CURRENT'}});
+ const authority=createHcInstoreProductAuthority({enabled:true,session,requestBound:true,...(continuous?{sessionPermissions:true,resolveTool:r=>r.fixtureTool}:{}),readScope,readGrant:async (q,p)=>{counts.policy++;return continuous?targetGrant(q,p.revision,p.policy.fields,p.policy.allowed):targetGrant(q)},readQueryPolicy:async (q,p)=>{counts.policy++;const rev=continuous?p.revision:policy,permitted=continuous?p.policy.fields:[...fields],allowed=continuous?p.policy.allowed:allow;return {grant:{...q,revision:rev,allowed,restricted:false,visibility:'FULL_QUERY'},evaluateCandidate:t=>{counts.candidates++;return targetGrant(t,rev,permitted,allowed)}}},readInventoryScope:readScope,readInventoryGrant:async (q,p)=>{counts.policy++;return {...q,revision:continuous?p.revision:policy,allowed:continuous?p.policy.allowed:allow,restricted:false,fields:continuous?p.policy.inventoryFields:['productId','variantId','outletId','quantity','unit','asOf']}},readInventoryEvidence:async()=>{counts.evidence++;return evidence&&{verified:true,scope,projection:stockProjection}},checkAuthorityFence:({decision})=>{counts.fence++;return !sourceNow||clock()>=Date.parse(expiresAt)?'UNAVAILABLE':decision.revision!==policy||!allow?'DENIED':'CURRENT'}});
  function bind(token,route,request={}){const q=route==='catalog.lookup'?{kind:'UPC',value:'0001'}:input;const a=authority.bindRequest(request,token);const call=(phase,previous=null,projection)=>a.authorize(request,{operation:route,input:q,phase,previous,...(projection?{projection}:{})});const lookup=createCatalogAlphaLookup({readCurrent:source.readCurrent,authorizeProjection:a.authorizeProjection}),mapping=createCatalogAlphaTargetMapping({getLookup:lookup.getLookup,readMapping:source.readMapping});const product=createCatalogAlphaProductProjection({mapTarget:mapping,readObservation:source.readObservation,authorizeProjection:a.authorizeProjection});const inventory=createInventoryAlphaProjection({mapTarget:mapping,readObservation:async()=>evidence,authorizeProjection:a.authorizeProjection,clock,maxObservationAgeMs:30000,maxEffectiveAgeMs:30000});
   async function prepare(){const first=await call('before');if(!first)return {first};let raw;
    if(route==='catalog.lookup'){const l=await lookup.getLookup(scope);raw=l.resolve({...q,...scope});}else{const m=await mapping({operation:route,canonicalId:q.id,variantId:q.variantId,authority:first});assert.equal(m.providerId,'REMOTE');assert.deepEqual(await call('provider',first),first);counts.provider++;raw=route==='product.read'?{status:'OBSERVED',kind:'product',scope:base,providerId:'REMOTE',observedAt:start,data:row}:stockRaw;}
@@ -109,4 +111,43 @@ test('F01 request-bound authorization with real loopback Timeclock and actual Ca
    let r=f.bind(l.token,'product.read'),{first,p}=await r.prepare();assert.ok(p);f.removeSource();assert.equal(await r.finish(first,p),null);f.restoreSource();r=f.bind(l.token,'inventory.read');({first,p}=await r.prepare());assert.ok(p);p.data.outletId='WRONG';assert.equal(await r.finish(first,p),null);f.restrictFields();r=f.bind(l.token,'catalog.lookup');assert.equal((await r.prepare()).p,null);f.deny();r=f.bind(l.token,'product.read');assert.equal((await r.prepare()).first,null);
   });
  }finally{await tc.close()}
+});
+
+const fixturePolicy=revision=>({revision,tools:['scanner','products','count'],operations:['catalog.product.read','inventory.snapshot.read'],policy:{allowed:true,fields:['productId','variantId','name','active','sku','identifiers','identifiers.kind','identifiers.value'],inventoryFields:['productId','variantId','outletId','quantity','unit','asOf']}});
+test('F01 durable shared session, 300 mixed operations and central change fencing',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'hc-f01-durable-')),file=join(dir,'fixture.sqlite');let db1,db2,tc;
+ try{
+  tc=await listener();db1=new DatabaseSync(file);db2=new DatabaseSync(file);
+  let current=true,now=Date.now(),loads=0,reads=0,gets=0,touches=0;const clock=()=>now;
+  const make=(db,initialize=false)=>createHcContinuousSessionSqlite({db,tenant:ctx.tenant,environment:'test',isCurrent:()=>current,initialize});
+  let a=make(db1,true),b=make(db2);const initial={employeeId:actor,expectedVersion:0,status:'ACTIVE',employmentGeneration:'e1',permissionSnapshot:fixturePolicy('p1')};assert.equal(a.publishState(initial),true);
+  const service=adapter=>createHcInstoreSession({enabled:true,identity:tc.identity,store:{...adapter.store,get:k=>{gets++;return adapter.store.get(k)},touch:(...args)=>{touches++;return adapter.store.touch(...args)}},verifyContext:async()=>ctx,admitLogin:async()=>true,now:clock,requestMaxMs:5000,continuousSession:{...adapter.continuousSession,readState:q=>{reads++;return adapter.continuousSession.readState(q)},loadPermissions:q=>{loads++;return adapter.continuousSession.loadPermissions(q)}}});
+  let s1=service(a),s2=service(b);const l=await s1.login({}, {employeeId:actor,pin:'1234'});assert.equal(l.status,'AUTHENTICATED');assert.equal(l.idleUntil,now+900000);
+  const hash=createHash('sha256').update(l.token).digest('hex');assert.ok(a.store.get(hash));assert.equal(a.store.get(l.token),null);
+  const f1=domainFixture(s1,clock,true),f2=domainFixture(s2,clock,true),started=performance.now();
+  for(let n=0;n<100;n++)for(const [route,tool] of [['catalog.lookup','scanner'],['product.read','products'],['inventory.read','count']]){const r=(n%2?f1:f2).bind(l.token,route,{fixtureTool:tool}),{first,p}=await r.prepare();assert.ok(p,route);assert.deepEqual(await r.finish(first,p),first);assert.equal(await r.a.completeActivity(),true);}
+  const elapsed=performance.now()-started;
+  assert.deepEqual(tc.calls,{pin:1,active:0});assert.equal(loads,1);assert.equal(f1.counts.policy+f2.counts.policy,300);assert.equal(f1.counts.provider+f2.counts.provider,200);assert.equal(touches,300);
+  t.diagnostic(JSON.stringify({requests:300,pin:tc.calls.pin,active:tc.calls.active,policyLoads:loads,localOperationEvaluations:f1.counts.policy+f2.counts.policy,localStateReads:reads,sessionGets:gets,activityTouches:touches,simulatedProviderInvocations:f1.counts.provider+f2.counts.provider,elapsedMs:+elapsed.toFixed(3)}));
+  const before=a.store.get(hash);now+=1000;assert.equal((await s2.verify({},l.token)).status,'AUTHENTICATED');assert.deepEqual(a.store.get(hash),before);
+  const leases=await Promise.all([s1.beginRequest({},l.token),s2.beginRequest({},l.token)]);assert.ok(leases.every(x=>x.status==='AUTHENTICATED'));assert.deepEqual(await Promise.all(leases.map(x=>x.completeActivity())),[true,true]);
+  const stale=a.store.get(hash);now+=1000;assert.equal(await (await s2.beginRequest({},l.token)).completeActivity(),true);assert.equal(a.store.expireIfDue(hash,stale.revision,stale.idleUntil),false);assert.equal(a.store.get(hash).revoked,false);
+  db1.close();db1=new DatabaseSync(file);a=make(db1);s1=service(a);assert.equal((await s1.verify({},l.token)).status,'AUTHENTICATED');assert.equal(loads,1);
+  current=false;assert.equal((await s1.verify({},l.token)).status,'UNAVAILABLE');current=true;assert.equal((await s2.verify({},l.token)).status,'AUTHENTICATED');
+  const l2=await s2.login({}, {employeeId:actor,pin:'1234'}),lease=await s1.beginRequest({},l.token);assert.equal(l2.status,'AUTHENTICATED');assert.equal(lease.status,'AUTHENTICATED');
+  assert.equal(b.publishState({...initial,expectedVersion:1,permissionSnapshot:fixturePolicy('p2')}),true);assert.equal(await lease.checkCurrent(),'NOT_VERIFIED');assert.equal(await lease.completeActivity(),false);assert.equal((await s2.verify({},l2.token)).status,'NOT_VERIFIED');assert.equal(a.store.get(hash).revoked,true);
+  assert.equal(a.publishState({...initial,expectedVersion:1,permissionSnapshot:fixturePolicy('p3')}),false);assert.equal(a.publishState({...initial,expectedVersion:2}),false);
+  const l3=await s1.login({}, {employeeId:actor,pin:'1234'});assert.equal(l3.status,'AUTHENTICATED');now+=60000;assert.equal(b.setIdleMs({expectedVersion:0,idleMs:30000,now}),true);assert.equal(b.setIdleMs({expectedVersion:1,idleMs:900000,now}),true);assert.equal((await s1.verify({},l3.token)).status,'NOT_VERIFIED');
+  const l4=await s1.login({}, {employeeId:actor,pin:'1234'});assert.equal(l4.status,'AUTHENTICATED');assert.equal(a.publishState({...initial,expectedVersion:2,employmentGeneration:'e2',status:'INACTIVE',permissionSnapshot:fixturePolicy('p2')}),true);assert.equal((await s2.verify({},l4.token)).status,'NOT_VERIFIED');assert.equal(a.publishState({...initial,expectedVersion:3,permissionSnapshot:fixturePolicy('p2')}),false);assert.equal(tc.calls.active,0);
+ }finally{db1?.close();db2?.close();if(tc)await tc.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('F01 employment generation change during PIN proof cannot establish a new session',async()=>{
+ const db=new DatabaseSync(':memory:');try{
+  const a=createHcContinuousSessionSqlite({db,tenant:ctx.tenant,environment:'test',isCurrent:()=>true,initialize:true});
+  const initial={employeeId:actor,expectedVersion:0,status:'ACTIVE',employmentGeneration:'e1',permissionSnapshot:fixturePolicy('p1')};assert.equal(a.publishState(initial),true);
+  let pins=0,loads=0;const service=createHcInstoreSession({enabled:true,identity:{verifyPin:async()=>{pins++;assert.equal(a.publishState({...initial,expectedVersion:1,employmentGeneration:'e2'}),true);return {status:'VERIFIED',employee:{id:actor,active:true,employeeNumber:null}}},checkActive:async()=>{throw Error('unexpected remote check')}},store:a.store,verifyContext:async()=>ctx,admitLogin:async()=>true,requestMaxMs:5000,continuousSession:{...a.continuousSession,loadPermissions:q=>{loads++;return a.continuousSession.loadPermissions(q)}}});
+  assert.equal((await service.login({}, {employeeId:actor,pin:'1234'})).status,'UNAVAILABLE');assert.equal(pins,1);assert.equal(loads,0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM hc_session_rows').get().n,0);
+ }finally{db.close()}
 });
