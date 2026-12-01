@@ -42,13 +42,13 @@
   <div class="card"><div class="value" id="preorder">—</div><div class="label">Preorders</div></div>
   <div class="card"><div class="value" id="ready_or_held">—</div><div class="label">Received / held</div></div>
 </div>
-<div class="panel">
+<div class="panel" id="specialOrderEntry">
   <h2>New Special Order</h2>
 
   <h3>1. Customer</h3>
   <div class="toolbar">
     <input id="customerSearch" placeholder="Customer name, phone, or email" size="30">
-    <button onclick="searchCustomers()">Find customer</button>
+    <button id="alphaFindCustomer" onclick="searchCustomers()">Find customer</button>
     <button type="button" onclick="showNewCustomer()">New customer</button>
     <span id="selectedCustomer" class="pill">No customer selected</span>
   </div>
@@ -140,14 +140,14 @@
     <span style="font-size:12px;color:#9a3412">Adds it to the order now; finish details later.</span>
   </div>
   <div class="toolbar">
-    <button type="button" onclick="showItemEditor()">Add / search item</button>
+    <button id="alphaOpenItem" type="button" onclick="showItemEditor()">Add / search item</button>
     <button type="button" onclick="showCreateProduct()">New item</button>
   </div>
 
   <div id="itemEditor" style="display:none;border:1px solid #e5e7eb;border-radius:8px;padding:12px;margin:12px 0">
     <div class="toolbar">
       <input id="newProductSearch" placeholder="SKU, UPC, or description/name" size="36">
-      <button onclick="searchOrderProducts()">Find item</button>
+      <button id="alphaFindProduct" onclick="searchOrderProducts()">Find item</button>
       <span id="selectedProduct" class="pill">No product selected</span>
     </div>
     <div id="newProductResults"></div>
@@ -260,13 +260,13 @@
   <h3>3. Items added to this order</h3>
   <div id="stagedItems"><p style="color:#6b7280">No items added yet.</p></div>
   <div class="toolbar" style="margin-top:12px">
-    <button type="button" onclick="showItemEditor()">Add additional item</button>
+    <button id="alphaAddMore" type="button" onclick="showItemEditor()">Add additional item</button>
   </div>
 
   <h3>4. Save</h3>
   <div class="toolbar">
-    <button onclick="createOrder()">Save special order</button>
-    <button type="button" onclick="clearOrderForm()">Clear entire order</button>
+    <button id="alphaSaveOrder" onclick="createOrder()">Save special order</button>
+    <button id="alphaClearOrder" type="button" onclick="clearOrderForm()">Clear entire order</button>
   </div>
 </div>
 <div class="panel">
