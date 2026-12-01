@@ -1,18 +1,22 @@
 // Feature-local DOM binding. Caller supplies admitted shared operations; no network or session implementation.
 import {createScannerLookup} from './scanner-lookup.mjs';
+import {createPublicScannerLookup} from './scanner-public-lookup.mjs';
 export function mountScannerLookup(root,operations){
  const form=root.querySelector('#identifier-lookup'), input=root.querySelector('#scan-identifier'), status=root.querySelector('#lookup-status'), results=root.querySelector('#lookup-results'), mode=root.querySelector('#lookup-mode'), submit=form?.querySelector('button');
  if(!form||!input||!status||!results||!mode||!submit)return null;
- if(!operations || typeof operations.resolve!=='function'||typeof operations.verifySelection!=='function')return null;
- const lookup=createScannerLookup(operations);
+ const publicMode=typeof operations?.request==='function';
+ if(!publicMode && (!operations || operations.fixture!==true || typeof operations.resolve!=='function'||typeof operations.verifySelection!=='function'))return null;
+ const lookup=publicMode?createPublicScannerLookup(operations):createScannerLookup(operations);
+ const searchMode=root.querySelector('#scan-search-mode');
+ if(searchMode)searchMode.disabled=!publicMode;
  let epoch=0, disposed=false;
- const messages={INVALID:'Enter a valid identifier.',NO_MATCH:'No matching product.',INCOMPLETE:'Lookup could not be verified.',UNAVAILABLE:'Shared lookup unavailable. Try again after checking access.',AMBIGUOUS:'Multiple matches. Choose the exact product.',INACTIVE:'Product is inactive.',SELECTED:'Verified product selected.'};
+ const messages={INVALID:'Enter a valid search value.',DENIED:'Shared access denied. Check employee access.',ACTIVE_UNKNOWN:'Product identity verified, but active status is unavailable.',NO_MATCH:'No matching product.',INCOMPLETE:'Lookup could not be verified.',UNAVAILABLE:'Shared lookup unavailable. Try again after checking access.',AMBIGUOUS:'Choose the exact product from the results.',INACTIVE:'Product is inactive.',SELECTED:'Verified product selected.'};
  const render=(state)=>{
   if(!state||disposed)return;
   results.replaceChildren();status.textContent=messages[state.status]||'Lookup unavailable.';
   if(state.status==='AMBIGUOUS')for(const item of state.candidates){
    const button=root.createElement('button');button.type='button';button.className='hc-button hc-button--secondary';
-   button.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId)+(item.active?'':' (inactive)');
+   button.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId)+(item.active===false?' (inactive)':item.active===undefined?' (active status unknown)':'');
    const renderedEpoch=epoch;
    button.addEventListener('click',async()=>{if(disposed||renderedEpoch!==epoch)return;const g=++epoch;results.replaceChildren();status.textContent='Verifying selection…';const next=await lookup.select(item);if(g===epoch)render(next);});
    results.append(button);
@@ -26,9 +30,10 @@ export function mountScannerLookup(root,operations){
   }
  };
  const clear=()=>{epoch++;lookup.reset();results.replaceChildren();status.textContent='Ready to scan.';};
- const onSubmit=async e=>{e.preventDefault();const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
+ const onSubmit=async e=>{e.preventDefault();const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=publicMode?await lookup.search(input.value,{mode:searchMode?.value==='name'?'name':'identifier'}):await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
  const onKey=e=>{if(e.key==='Escape'){e.preventDefault();input.value='';clear();input.focus();}};
+ searchMode?.addEventListener('change',clear);
  form.addEventListener('submit',onSubmit);input.addEventListener('input',clear);input.addEventListener('keydown',onKey);
  input.disabled=false;submit.disabled=false;mode.textContent=operations.fixture===true?'FICTIONAL TEST DATA — no live access':'Shared Catalog lookup';status.textContent='Ready to scan.';
- return ()=>{disposed=true;clear();form.removeEventListener('submit',onSubmit);input.removeEventListener('input',clear);input.removeEventListener('keydown',onKey);input.disabled=true;submit.disabled=true;mode.textContent='Shared Catalog connection unavailable.';status.textContent='Lookup disabled.';};
+ return ()=>{disposed=true;clear();searchMode?.removeEventListener('change',clear);if(searchMode)searchMode.disabled=true;form.removeEventListener('submit',onSubmit);input.removeEventListener('input',clear);input.removeEventListener('keydown',onKey);input.disabled=true;submit.disabled=true;mode.textContent='Shared Catalog connection unavailable.';status.textContent='Lookup disabled.';};
 }
