@@ -42,14 +42,14 @@ jobs:
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProofIndex.js)" = 1da64d04c02827bc8d8878c2953fe018703ce1c2
       - uses: actions/checkout@v4
         with:
-          ref: d78dd37a03b8769c104187497098faff4cfc010b
+          ref: 9156aacd9b89f62232821304bbaf25184fc03286
           path: .security-source
           persist-credentials: false
       - name: Verify Security exact dependency blobs
         run: |
-          test "$(git -C .security-source rev-parse HEAD)" = d78dd37a03b8769c104187497098faff4cfc010b
-          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = 199eb32b501e579767f6c40432f3bb393389cf8a
-          test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 7fb453e35d109ca3142b687802fc08907caf2364
+          test "$(git -C .security-source rev-parse HEAD)" = 9156aacd9b89f62232821304bbaf25184fc03286
+          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = e889ae4d06d2f71cc2a81cc5500fc280352e605b
+          test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = bfdd5788a91112de6b4a83c83ba8b1c94daace55
       - uses: actions/checkout@v4
         with:
           ref: e4c6dd016b1fc15deba292f05637a8e7476d7980
