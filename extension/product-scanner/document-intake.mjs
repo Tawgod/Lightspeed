@@ -59,3 +59,17 @@ export function previewDocumentRows({rows,template}){
  }
  return {version:DOCUMENT_INTAKE_VERSION,status:'REVIEW_REQUIRED',documentType:t.documentType,templateName:t.name,requiresReview:true,lines};
 }
+
+// Header heuristics only. Suggestions never choose a column when multiple aliases match.
+export function suggestColumnMapping(headers){
+ if(!Array.isArray(headers)||headers.length>MAX_COLUMNS||!headers.every(literal))throw Error('INVALID_HEADERS');
+ const aliases={supplierSku:['supplier sku','vendor sku','item number','item no','supplier item number'],sku:['sku','product sku'],upc:['upc','barcode','upc code'],ean:['ean','ean code'],isbn:['isbn','isbn 13'],custom:['custom code','custom identifier'],description:['description','product description','item description','product name'],quantity:['quantity','qty','invoiced qty','ordered qty'],unitCost:['unit cost','unit price','cost each'],lineTotal:['line total','extended cost','extended price'],currency:['currency'],poReference:['po number','po reference','purchase order'],invoiceReference:['invoice number','invoice no'],orderReference:['order number','order reference'],tracking:['tracking number','tracking']};
+ const normalized=headers.map(h=>h.toLowerCase().trim().replace(/[._-]+/g,' ').replace(/\s+/g,' '));
+ const suggestions={},ambiguous=[];
+ for(const [field,names] of Object.entries(aliases)){
+  const hits=normalized.flatMap((h,i)=>names.includes(h)?[i]:[]);
+  if(hits.length===1)suggestions[field]=hits[0];
+  else if(hits.length>1)ambiguous.push({field,columns:hits});
+ }
+ return {suggestions,ambiguous,requiresReview:true};
+}
