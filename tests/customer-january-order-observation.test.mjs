@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createJanuaryOrderObservation} from '../services/lightspeed/januaryOrderObservation.js';
+import {createJanuaryOrderEvidence} from '../services/lightspeed/januaryOrderEvidence.js';
+const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const scope={tenant:'fixture',environment:'test',location:'outlet',sourceRef:'fixture',revision:'r1'}, authority={binding:'fixture',scope};
+const now=Date.parse('2026-12-01T12:00:00.000Z'), observedAt=new Date(now-1000).toISOString();
+const ids={C1:'0001',C2:'0002',S1:'0009'};
+function setup({receiptPatch={},mappingPatch={},linePatch={},allow=true}={}){
+ const readObservation=createJanuaryOrderObservation({fingerprint:hash,clock:()=>now,
+ readReceipt:async q=>({...q,verified:true,sourceRevision:'vendor-1',observedAt,complete:true,balanceBasis:'balance',...receiptPatch}),
+ resolveCanonical:async q=>({...q,verified:true,canonicalId:ids[q.providerId],...mappingPatch}),
+ readSaleLines:async q=>({...q,verified:true,complete:true,lines:[{lineId:'L1',productId:'P',variantId:'V1',quantity:'2',unit:'each'},{lineId:'L2',productId:'P',variantId:'V2',quantity:'1',unit:'each'}],...linePatch})});
+ const adapters=createJanuaryOrderEvidence({fingerprint:hash,readObservation,readMapping:async q=>({...q,verified:true,providerId:Object.keys(ids).find(k=>ids[k]===q.canonicalId)}),authorizeProjection:async()=>allow});
+ return (operation,input,raw)=>adapters.admissions[operation]({operation,input,raw,authority});
+}
+const customer={data:{id:'C1',name:'Same Name',email:'private@example.invalid'}},sale={data:{id:'S1',customer_id:'C1',status:'OPEN'}},credit={data:{customer_id:'C1',amount:'0.00',currency:'USD'}};
+test('derive minimal customer from exact raw row and current reverse mapping',async()=>{const r=await setup()('customer.read',{id:'0001'},customer);assert.deepEqual(r.data,{customerId:'0001',name:'Same Name'});assert.equal(r.complete,true)});
+test('same-name candidates, incomplete coverage and zero preserved in IDs',async()=>{const r=await setup({receiptPatch:{complete:false}})('customer.search',{q:'Same',limit:2},[customer.data,{id:'C2',name:'Same Name'}]);assert.equal(r.complete,false);assert.deepEqual(r.data.map(x=>x.customerId),['0001','0002'])});
+test('receipt must match raw digest, query, source, scope and freshness',async()=>{for(const receiptPatch of [{rawDigest:'bad'},{input:{id:'0002'}},{sourceRevision:null},{scope:{...scope,revision:'r0'}},{observedAt:new Date(now+1000).toISOString()},{observedAt:new Date(now-300001).toISOString()},{verified:false}])await assert.rejects(setup({receiptPatch})('customer.read',{id:'0001'},customer))});
+test('no guessed mapping, wrong target, duplicate candidates or missing name',async()=>{for(const mappingPatch of [{verified:false},{providerId:'C2'},{canonicalId:'0002'},{scope:{...scope,location:'other'}}])await assert.rejects(setup({mappingPatch})('customer.read',{id:'0001'},customer));await assert.rejects(setup()('customer.search',{q:'Same',limit:2},[customer.data,customer.data]));await assert.rejects(setup()('customer.read',{id:'0001'},{data:{id:'C1',first_name:'Same'}}))});
+test('verified zero requires source-backed balance basis and currency',async()=>{const r=await setup()('customer.credit',{id:'0001'},credit);assert.deepEqual(r.data.balance,{amount:'0.00',currency:'USD',basis:'balance'});for(const patch of [{balanceBasis:null},{complete:false}]){const a=await setup({receiptPatch:patch})('customer.credit',{id:'0001'},credit);assert.equal(a.complete,false);assert.equal(a.data.balance,null)}const a=await setup()('customer.credit',{id:'0001'},{data:{customer_id:'C1',amount:'0.00'}});assert.equal(a.data.balanceStatus,'UNKNOWN')});
+test('credit conflicts and missing association denied',async()=>{for(const row of [{customer_id:'C1',amount:'0.00',balance:'1.00',currency:'USD'},{amount:'0.00',currency:'USD'},{customer_id:'C1',customer:{id:'C2'},amount:'0.00',currency:'USD'}])await assert.rejects(setup()('customer.credit',{id:'0001'},{data:row}))});
+test('sale search checks raw exact invoice, customer and state',async()=>{const raw=[{...sale.data,invoice_number:'00007',state:'OPEN'}];const r=await setup()('sale.search',{customerId:'0001',invoiceNumber:'00007',state:'OPEN',limit:5},raw);assert.equal(r.data[0].invoiceNumber,'00007');await assert.rejects(setup()('sale.search',{invoiceNumber:'7',limit:5},raw));await assert.rejects(setup()('sale.search',{customerId:'0002',limit:5},raw))});
+test('sale lines require independent exact receipt proof and retain variants',async()=>{const r=await setup()('sale.read',{id:'0009'},sale);assert.deepEqual(r.data.lines.map(x=>x.variantId),['V1','V2']);for(const linePatch of [{rawDigest:'wrong'},{sourceRevision:'wrong'},{providerSaleId:'wrong'},{verified:false}])await assert.rejects(setup({linePatch})('sale.read',{id:'0009'},sale));const a=await setup({linePatch:{complete:false}})('sale.read',{id:'0009'},sale);assert.equal(a.complete,false)});
+test('fulfillment single page remains incomplete, no inferred pickup',async()=>{const raw=[{id:'F1',saleId:'S1',state:'COMPLETE',raw:{id:'F1',sale_id:'S1',status:'COMPLETE',picked_up:'3'}}];const r=await setup()('fulfillment.read',{id:'0009'},raw);assert.equal(r.complete,false);assert.equal(r.data[0].pickedUpQuantity,null);await assert.rejects(setup()('fulfillment.read',{id:'0009'},[{...raw[0],raw:{id:'F1',status:'COMPLETE'}}]))});
+test('whole projection authority still required',async()=>{await assert.rejects(setup({allow:false})('customer.read',{id:'0001'},customer))});
