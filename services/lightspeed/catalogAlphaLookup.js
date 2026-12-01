@@ -8,24 +8,31 @@ const operations=new Set(['catalog.lookup','catalog.name','catalog.selection']);
 const scopeOf=s=>Object.freeze(Object.fromEntries(keys.map(k=>[k,s[k]])));
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const frozenTree=x=>x===null||typeof x!=='object'||(Object.isFrozen(x)&&Object.values(x).every(frozenTree));
+// Core constructs this adapter per request. Share ONLY the immutable resolver
+// with other instances using the SAME stable trusted source callback. Weak keys
+// isolate independent source readers and allow their caches to be collected.
+// One current index per reader; use a stable reader per admitted base scope.
+const resolverCaches=new WeakMap();
 // readCurrent independently verifies an immutable current snapshot on each call.
 // The SAME object and observation time must remain bound to a revision.
 // authorizeProjection is the approved whole-set field/target authority.
 export function createCatalogAlphaLookup({readCurrent,authorizeProjection}={}){
  if(typeof readCurrent!=='function'||typeof authorizeProjection!=='function')throw TypeError('Trusted source and projection callbacks required');
- let cache=null;
+ let shared=resolverCaches.get(readCurrent);
+ if(!shared){shared={entry:null};resolverCaches.set(readCurrent,shared)}
  async function current(scope){
   if(scope?.environment!=='test'||!same(scope,scope))return null;
   try{
    const e=await readCurrent(scopeOf(scope));
    if(e?.verified!==true||!same(scope,e.snapshot)||!instant(e.observedAt))return null;
+   const cache=shared.entry;
    if(cache&&same(cache.scope,scope)){
     if(cache.snapshot!==e.snapshot||cache.observedAt!==e.observedAt)return null;
     return cache;
    }
    if(!frozenTree(e.snapshot))return null;
    const entry=Object.freeze({scope:scopeOf(scope),snapshot:e.snapshot,observedAt:e.observedAt,lookup:createJanuaryCatalogLookup(e.snapshot)});
-   cache=entry;
+   shared.entry=entry;
    return entry;
   }catch{return null}
  }
