@@ -1,7 +1,8 @@
 // Feature-local DOM binding. Caller supplies admitted shared operations; no network or session implementation.
 import {createScannerLookup} from './scanner-lookup.mjs';
 export function mountScannerLookup(root,operations){
- const form=root.querySelector('#identifier-lookup'), input=root.querySelector('#scan-identifier'), status=root.querySelector('#lookup-status'), results=root.querySelector('#lookup-results'), mode=root.querySelector('#lookup-mode'), submit=form.querySelector('button');
+ const form=root.querySelector('#identifier-lookup'), input=root.querySelector('#scan-identifier'), status=root.querySelector('#lookup-status'), results=root.querySelector('#lookup-results'), mode=root.querySelector('#lookup-mode'), submit=form?.querySelector('button');
+ if(!form||!input||!status||!results||!mode||!submit)return null;
  if(!operations || typeof operations.resolve!=='function'||typeof operations.verifySelection!=='function')return null;
  const lookup=createScannerLookup(operations);
  let epoch=0, disposed=false;
@@ -12,14 +13,15 @@ export function mountScannerLookup(root,operations){
   if(state.status==='AMBIGUOUS')for(const item of state.candidates){
    const button=root.createElement('button');button.type='button';button.className='hc-button hc-button--secondary';
    button.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId)+(item.active?'':' (inactive)');
-   button.addEventListener('click',async()=>{const g=++epoch;results.replaceChildren();status.textContent='Verifying selection…';const next=await lookup.select(item);if(g===epoch)render(next);});
+   const renderedEpoch=epoch;
+   button.addEventListener('click',async()=>{if(disposed||renderedEpoch!==epoch)return;const g=++epoch;results.replaceChildren();status.textContent='Verifying selection…';const next=await lookup.select(item);if(g===epoch)render(next);});
    results.append(button);
   }
   if(state.status==='SELECTED'){
    const item=state.selected, p=root.createElement('p');p.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId);results.append(p);
    if(typeof operations.openProductManager==='function'){
     const button=root.createElement('button');button.type='button';button.className='hc-button';button.textContent='Open Product Manager';
-    const g=epoch;button.addEventListener('click',async()=>{if(g!==epoch||disposed)return;button.disabled=true;try{await operations.openProductManager({productId:item.productId,variantId:item.variantId});}catch{if(g===epoch&&!disposed)status.textContent='Product Manager unavailable.';}finally{if(g===epoch&&!disposed)button.disabled=false;}});results.append(button);
+    const g=epoch;button.addEventListener('click',async()=>{if(g!==epoch||disposed||button.disabled)return;button.disabled=true;try{await operations.openProductManager({productId:item.productId,variantId:item.variantId});}catch{if(g===epoch&&!disposed)status.textContent='Product Manager unavailable.';}finally{if(g===epoch&&!disposed)button.disabled=false;}});results.append(button);
    }
   }
  };
