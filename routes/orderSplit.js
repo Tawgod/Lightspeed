@@ -242,16 +242,45 @@ export function mountSplitSharedReview({root,get}={}) {
   const status=node('p'), credit=node('p','Customer credit: not reviewed'), lines=node('div');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   credit.setAttribute('aria-live','polite');
+  const combine=node('fieldset'), combineOptions=node('div'), base=node('select'), combineSummary=node('p');
+  combine.append(node('legend','Manual combine — selection preview'),node('p','Choose only the orders to review, then identify the base order. Eligibility and transaction values are not verified.'),combineOptions,label('Base order',base),combineSummary);
   const actions=node('div');
   for(const text of ['Recall to Register','Partial Pickup','Combine selected orders','Transfer deposit to credit']){
     const b=node('button',text);b.type='button';b.disabled=true;actions.append(b);
   }
-  root.replaceChildren(heading,notice,form,status,label('Customer',customer),customerLabel,label('Order',sale),credit,lines,actions);
-  let generation=0, destroyed=false, searchResult=null, orderResult=null, selectedCustomer=null;
+  root.replaceChildren(heading,notice,form,status,label('Customer',customer),customerLabel,label('Order',sale),credit,lines,combine,actions);
+  let generation=0, destroyed=false, searchResult=null, orderResult=null, selectedCustomer=null, combineIds=new Set(), baseId='';
   const active=seq=>!destroyed&&seq===generation;
   const resetSelect=(select,text)=>{const o=node('option',text);o.value='';select.replaceChildren(o);select.value='';select.disabled=true;};
   const option=(select,value,text)=>{const o=node('option',text);o.value=value;select.append(o);};
-  const clearOrders=()=>{selectedCustomer=null;orderResult=null;customerLabel.textContent='Select a customer';resetSelect(sale,'Select order');credit.textContent='Customer credit: not reviewed';lines.replaceChildren();};
+  const clearCombine=()=>{combineIds=new Set();baseId='';combineOptions.replaceChildren();resetSelect(base,'Select base order');combineSummary.textContent='Select a customer to review candidate orders.';};
+  const updateCombine=()=>{
+    const orders=orderResult?.orders??[];
+    if(!combineIds.has(baseId))baseId='';
+    resetSelect(base,'Select base order');
+    for(const o of orders.filter(o=>combineIds.has(o.saleId)))option(base,o.saleId,o.invoiceNumber??o.saleId);
+    base.disabled=combineIds.size<2;
+    if(base.disabled)baseId='';
+    base.value=baseId;
+    const selected=orders.filter(o=>combineIds.has(o.saleId)).map(o=>o.invoiceNumber??o.saleId);
+    const untouched=orders.filter(o=>!combineIds.has(o.saleId)).map(o=>o.invoiceNumber??o.saleId);
+    combineSummary.textContent='Selected: '+(selected.join(', ')||'none')+'. Unselected visible orders: '+(untouched.join(', ')||'none')+'. '+(baseId?'Base: '+(orders.find(o=>o.saleId===baseId)?.invoiceNumber??baseId)+'. ':'Select at least two orders and a base. ')+(orderResult?.complete?'':'Order coverage incomplete. ')+'Review only; no orders will change.';
+  };
+  const showCombine=r=>{
+    combineOptions.replaceChildren();
+    for(const o of r.orders){
+      const checkbox=node('input');checkbox.type='checkbox';checkbox.value=o.saleId;
+      checkbox.addEventListener('change',()=>{
+        if(destroyed||orderResult!==r)return;
+        if(checkbox.checked)combineIds.add(o.saleId);else combineIds.delete(o.saleId);
+        updateCombine();
+      });
+      combineOptions.append(label((o.invoiceNumber??o.saleId)+' — '+(o.state??o.status??'Status unavailable'),checkbox));
+    }
+    updateCombine();
+  };
+  base.addEventListener('change',()=>{if(destroyed)return;baseId=combineIds.size>=2&&combineIds.has(base.value)?base.value:'';updateCombine();});
+  const clearOrders=()=>{clearCombine();selectedCustomer=null;orderResult=null;customerLabel.textContent='Select a customer';resetSelect(sale,'Select order');credit.textContent='Customer credit: not reviewed';lines.replaceChildren();};
   const clearAll=()=>{searchResult=null;resetSelect(customer,'Select customer');clearOrders();};
   const message=e=>({SESSION_REQUIRED:'Session required. Sign in through the shared employee session.',FORBIDDEN:'Access denied. Ask a manager if access is needed.',REVISION_CHANGED:'Order information changed. Search again.',IDENTITY_MISMATCH:'Order identity could not be verified. Search again.',INVALID_QUERY:'Enter a valid customer name.',INVALID_SHARED_RESPONSE:'Shared response could not be verified.'})[e?.code]||'Shared information unavailable. Try again when service is available.';
   const invalidate=e=>{clearAll();status.textContent=message(e);};
@@ -295,6 +324,7 @@ export function mountSplitSharedReview({root,get}={}) {
         credit.textContent='Customer credit: unavailable';
       }
       sale.disabled=!r.orders.length;
+      showCombine(r);
     }catch(e){if(active(seq))invalidate(e);}
   }
   async function selectOrder(id){
@@ -334,12 +364,16 @@ export function renderSplitSharedReviewFixture(){
   const data={
     '/api/hc/v1/customers/fixture-a':{customerId:'fixture-a',name:'Alex Example'},
     '/api/hc/v1/customers/fixture-b':{customerId:'fixture-b',name:'Alex Example'},
-    '/api/hc/v1/sales/search?customerId=fixture-a&limit=100':[{saleId:'fixture-0012',customerId:'fixture-a',invoiceNumber:'0012',state:'pending'}],
+    '/api/hc/v1/sales/search?customerId=fixture-a&limit=100':[{saleId:'fixture-0012',customerId:'fixture-a',invoiceNumber:'0012',state:'pending'},{saleId:'fixture-0013',customerId:'fixture-a',invoiceNumber:'0013',state:'parked'},{saleId:'fixture-0014',customerId:'fixture-a',invoiceNumber:'0014',state:'pending'}],
     '/api/hc/v1/sales/search?customerId=fixture-b&limit=100':[],
     '/api/hc/v1/customers/fixture-a/credit':{customerId:'fixture-a',balanceStatus:'VERIFIED',balance:{amount:'0.00',currency:'USD',basis:'balance'},...source},
     '/api/hc/v1/customers/fixture-b/credit':{customerId:'fixture-b',balanceStatus:'UNAVAILABLE',balance:null,...source},
     '/api/hc/v1/sales/fixture-0012':{saleId:'fixture-0012',customerId:'fixture-a',status:'pending',...source,lines:[{lineId:'0001',productId:'Model-Kit',variantId:null,quantity:'3',unit:'each'}]},
-    '/api/hc/v1/sales/fixture-0012/fulfillments':[{fulfillmentId:'fixture-f1',saleId:'fixture-0012',status:'COMPLETE',pickedUpQuantity:'1',unit:'each',...source}]
+    '/api/hc/v1/sales/fixture-0012/fulfillments':[{fulfillmentId:'fixture-f1',saleId:'fixture-0012',status:'COMPLETE',pickedUpQuantity:'1',unit:'each',...source}],
+    '/api/hc/v1/sales/fixture-0013':{saleId:'fixture-0013',customerId:'fixture-a',status:'parked',...source,lines:[{lineId:'0002',productId:'Brush-Set',variantId:null,quantity:'1',unit:'each'}]},
+    '/api/hc/v1/sales/fixture-0013/fulfillments':[],
+    '/api/hc/v1/sales/fixture-0014':{saleId:'fixture-0014',customerId:'fixture-a',status:'pending',...source,lines:[{lineId:'0003',productId:'Paint-Set',variantId:null,quantity:'2',unit:'each'}]},
+    '/api/hc/v1/sales/fixture-0014/fulfillments':[]
   };
   return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Split / Recall — shared review fixture</title><style>body{font:16px system-ui,sans-serif;margin:20px;color:#18334c}button,input,select{font:inherit;padding:8px;margin:4px}label{display:block;margin:8px 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px;border-bottom:1px solid #cbd5e1}button:disabled{opacity:.65}</style><p><strong>FICTIONAL TEST — no actual customer data or Register navigation</strong></p><main id="review"></main><script>'+
     createSplitSharedReadConsumer.toString()+'\n'+mountSplitSharedReview.toString()+'\nconst data='+JSON.stringify(data).replaceAll('<','\\u003c')+';\n'+
