@@ -26,3 +26,15 @@ button:disabled{background:#b3bbc2;color:#35404a;cursor:not-allowed}
 #original{display:none}#warnings{color:#a33}.hint{color:#657384;font-size:12px}
 #create-preview{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f7f6;border:1px solid #9fc8c3;border-radius:6px;padding:12px;max-height:260px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace}
 @media(max-width:900px){main{grid-template-columns:1fr}section{max-height:none}}
+
+/* Scanner-owned layout; reuse existing hc-beta semantic tokens. */
+.hc-ui header{background:var(--hc-header);color:var(--hc-on-primary)}
+.hc-ui main{gap:16px;padding:16px;max-width:1500px;margin:auto}
+.hc-ui main>section{max-height:none;overflow:visible}
+.hc-ui .scanner-lookup-panel{grid-column:1/-1}
+.hc-ui .scanner-lookup-panel form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.hc-ui .scanner-lookup-panel form label{grid-column:1/-1;margin:0}
+.hc-ui .scanner-lookup-panel input,.hc-ui .scanner-lookup-panel button{min-height:44px;margin:0}
+.hc-ui #lookup-results{overflow-wrap:anywhere}
+@media(max-width:900px){.hc-ui main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.hc-ui .scanner-lookup-panel form{grid-template-columns:minmax(0,1fr)}}
