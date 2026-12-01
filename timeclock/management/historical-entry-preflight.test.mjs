@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildHistoricalEntryPreflight as build,interpretHistoricalEntryPreflight as interpret} from './historical-entry-preflight.mjs';
+const p={employeeId:'9223372036854775807',clockIn:'2027-01-04T15:00:00.000001Z',clockOut:'2027-01-04T23:30:00.000001Z',reason:' historical entry '};
+const observedAt='2027-01-07T15:00:00Z';
+const row={employee_exists:true,employee_active:true,overlaps:false,payroll_locked:false};
+const result=r=>({rowCount:1,rows:[r]});
+test('exact canonical ID, UTC microseconds, mandatory reason and no automatic break',()=>{const r=build(p,{observedAt});assert.deepEqual(r.query.values,[p.employeeId,p.clockIn,p.clockOut]);assert.equal(r.proposal.reason,'historical entry');assert.equal(r.proposal.breakMinutes,0);assert.match(r.query.text,/id=\$1::bigint/);assert.ok(!r.query.text.includes(p.employeeId));});
+test('historical end cannot exceed server observation; explicit unpaid break bounded',()=>{assert.equal(build({...p,breakMinutes:30},{observedAt}).proposal.breakMinutes,30);for(const n of [-1,511,1.5,'30'])assert.throws(()=>build({...p,breakMinutes:n},{observedAt}));assert.throws(()=>build(p,{observedAt:p.clockIn}));});
+test('overlap uses half-open intervals and unbounded open entries',()=>{const q=build(p,{observedAt}).query.text;assert.match(q,/te\.clock_in<b\.end_at/);assert.match(q,/te\.clock_out IS NULL OR te\.clock_out>b\.start_at/);assert.doesNotMatch(q,/NOW\(\)/i);});
+test('locked workweek scope is conservatively expanded Sunday to next Sunday in Central Time',()=>{const q=build(p,{observedAt}).query.text;assert.match(q,/p\.locked_at IS NOT NULL/);assert.match(q,/p\.end_date\+\(7-EXTRACT\(DOW FROM p\.end_date\)::int\)/);assert.match(q,/p\.start_date-EXTRACT\(DOW FROM p\.start_date\)::int/);assert.equal(q.match(/America\/Chicago/g).length,2);});
+test('clear observation remains preview only; combined issues block',()=>{assert.deepEqual(interpret(result(row)),{status:'preview'});assert.deepEqual(interpret(result({...row,employee_active:false,overlaps:true,payroll_locked:true})),{status:'blocked',issues:['EMPLOYEE_INACTIVE_REVIEW','OVERLAP','PAYROLL_LOCKED']});assert.deepEqual(interpret(result({...row,employee_exists:false,employee_active:false})),{status:'blocked',issues:['EMPLOYEE_MISSING']});});
+test('missing or malformed evidence never clears preflight',()=>{for(const r of [undefined,{rowCount:0,rows:[]},result({...row,overlaps:'false'}),result({...row,employee_exists:false}),result({...row,extra:1}),{rowCount:1,rows:[row,row]}])assert.deepEqual(interpret(r),{status:'unavailable'});});
