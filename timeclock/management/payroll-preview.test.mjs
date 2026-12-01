@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {previewPayroll as p} from './payroll-preview.mjs';
-const params={employeeId:'42',startDate:'2027-01-01',endDate:'2027-01-15',cutoverDate:'2027-01-07'};
-const records=()=>Array.from({length:21},(_,i)=>{const d=new Date(Date.UTC(2026,11,27+i)).toISOString().slice(0,10);return {employeeId:'42',date:d,source:d<'2027-01-07'?'RMS':'TIMECLOCK',workedMinutes:0,approvedPtoMinutes:0,reconciled:true};});
+const params={employeeId:'42',startDate:'2027-01-01',endDate:'2027-01-15'};
+const records=()=>Array.from({length:21},(_,i)=>{const d=new Date(Date.UTC(2026,11,27+i)).toISOString().slice(0,10);return {employeeId:'42',date:d,workedMinutes:0,approvedPtoMinutes:0,reconciled:true};});
 const run=(days)=>p({...params,days});
 test('explicit zero coverage produces zero preview',()=>{const r=run(records());assert.equal(r.status,'preview');assert.equal(r.workedMinutes,0);assert.equal(r.allocations.length,15);});
 test('missing coverage never inferred zero',()=>{const r=run(records().slice(1));assert.equal(r.status,'incomplete');assert.deepEqual(r.missingDates,['2026-12-27']);assert.equal(r.workedMinutes,undefined);});
-test('RMS and Timeclock share one 40-hour workweek',()=>{const a=records();for(const row of a)if(row.date>='2027-01-03'&&row.date<='2027-01-08')row.workedMinutes=480;const r=run(a);assert.equal(r.workedMinutes,2880);assert.equal(r.regularMinutes,2400);assert.equal(r.overtimeMinutes,480);assert.equal(r.allocations.find(x=>x.date==='2027-01-08').overtimeMinutes,480);});
+test('manual and ordinary Timeclock entries share one 40-hour workweek after daily aggregation',()=>{const a=records();for(const row of a)if(row.date>='2027-01-03'&&row.date<='2027-01-08')row.workedMinutes=480;const r=run(a);assert.equal(r.workedMinutes,2880);assert.equal(r.regularMinutes,2400);assert.equal(r.overtimeMinutes,480);assert.equal(r.allocations.find(x=>x.date==='2027-01-08').overtimeMinutes,480);});
 test('previous period hours count toward first week threshold but not report totals',()=>{const a=records();for(const row of a)if(row.date>='2026-12-27'&&row.date<='2027-01-02')row.workedMinutes=480;const r=run(a);assert.equal(r.workedMinutes,960);assert.equal(r.overtimeMinutes,960);});
 test('PTO does not count toward worked-hour overtime',()=>{const a=records();for(const row of a)if(row.date>='2027-01-03'&&row.date<='2027-01-07')row.workedMinutes=480;a.find(x=>x.date==='2027-01-08').approvedPtoMinutes=480;const r=run(a);assert.equal(r.overtimeMinutes,0);assert.equal(r.approvedPtoMinutes,480);assert.equal(r.workedMinutes,2400);});
-test('duplicate, wrong source, mixed employee, invalid minutes, unreconciled denied',()=>{for(const change of [a=>a.push({...a[0]}),a=>a[0].source='TIMECLOCK',a=>a[0].employeeId='43',a=>a[0].workedMinutes=-1,a=>a[0].reconciled=false]){const a=records();change(a);assert.throws(()=>run(a));}});
+test('duplicate, external source, mixed employee, invalid minutes, unreconciled denied',()=>{for(const change of [a=>a.push({...a[0]}),a=>a[0].source='RMS',a=>a[0].employeeId='43',a=>a[0].workedMinutes=-1,a=>a[0].reconciled=false]){const a=records();change(a);assert.throws(()=>run(a));}});
 test('future week hours do not leak into selected period',()=>{const a=records();a.find(x=>x.date==='2027-01-16').workedMinutes=480;assert.equal(run(a).workedMinutes,0);});
 test('invalid semimonthly period rejected',()=>assert.throws(()=>p({...params,endDate:'2027-01-14',days:records()})));
