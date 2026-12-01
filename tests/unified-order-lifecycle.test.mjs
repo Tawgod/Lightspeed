@@ -154,6 +154,7 @@ test('Alpha dispatch requires current shared session and operation authorization
 });
 test('Alpha fails closed on missing service, read revocation and unknown mutation outcome',async()=>{
   const opts={scope:{environment:'isolated-alpha'},session:async()=>({opaque:true}),authorize:async()=>true};
+  opts.allowOrderWrites=true;
   const read={operation:'customerCredit',method:'GET',request:{},input:{id:'001'}};
   assert.equal((await alpha(opts).dispatch(read)).status,503);
   let checks=0;
@@ -167,4 +168,22 @@ test('Alpha fails closed on missing service, read revocation and unknown mutatio
   const p=await alpha({...opts,services:{orderCreate:async()=>({status:'VERIFIED',receiptId:'R01'})}}).dispatch(write);
   assert.equal(p.status,200);assert.equal(p.body.receiptId,'R01');
   assert.equal((await alpha(opts).dispatch({...write,operation:'payment'})).status,404);
+});
+
+test('Alpha mutation enablement is explicit and authorized intent is immutable',async()=>{
+  let calls=0;
+  const opts={scope:{environment:'isolated-alpha'},session:async()=>({opaque:true}),authorize:async()=>true,services:{orderCreate:async()=>{calls++;return {status:'VERIFIED',receiptId:'R01'}}}};
+  const write={operation:'orderCreate',method:'POST',request:{},input:{id:'001'}};
+  assert.equal((await alpha(opts).dispatch(write)).status,423);
+  assert.equal(calls,0);
+  const input={id:'001',items:[{quantity:2}]};
+  const a=alpha({...opts,allowOrderWrites:true,authorize:async(context,intent)=>{input.items[0].quantity=9;return true},services:{orderCreate:async(context,intent)=>{
+    assert.equal(intent.input.items[0].quantity,2);
+    assert.ok(Object.isFrozen(intent.input.items[0]));
+    return {status:'VERIFIED',receiptId:'R02'};
+  }}});
+  assert.equal((await a.dispatch({...write,input})).status,200);
+  assert.equal((await a.dispatch({...write,input:{quantity:Infinity}})).status,400);
+  const read=alpha({...opts,services:{customerSearch:async()=>({status:'COMPLETE'})}});
+  assert.equal((await read.dispatch({operation:'customerSearch',method:'GET',request:{}})).status,503);
 });
