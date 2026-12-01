@@ -116,3 +116,12 @@ export function createJanuaryOrderEvidence({fingerprint,readMapping,readObservat
   }
   return Object.freeze({admissions:Object.freeze(Object.fromEntries(admissionOps.map(op=>[op,q=>{require(q.operation===op);return admit(q)}]))),mappings:Object.freeze(Object.fromEntries(mappingOps.map(op=>[op,q=>{require(q.operation===op);return map(q)}])))});
 }
+
+// Bridge to the existing flat Security request-bound projection callback.
+// The host constructs this once per request with the same bound authority used
+// by Core. No session lookup, policy loading, or alternative decision here.
+export function createJanuaryOrderEvidenceForRequest({requestAuthority,...dependencies}={}){
+  if(typeof requestAuthority?.authorizeProjection!=='function'||Object.hasOwn(dependencies,'authorizeProjection'))throw TypeError('One request-bound projection authority required');
+  const authorize=requestAuthority.authorizeProjection.bind(requestAuthority);
+  return createJanuaryOrderEvidence({...dependencies,authorizeProjection:({authority,operation,input,projection})=>authorize({authority,operation,input,...projection})});
+}
