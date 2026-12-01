@@ -49,3 +49,56 @@ export function prepareSharedPoLabels({poId,poEnvelope,selections,settings={}}={
  });
  return buildLabelPrintRequest({...settings,sourceId:poId,items});
 }
+
+ // Feature-level orchestration only. readShared(path) is the existing approved
+ // shared session/transport supplied by the composition owner, not a new client.
+ // The PO reference must already be canonical (not an unverified Chrome hint).
+export async function prepareSelectedSharedLabels({readShared,selections,settings={}}={}){
+ if(typeof readShared!=='function'||!Array.isArray(selections)||!selections.length||selections.length>100)fail('Shared reader and bounded selection required');
+ const seen=new Set();
+ for(const s of selections){
+  if(!id(s?.productId)||!(s.variantId===null||id(s.variantId))||!Number.isSafeInteger(s.qty)||s.qty<0||s.qty>1000)fail('Invalid selected product');
+  const key=JSON.stringify([s.productId,s.variantId]);
+  if(seen.has(key))fail('Duplicate selected product');
+  seen.add(key);
+ }
+ const prepared=[];
+ let revision;
+ for(const s of selections){
+  if(!s.qty)continue;
+  const envelope=await readShared('/api/hc/v1/products/'+s.productId+'?variantId='+(s.variantId??''));
+  productItem(envelope,s,revision);
+  revision=envelope.revision;
+  prepared.push({...s,envelope});
+ }
+ return prepareSharedProductLabels({selections:prepared,settings});
+}
+export async function prepareSelectedSharedPoLabels({readShared,poId,selections,ordinaryOnlyConfirmed=false,settings={}}={}){
+ if(typeof readShared!=='function'||!id(poId)||ordinaryOnlyConfirmed!==true||!Array.isArray(selections)||!selections.length||selections.length>100)fail('Explicit ordinary-label selection and canonical PO required');
+ const requested=new Set();
+ for(const s of selections){
+  if(!id(s?.lineId)||requested.has(s.lineId)||!Number.isSafeInteger(s.qty)||s.qty<0||s.qty>1000||s.soQty!==undefined&&s.soQty!==0||s.customerName)fail('Invalid ordinary PO selection');
+  requested.add(s.lineId);
+ }
+ const poEnvelope=await readShared('/api/hc/v1/purchase-orders/'+poId);
+ const po=read(poEnvelope);
+ if(po.poId!==poId||!Array.isArray(po.lines))fail('Exact PO required');
+ const lines=new Map();
+ for(const l of po.lines){
+  if(!id(l.lineId)||lines.has(l.lineId)||!id(l.productId)||!(l.variantId===null||id(l.variantId)))fail('Unresolved PO line identity');
+  lines.set(l.lineId,l);
+ }
+ for(const s of selections)if(!lines.has(s.lineId))fail('Invalid PO selection');
+ const cache=new Map(),prepared=[];
+ for(const s of selections){
+  if(!s.qty)continue;
+  const l=lines.get(s.lineId),key=JSON.stringify([l.productId,l.variantId]);
+  if(!cache.has(key)){
+   const envelope=await readShared('/api/hc/v1/products/'+l.productId+'?variantId='+(l.variantId??''));
+   productItem(envelope,l,poEnvelope.revision);
+   cache.set(key,envelope);
+  }
+  prepared.push({...s,envelope:cache.get(key)});
+ }
+ return prepareSharedPoLabels({poId,poEnvelope,selections:prepared,settings});
+}
