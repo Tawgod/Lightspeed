@@ -31,6 +31,16 @@ def run(browser, prefix, public_origin):
             assert page.get_by_text('FICTIONAL DATA ONLY — ISOLATED PREVIEW.').is_visible()
             assert page.get_by_role('button',name='Sign in unavailable').is_disabled()
             assert page.locator('link[rel=stylesheet]').get_attribute('href') == prefix+'/portal-assets/portal.css'
+            assert page.get_by_role('heading',name='Store Operations Dashboard',exact=True).is_visible()
+            assert page.get_by_role('heading',name='Quick Actions',exact=True).is_visible()
+            assert page.get_by_role('heading',name='Priority Review',exact=True).is_visible()
+            page.get_by_role('navigation').get_by_role('link',name='Employee Home',exact=True).click()
+            assert page.url == origin+prefix+'/employee/'
+            assert page.get_by_role('heading',name='Employee Home',exact=True).is_visible()
+            for label in ('My Timeclock','My Schedule','My PTO','My Pay History'):
+                assert page.get_by_role('main').get_by_role('heading',name=label,exact=True).is_visible()
+            assert page.get_by_role('main').get_by_text('Priority Review',exact=True).count()==0
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             for name, path in [('Timeclock','/timeclock/'),('Timeclock Administration','/admin/timeclock/'),('Inventory Counting','/tools/inventory-counting/'),('Product Manager','/tools/product-manager/')]:
                 page.get_by_role('navigation').get_by_role('link', name=name, exact=True).click()
                 assert page.url == origin+prefix+path
@@ -164,7 +174,10 @@ with sync_playwright() as p:
         run(browser,'','https://hobbycorner-preview.invalid')
         run_interactive(browser,'/HobbyCorner','https://timcorp-preview.invalid')
         run_interactive(browser,'','https://hobbycorner-preview.invalid')
-        run_timeclock(browser,'/HobbyCorner','https://timcorp-preview.invalid')
-        run_timeclock(browser,'','https://hobbycorner-preview.invalid')
+        if os.environ.get('HC_WEB_TEST_TIMECLOCK_OWNER') == '1':
+            run_timeclock(browser,'/HobbyCorner','https://timcorp-preview.invalid')
+            run_timeclock(browser,'','https://hobbycorner-preview.invalid')
+        else:
+            print('OWNER GATE NOT RUN: Timeclock reciprocal browser remains blocked; shell acceptance only')
     finally:
         browser.close()

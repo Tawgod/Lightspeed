@@ -130,3 +130,18 @@ for(const basePath of ['/HobbyCorner','']){
   assert.match(await(await get('/downloads/')).text(),/Employee PIN sign-in required/);
  });
 }
+
+for(const basePath of ['/HobbyCorner','']){
+ test('separate store and employee dashboards '+(basePath||'/'),async t=>{
+  const server=createPortalServer({publicOrigin:'https://example.invalid',basePath,fixtureOnly:true});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const get=path=>fetch('http://127.0.0.1:'+server.address().port+basePath+path);
+  const home=await(await get('/')).text(),employee=await(await get('/employee/')).text();
+  assert.match(home,/<h1>Store Operations Dashboard<\/h1>/);assert.match(home,/Quick Actions/);assert.match(home,/Priority Review/);assert.match(home,/Example metrics below are fictional/);
+  assert.match(employee,/<h1>Employee Home<\/h1>/);assert.match(employee,/My Timeclock/);assert.match(employee,/My Schedule/);assert.match(employee,/My PTO/);assert.match(employee,/My Pay History/);
+  const personal=employee.split('<main>')[1];assert.doesNotMatch(personal,/Open Special Orders|Quick Actions|Priority Review|Download Chrome Addon|Product Manager/);
+  assert.ok(home.includes('href="'+basePath+'/employee/"'));assert.ok(employee.includes('href="'+basePath+'/timeclock/"'));
+  for(const path of ['/employee/schedule/','/employee/pto/','/employee/pay-history/'])assert.equal((await get(path)).status,503);
+  assert.match(await(await get('/downloads/')).text(),/Employee PIN sign-in required/);
+ });
+}

@@ -31,5 +31,5 @@ jobs:
           python3 -m venv /tmp/hc-web-browser
           /tmp/hc-web-browser/bin/pip install playwright==1.51.0
           /tmp/hc-web-browser/bin/python -m playwright install --with-deps chromium
-      - name: Dual-mount desktop and mobile browser smoke
+      - name: Dual-mount shell browser smoke (owner gate separately blocked)
         run: /tmp/hc-web-browser/bin/python shared-web/browser-smoke.py
