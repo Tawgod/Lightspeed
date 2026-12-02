@@ -19,6 +19,16 @@ with sync_playwright() as p:
             assert response.status==200
             assert response.headers["cache-control"]=="no-store"
             assert page.get_by_text("FICTIONAL DATA ONLY — ISOLATED PREVIEW.",exact=True).is_visible()
+            assert page.get_by_role("heading",name="Store Operations Dashboard",exact=True).is_visible()
+            assert page.get_by_role("heading",name="Quick Actions",exact=True).is_visible()
+            assert page.get_by_role("heading",name="Priority Review",exact=True).is_visible()
+            page.get_by_role("navigation").get_by_role("link",name="Employee Home",exact=True).click()
+            assert page.url==BASE+"/employee/"
+            assert page.get_by_role("heading",name="Employee Home",exact=True).is_visible()
+            for label in ("My Timeclock","My Schedule","My PTO","My Pay History"):
+                assert page.get_by_role("main").get_by_role("heading",name=label,exact=True).is_visible()
+            assert page.get_by_role("main").get_by_text("Priority Review",exact=True).count()==0
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             for name,path in [("Timeclock","/timeclock/"),("Timeclock Administration","/admin/timeclock/"),("Inventory Counting","/tools/inventory-counting/"),("Product Manager","/tools/product-manager/")]:
                 page.get_by_role("navigation").get_by_role("link",name=name,exact=True).click()
                 assert page.url==BASE+path
@@ -41,6 +51,6 @@ with sync_playwright() as p:
             assert not page.context.cookies() and not unexpected and not errors,(unexpected,errors)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.close()
-            print(f"PASS deployed HTTPS {width}px: home, four pages, PIN gate, denied API/package, assets, redirects, no cookies")
+            print(f"PASS deployed HTTPS {width}px: store dashboard, personal employee home, four pages, PIN gate, denied API/package, assets, redirects, no cookies")
     finally:
         browser.close()
