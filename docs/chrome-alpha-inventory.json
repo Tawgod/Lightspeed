@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "6dccef43438c96d4107ba46da79481cd1b1da251",
+  "version": "0.3.23",
+  "mode": "fictional-only",
+  "files": {
+    "manifest.json": "3a62f8ac8642a5771d1ffe405147795bd05ea986",
+    "alpha-popup.html": "1ff722cab514bd361c2237d5fb54c3890ae31a32",
+    "alpha-popup.mjs": "8a5188ea5e557907d57bc65fec99b9632246b2f1",
+    "alpha-context.js": "c12c3cb2793d74d22fb15403e5abc3526efc4971",
+    "alpha-capture.mjs": "66fe54191d9d31acf59e1a51f148a4128bb66dd9",
+    "popup.css": "4f2050f636d365392a4f05a8ecfe85738a6a1fef",
+    "popup-beta.css": "9a5578e917b1dbe742bc7342067524ba5626d30f",
+    "shared-ui/portal-launchers.mjs": "6a8e6753cc382db0133bce77f2febedf014246ca",
+    "product-scanner/page-capture.js": "5ef56e63bbeb1a1fd141592242d25d95f400f314",
+    "product-scanner/hc-wordmark.webp": "cb38704d60ef46785d9a4a8feedca4dcb98b4f25"
+  },
+  "reviewedBridgeFiles": [],
+  "integrations": [
+    {
+      "routeId": "settings",
+      "state": "web-preview-first-reciprocal-test"
+    },
+    {
+      "routeId": "downloads",
+      "state": "locked-library"
+    },
+    {
+      "routeId": "products",
+      "state": "shared-web-directory-controlled"
+    },
+    {
+      "routeId": "inventory",
+      "state": "shared-web-directory-controlled"
+    },
+    {
+      "routeId": "timeclock",
+      "state": "shared-web-directory-controlled"
+    }
+  ],
+  "excluded": [
+    "Legacy popup/content scripts and their production URLs; use Alpha entrypoints",
+    "Split overlay and Register execution until reciprocal completion/host contract accepted",
+    "Supplier capture remains disabled until reviewed sites and Scanner bridge",
+    "Unreviewed Scanner/PO Companion feature-local pages and inactive shared projections",
+    "No real PIN, customer data, provider credentials, notifications or transactions in fictional portal"
+  ],
+  "releaseQueueRevision": null,
+  "reviewRecord": null,
+  "browserAcceptance": false,
+  "approvedForTestDownload": false
+}
