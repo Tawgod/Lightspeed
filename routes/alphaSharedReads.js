@@ -225,8 +225,8 @@ const err=(res,status,code)=>send(res,status,{version:'hc.alpha.read/1',readOnly
 // returning a current server-bound scope + authority binding or null. Not a
 // credential parser. admit is DOMAIN-owned; it must independently verify source
 // identity/coverage/currentness, field rights and canonical projection.
-export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},authorityFailure,confirmDisclosure,completeActivity,captureRetrieval,environment='test'}={}){
- if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function'||(authorityFailure!==undefined&&typeof authorityFailure!=='function')||(confirmDisclosure!==undefined&&typeof confirmDisclosure!=='function')||(completeActivity!==undefined&&typeof completeActivity!=='function')||(captureRetrieval!==undefined&&typeof captureRetrieval!=='function'))throw TypeError('Central authority and domain adapters required');
+export function createAlphaSharedReadHandler({authorize,admit,createSources,getLookup,mapTarget,assertAvailable=()=>{},authorityFailure,confirmDisclosure,confirmAuthority,completeActivity,captureRetrieval,environment='test'}={}){
+ if(environment!=='test'||typeof authorize!=='function'||typeof admit!=='function'||typeof createSources!=='function'||typeof getLookup!=='function'||typeof mapTarget!=='function'||typeof assertAvailable!=='function'||(authorityFailure!==undefined&&typeof authorityFailure!=='function')||(confirmDisclosure!==undefined&&typeof confirmDisclosure!=='function')||(confirmAuthority!==undefined&&typeof confirmAuthority!=='function')||(completeActivity!==undefined&&typeof completeActivity!=='function')||(captureRetrieval!==undefined&&typeof captureRetrieval!=='function'))throw TypeError('Central authority and domain adapters required');
  return async(req,res)=>{
    let route,input;
    try{if(req.method!=='GET')return err(res,405,'METHOD_NOT_ALLOWED');
@@ -281,6 +281,8 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
      if(confirmDisclosure&&await confirmDisclosure({operation:route.operation,input,authority:initial,projection:JSON.parse(JSON.stringify(disclosure))})!==true)throw Error('UNAVAILABLE');
      // Trusted host classification only, after successful domain evidence checks.
      if(completeActivity&&await completeActivity({operation:route.operation,input})!==true)throw Error('UNAVAILABLE');
+     // Current owner Security fence after asynchronous activity completion.
+     if(confirmAuthority&&await confirmAuthority({operation:route.operation,input,authority:initial,projection:JSON.parse(JSON.stringify(disclosure))})!==true)throw Error('UNAVAILABLE');
      res.writeHead(200,noStore);return res.end(payload);
    }catch{
      // Only the trusted request-bound Security callback may classify authority failure.

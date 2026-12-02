@@ -45,13 +45,14 @@ jobs:
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaRefresh.js)" = ed769b8b7658ddf49bb120ceda3db99762be54b3
       - uses: actions/checkout@v4
         with:
-          ref: f7624c91977948c22b584e025e602f70dfea7b47
+          ref: cf037ce25e2cdb3b0c922f4b2f5317f89eedf102
           path: .security-source
           persist-credentials: false
       - name: Verify Security exact dependency blobs
         run: |
-          test "$(git -C .security-source rev-parse HEAD)" = f7624c91977948c22b584e025e602f70dfea7b47
-          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = e47415f991f0ae906e63fff2834a8416ba1b3992
+          test "$(git -C .security-source rev-parse HEAD)" = cf037ce25e2cdb3b0c922f4b2f5317f89eedf102
+          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = 28f345b5ce8a78800147ed5980fd84ec5e2fb3e2
+          test "$(git -C .security-source hash-object services/security/hcSpecialOrdersSearchScope.mjs)" = bd018cabee46af0ae8bb2d59e580a8b7ec304224
           test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 23ed143524f10d41caee6bd00f4700608aa5fe7e
           test "$(git -C .security-source hash-object services/security/hcContinuousSessionSqlite.mjs)" = 15eed7ca2c92ba35d490b61e32f92e3b2baa16f4
           test "$(git -C .security-source hash-object services/security/hcToolPolicySnapshot.mjs)" = ff3557bd9e67ea438812eac469f9cd8fc8501ef0
@@ -67,7 +68,7 @@ jobs:
           test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaEvidenceBinding.js)" = 6911fcf3f983009f12a6e4f48ca2d03bc2ec9d8c
       - uses: actions/checkout@v4
         with:
-          ref: 6214583fa7453848839a4a2c711922f71c8ab962
+          ref: 365106e58f8b3c09407b0508608f5360d603425d
           path: .customer-source
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -77,8 +78,8 @@ jobs:
           persist-credentials: false
       - name: Verify exact Customer and Purchasing source blobs
         run: |
-          test "$(git -C .customer-source rev-parse HEAD)" = 6214583fa7453848839a4a2c711922f71c8ab962
-          test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderEvidence.js)" = ffb1f011f4614fe2f6155f9929859f703b91d528
+          test "$(git -C .customer-source rev-parse HEAD)" = 365106e58f8b3c09407b0508608f5360d603425d
+          test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderEvidence.js)" = 459613d5a6a59fea7e81963aece72eba7ca79ee6
           test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderObservation.js)" = 1a656fbc0ff9bff7eb59985640ad936b94947ed4
           test "$(git -C .purchasing-source rev-parse HEAD)" = 62c156cadc5911f4f73d408afa3125cb343f42f8
           test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = 68a28f16f641e97f9167dfcce49065e6998ce615
