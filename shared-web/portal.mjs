@@ -118,3 +118,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const server=createPortalServer({basePath:process.env.HC_PUBLIC_BASE_PATH,publicOrigin:process.env.HC_PUBLIC_ORIGIN,fixtureOnly:process.env.HC_WEB_FIXTURE_ONLY==='1'});
  server.listen(Number(process.env.PORT||8080),process.env.HOST||'127.0.0.1');
 }
+
+export {stylesheet as sharedPortalStylesheet};
