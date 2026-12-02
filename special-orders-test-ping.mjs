@@ -4,7 +4,7 @@
 export const orderNotificationEvents=Object.freeze([
  'special-order.ready','special-order.ready-review','preorder.announcement',
  'preorder.ready','gw-preorder.announcement','gw-preorder.confirmation','gw-preorder.update',
- 'gw-preorder.auto-submit-failure','receiving.ready'
+ 'gw-preorder.auto-submit-failure','gw-preorder.staff-submitted','gw-preorder.submission-summary','receiving.ready'
 ]);
 const eventNames=Object.freeze({
  'special-order.ready':'Special order ready',
@@ -15,6 +15,8 @@ const eventNames=Object.freeze({
  'gw-preorder.confirmation':'GW preorder confirmation',
  'gw-preorder.update':'GW preorder update',
  'gw-preorder.auto-submit-failure':'GW auto-submit failure',
+ 'gw-preorder.staff-submitted':'GW staff submission report',
+ 'gw-preorder.submission-summary':'GW customer submission summary',
  'receiving.ready':'Receiving ready'
 });
 export const orderNotificationRoute=Object.freeze(Object.fromEntries(orderNotificationEvents.map(event=>[event,event.startsWith('special-order.')?'orders':event.startsWith('gw-preorder.')?'gw-preorders':event.startsWith('preorder.')?'preorders':'receiving'])));
