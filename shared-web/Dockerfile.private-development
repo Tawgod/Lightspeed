@@ -18,5 +18,6 @@ COPY --chown=node:node .catalog-source/package.json .catalog-source/package.json
 COPY --chown=node:node .catalog-source/services/lightspeed/ .catalog-source/services/lightspeed/
 COPY --chown=node:node .pm-source/product-manager/operational/ .pm-source/product-manager/operational/
 COPY --chown=node:node .pm-source/product-manager/rehearsal/core-alpha-consumer.mjs .pm-source/product-manager/rehearsal/core-alpha-view.mjs .pm-source/product-manager/rehearsal/
+COPY --chown=node:node .scanner-source/extension/product-scanner/scanner-lookup.mjs .scanner-source/extension/product-scanner/scanner-public-lookup.mjs .scanner-source/extension/product-scanner/scanner-lookup-ui.mjs .scanner-source/extension/product-scanner/
 USER node
 CMD ["node","--test","shared-web/private-development.test.mjs"]

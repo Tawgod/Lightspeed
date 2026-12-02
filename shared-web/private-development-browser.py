@@ -34,14 +34,31 @@ try:
         page.get_by_role('button',name='Select',exact=True).click()
         expect(page.locator('#alphaDetails')).to_contain_text('USD 5.00')
         expect(page.locator('#alphaStatus')).to_contain_text('Verified selection')
+        stage='scanner_shared_session'
+        scan=context.new_page()
+        scan.on('pageerror',lambda err:errors.append(str(err)))
+        scan.on('request',lambda req:external.append(req.url) if not req.url.startswith(base+'/') else None)
+        assert scan.goto(base+'/tools/product-scanner/').status==200
+        expect(scan.locator('#lookup-mode')).to_contain_text('FICTIONAL TEST DATA')
+        scan.locator('#scan-identifier').fill('0001')
+        scan.locator('#scan-identifier').press('Enter')
+        expect(scan.locator('#lookup-status')).to_have_text('Verified product selected.')
+        expect(scan.locator('#lookup-results')).to_contain_text('Fixture kit')
+        scan.get_by_role('button',name='Product details',exact=True).click()
+        expect(scan.locator('#lookup-results')).to_contain_text('USD 5.00')
+        assert scan.evaluate('document.cookie')==''
+        assert len(context.cookies())==1
+        assert scan.request.get(base+'/tools/product-scanner/api/hc/v1/categories').status==403
         stage='revoke'
         print('REVOKE_NOW',flush=True)
         expect(page.locator('#session-state')).to_have_text('Shared session ended.',timeout=10000)
         expect(page.locator('#pm')).to_be_empty()
+        expect(scan.locator('#session-state')).to_have_text('Shared session ended.',timeout=10000)
+        expect(scan.locator('#scanner-lookup')).to_be_empty()
         assert page.request.get(base+'/tools/product-manager/api/hc/v1/products/P?variantId=').status==401
         assert not errors and not external
         context.close();browser.close()
-        print(f'PASS R1 private PM Chromium {d["width"]}px login, lookup, selection/detail, withdrawal and teardown',flush=True)
+        print(f'PASS R1 private PM and Scanner Chromium {d["width"]}px one PIN/session, both owner lookups/details, denied Scanner reference, withdrawal and teardown',flush=True)
 except BaseException:
     print('FAIL_STAGE '+stage,flush=True)
     sys.exit(1)
