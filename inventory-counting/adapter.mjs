@@ -29,6 +29,7 @@ export function parseImport(raw){const rows=csvRows(raw);check(rows.shift()?.joi
 export function digestBytes(bytes){return createHash('sha256').update(bytes).digest('hex')}
 export function newSession(actorId='Employee A'){return count.createSession({tenant,sessionId:randomUUID(),outletId,actorId,at:now()})}
 export function makeRehearsal(catalog=sampleCatalog(),state=newSession(),prepared=null){
+ check(state.version===count.VERSION,'Incompatible count session — start a fresh Test 6 session');
  if(!prepared)check(catalog.providerCoverageVerified===false&&catalog.revision===digestBytes(new TextEncoder().encode(JSON.stringify(catalog.records))),'Invalid local catalog snapshot');
  const scope={tenant,environment:'local-rehearsal',location:outletId,sourceRef:catalog.mode==='sample'?'fictional-catalog':'local-export-only',revision:catalog.revision};
  // Coverage applies ONLY to the supplied, validated local file/fixture, not to Lightspeed.
@@ -39,12 +40,28 @@ export function makeRehearsal(catalog=sampleCatalog(),state=newSession(),prepare
  const row=(identifier,selected,quantity)=>({entryId:randomUUID(),identifier,selection:selected,quantity:String(quantity),observedAt:now()});
  function apply(type,data,actor,extra={},requestId=randomUUID()){check(['Employee A','Employee B'].includes(actor),'Choose fictional employee');const out=count.transition(state,{type,data,requestId},{tenant,sessionId:state.sessionId,outletId,actorId:actor,at:now(),catalogScope:scope,...extra});state=out.state;return out;}
  function add(identifier,quantity,actor,selected=null){check(selected?identifier===null:rawIdentifier(identifier),'Enter exact identifier (no trimming)');const r=row(identifier,selected,quantity);return apply('add',{sourceId:'local-station',row:r},actor,{sourceId:'local-station',sourceKind:selected?'manual':'scan',resolution:resolve(r),lookupBinding:bind(r)});}
- function correct(entryId,expectedRevision,action,quantity,actor,reason,selected=null){const e=state.entries.find(x=>x.entryId===entryId);check(e,'Entry unavailable');let extra={};if(action==='resolve'){check(selected&&e.original.identifier!==null,'Review must bind to the original scanned identifier');const original=resolver.resolve({...scope,value:e.original.identifier});check(original.status==='AMBIGUOUS'&&original.candidates.some(c=>pairEqual(c,selected)),'Selected target is not a candidate for the original scan');const resolution=resolver.verifySelection({...scope,...selected});check(resolution.status==='EXACT_UNIQUE'&&resolution.candidates[0]?.active===true,'Selected target could not be verified locally');extra={resolution,lookupBinding:bind(e.original)}}return apply('correct',{entryId,expectedRevision,action,quantity:quantity===null?null:String(quantity),reason},actor,extra);}
+ function correct(entryId,expectedRevision,action,quantity,actor,reason,selected=null){
+ const e=state.entries.find(x=>x.entryId===entryId);check(e,'Entry unavailable');
+ let extra={},data={entryId,expectedRevision,action,quantity:quantity===null?null:String(quantity),reason};
+ if(action==='select'){
+  check(selected&&e.current.resolution.status==='AMBIGUOUS'&&e.current.resolution.candidates.some(c=>pairEqual(c,selected)),'Selected target is not a candidate for the original scan');
+  data.selection=selection(selected);
+  extra={resolution:resolver.verifySelection({...scope,...data.selection}),lookupBinding:fingerprint([e.entryId,e.original.identifier,e.original.selection,e.revision,data.selection,scope])};
+ }else if(action==='revalidate'){
+  const p=e.current.reviewedSelection??e.original.selection;
+  extra={resolution:p?resolver.verifySelection({...scope,...p}):resolver.resolve({...scope,value:e.original.identifier}),lookupBinding:fingerprint([e.entryId,e.original.identifier,e.original.selection,e.revision,p,scope])};
+ }else if(action==='refreshAmbiguity'){
+  extra={resolution:resolver.resolve({...scope,value:e.original.identifier}),lookupBinding:fingerprint([e.entryId,e.original.identifier,e.original.selection,e.revision,'refreshAmbiguity',scope])};
+ }else if(action==='resolve'){
+  extra={resolution:resolve(e.original),lookupBinding:bind(e.original)};
+ }
+ return apply('correct',data,actor,extra);
+ }
  function importPreview(rows,fileDigest,origin){check(ORIGINS.includes(origin),'Select original count sheet');check(/^[a-f0-9]{64}$/.test(fileDigest),'Invalid file digest');const semantic=fingerprint(rows.map(r=>[r.identifier,null,String(r.quantity)]));const duplicate=state.imports.some(i=>i.sourceId===origin&&(i.fileDigest===fileDigest||i.semantic===semantic));const other=state.imports.some(i=>i.sourceId!==origin&&(i.fileDigest===fileDigest||i.semantic===semantic));return {duplicate,other,unresolved:rows.filter(r=>resolver.resolve({...scope,value:r.identifier}).status!=='EXACT_UNIQUE').length};}
  function importRows(rows,fileDigest,origin,actor,independentConfirmed=false){const p=importPreview(rows,fileDigest,origin);check(!p.duplicate,'Duplicate import for this original count sheet — nothing added');check(!p.other||independentConfirmed,'Identical content from another origin requires independent count confirmation');const rs=rows.map(r=>row(r.identifier,null,r.quantity));return apply('import',{sourceId:origin,batchId:randomUUID(),fileDigest,rows:rs},actor,{sourceId:origin,sourceKind:'csv',fileDigest,resolutions:rs.map(resolve),lookupBindings:rs.map(bind)});}
  function baseline(){return {tenant,outletId,snapshotId:catalog.revision,source:scope.sourceRef,asOf:state.openedAt,complete:catalog.mode==='sample',items:catalog.records.map(p=>({productId:p.productId,variantId:p.variantId,name:p.name,sku:p.identifiers.find(i=>i.kind==='SKU')?.value??null,verified:true,expected:catalog.mode==='sample'&&p.expected!=null?String(p.expected):null,wholesale:catalog.mode==='sample'&&p.cost!=null?{amount:(p.cost/100).toFixed(2),currency:'USD',basis:'fictional-wholesale',asOf:state.openedAt,verified:true}:null}))};}
  function report(){return count.report(state,baseline(),{valuation:'wholesale',uncounted:catalog.mode==='sample'?'zero':'pending'});}
- function finalize(actor,expectedRevision){check(state.entries.every(e=>e.current.removed||e.current.resolution.revision===scope.revision),'Mixed catalog revisions — cannot freeze');return apply('finalize',{confirmed:true,expectedRevision},actor);}
+ function finalize(actor,expectedRevision){return apply('finalize',{confirmed:true,expectedRevision},actor);}
  return {get state(){return state},fork:()=>makeRehearsal(catalog,state,resolver),catalog,scope,add,correct,importPreview,importRows,report,finalize,searchName:q=>resolver.searchName({...scope,name:q,limit:100}),lookup:code=>resolver.resolve({...scope,value:code}),verifySelection:p=>resolver.verifySelection({...scope,...p}),history:q=>count.history(state,q),consolidate:()=>count.consolidate(state),manifest:()=>count.applicationManifest(state)};
 }
 export function reportView(snapshot,filter='all',sort='name'){
