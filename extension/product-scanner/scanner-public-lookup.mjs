@@ -57,7 +57,7 @@ export function createPublicScannerLookup({request}){
    const d=r.data,fields={};
    for(const k of ['name','sku','description'])if(typeof d[k]==='string')fields[k]=d[k];
    for(const k of ['retail','wholesale']){
-    const m=d[k];if(m&&typeof m.amount==='string'&&/^\\d+(?:\\.\\d+)?$/.test(m.amount)&&typeof m.currency==='string'&&/^[A-Z]{3}$/.test(m.currency)&&typeof m.basis==='string')fields[k]=Object.freeze({amount:m.amount,currency:m.currency,basis:m.basis});
+    const m=d[k];if(m&&typeof m.amount==='string'&&/^\d+(?:\.\d+)?$/.test(m.amount)&&typeof m.currency==='string'&&/^[A-Z]{3}$/.test(m.currency)&&typeof m.basis==='string')fields[k]=Object.freeze({amount:m.amount,currency:m.currency,basis:m.basis});
    }
    if(Array.isArray(d.identifiers)&&d.identifiers.length<=500&&d.identifiers.every(x=>x&&kinds.has(x.kind)&&literal(x.value)))fields.identifiers=Object.freeze(d.identifiers.map(x=>Object.freeze({kind:x.kind,value:x.value})));
    return Object.freeze({status:'DETAIL',fields:Object.freeze(fields)});
