@@ -23,6 +23,20 @@ export function mountScannerLookup(root,operations){
   }
   if(state.status==='SELECTED'){
    const item=state.selected, p=root.createElement('p');p.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId);results.append(p);
+   if(publicMode){
+    const detail=root.createElement('button');detail.type='button';detail.className='hc-button hc-button--secondary';detail.textContent='Product details';
+    const panel=root.createElement('div'),g=epoch;
+    detail.addEventListener('click',async()=>{if(disposed||g!==epoch||detail.disabled)return;detail.disabled=true;panel.textContent='Loading product details…';try{
+     const response=await lookup.details();if(disposed||g!==epoch)return;
+     panel.replaceChildren();
+     if(response?.status!=='DETAIL'){panel.textContent='Product details '+(response?.status==='DENIED'?'denied.':'unavailable or changed; rescan.');return;}
+     for(const [key,value] of Object.entries(response.fields)){
+      const line=root.createElement('p');line.textContent=key+': '+(Array.isArray(value)?value.map(x=>x.kind+' '+x.value).join(', '):typeof value==='object'?value.currency+' '+value.amount+' ('+value.basis+')':value);panel.append(line);
+     }
+     if(!Object.keys(response.fields).length)panel.textContent='No additional fields disclosed.';
+    }finally{if(!disposed&&g===epoch)detail.disabled=false;}});
+    results.append(detail);results.append(panel);
+   }
    if(typeof operations.openProductManager==='function'){
     const button=root.createElement('button');button.type='button';button.className='hc-button';button.textContent='Open Product Manager';
     const g=epoch;button.addEventListener('click',async()=>{if(g!==epoch||disposed||button.disabled)return;button.disabled=true;try{await operations.openProductManager({productId:item.productId,variantId:item.variantId});}catch{if(g===epoch&&!disposed)status.textContent='Product Manager unavailable.';}finally{if(g===epoch&&!disposed)button.disabled=false;}});results.append(button);
