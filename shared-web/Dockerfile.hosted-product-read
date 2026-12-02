@@ -1,0 +1,11 @@
+# Build only the static context produced by prepare-hosted-product-read.sh.
+# This is a service command, NOT the private-development test image.
+FROM node:22.16.0-bookworm-slim
+WORKDIR /app
+COPY SHA256SUMS SOURCE-REVISIONS /build-evidence/
+COPY --chown=node:node runtime/ /app/runtime/
+RUN cd /app && sha256sum -c /build-evidence/SHA256SUMS
+WORKDIR /app/runtime
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
+USER node
+CMD ["node","shared-web/hosted-product-read-main.mjs"]
