@@ -64,11 +64,12 @@ export function createHcSecureIdentityProvider({pool, pinHash, verifyTransport, 
     if (signal.aborted || reserved.rowCount!==1 || reserved.rows[0]?.admitted!==true) return deny();
     let hash;
     if (verify) { hash=pinHash(pin); if (typeof hash!=='string' || !hash) return deny(); }
-    const found=await query('SELECT id::text AS id,active FROM employees WHERE id=$1::bigint AND active IS TRUE'+
-      (verify?' AND pin_hash=$2':''),verify?[id,hash]:[id]);
+    const found=await query('SELECT id::text AS id,active FROM employees WHERE id=$1::bigint'+
+      (verify?' AND active IS TRUE AND pin_hash=$2':''),verify?[id,hash]:[id]);
     const row=found.rows[0];
-    if (signal.aborted || found.rowCount!==1 || !exact(row,['id','active']) || row.id!==id || row.active!==true) return deny();
-    return {status:200,body:{employee:{id,active:true,employeeNumber:null}}};
+    if (signal.aborted || found.rowCount!==1 || found.rows.length!==1 || !exact(row,['id','active']) || row.id!==id || typeof row.active!=='boolean' || (verify && row.active!==true)) return deny();
+    // Only a definitive row read after trusted admission can assert inactive.
+    return {status:200,body:{employee:{id,active:row.active,employeeNumber:null}}};
   }
   return Object.freeze({async handle(request) {
     if (!configured) return deny();
