@@ -105,8 +105,9 @@ def build(repo, plan, output, check_only=True):
     # Gate record must be externally reviewed; this script cannot verify human acceptance.
     if not plan.get("releaseQueueRevision") or not SHA.fullmatch(plan["releaseQueueRevision"]) or not plan.get("reviewRecord") or plan.get("browserAcceptance") is not True or plan.get("approvedForTestDownload") is not True:
         raise ValueError("Coordinated browser and test-download gate not recorded")
-    if plan["version"] == "0.3.23":
-        raise ValueError("Do not overwrite the installed daily-use version")
+    numeric = tuple(int(x) for x in plan["version"].split("."))
+    if (numeric + (0,) * (4-len(numeric))) <= (0, 3, 23, 0):
+        raise ValueError("Test release must be newer than the installed daily-use version")
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     name = "hobby-corner-toolkit-" + plan["version"] + "-alpha.zip"
@@ -126,7 +127,8 @@ def build(repo, plan, output, check_only=True):
     result.update(filename=name, sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
                   bytes=archive.stat().st_size, releaseQueueRevision=plan["releaseQueueRevision"],
                   reviewRecord=plan["reviewRecord"])
-    metadata.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    with metadata.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return result
 
 
@@ -135,6 +137,8 @@ if __name__ == "__main__":
     parser.add_argument("plan", type=Path)
     parser.add_argument("--repo", type=Path, default=Path("."))
     parser.add_argument("--output", type=Path, default=Path("dist/chrome-addon"))
-    parser.add_argument("--build", action="store_true", help="Build only after recorded test release gate")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Validate inventory without writing an archive (default)")
+    mode.add_argument("--build", action="store_true", help="Build only after recorded test release gate")
     args = parser.parse_args()
     print(json.dumps(build(args.repo, json.loads(args.plan.read_text()), args.output, not args.build), indent=2))
