@@ -388,3 +388,48 @@ export function planJanuaryDiscordMemberScan({snapshot,memberSnapshot,scope,guil
   }
   return freeze({sourceRevision:s.sourceRevision,memberRevision:m.sourceRevision,guildId,rows:out,applyAllowed:false});
 }
+
+// Adapt the existing Rewards tables, not a second database. The host supplies
+// one independently admitted current source view, exact canonical customer
+// records, independently reviewed RMS mappings and reviewed staging bindings.
+// A row number is source provenance, never a durable customer identity.
+export function normalizeJanuaryDiscordSources({source,scope,fingerprint,now,maxAgeMs=300000}={}){
+  require(typeof fingerprint==='function'&&Number.isSafeInteger(now)&&Number.isSafeInteger(maxAgeMs)&&maxAgeMs>0&&maxAgeMs<=3600000);
+  const s=freeze(copy(source));
+  require(s?.verified===true&&s.complete===true&&sameScope(s.scope,scope)&&scope.environment==='test'&&text(s.sourceRevision)&&utc(s.observedAt)&&Date.parse(s.observedAt)<=now&&now-Date.parse(s.observedAt)<=maxAgeMs);
+  for(const k of ['customers','rmsMapRows','rmsProofs','stagingRows','reviewedAssociations','links','consents'])require(Array.isArray(s[k])&&s[k].length<=100000);
+  const canonical=new Map(),byLs=new Map(),rmsRows=new Map(),rmsProofs=new Map(),reviewed=new Map(),staged=new Map(),rmsMappings=[];
+  for(const c of s.customers){
+    require(c.verified===true&&id(c.customerId)&&linkId(c.lightspeedCustomerId)&&!canonical.has(c.customerId)&&!byLs.has(c.lightspeedCustomerId));
+    canonical.set(c.customerId,c);byLs.set(c.lightspeedCustomerId,c.customerId);
+  }
+  for(const m of s.rmsMapRows){require(linkId(m.rms_customer_id)&&linkId(m.lightspeed_customer_id)&&!rmsRows.has(m.rms_customer_id));rmsRows.set(m.rms_customer_id,m)}
+  for(const p of s.rmsProofs){
+    require(p.verified===true&&linkId(p.evidenceId)&&p.sourceRevision===s.sourceRevision&&sameScope(p.scope,scope)&&!rmsProofs.has(p.rmsCustomerId));
+    const row=rmsRows.get(p.rmsCustomerId);require(row&&row.lightspeed_customer_id===p.lightspeedCustomerId&&byLs.get(p.lightspeedCustomerId)===p.customerId&&canonical.has(p.customerId));
+    rmsProofs.set(p.rmsCustomerId,p);
+    rmsMappings.push({rmsCustomerId:p.rmsCustomerId,customerId:p.customerId,verified:true,evidenceId:p.evidenceId});
+  }
+  for(const r of s.stagingRows){
+    require(linkId(r.source_ref)&&!staged.has(r.source_ref)&&typeof r.active==='boolean'&&(r.discord_user_id===null||discordId(r.discord_user_id)));
+    const selected={source_ref:r.source_ref,discord_user_id:r.discord_user_id,customer_name:r.customer_name??null,phone:r.phone??null,email:r.email??null,active:r.active,synced_at:r.synced_at};
+    require(utc(selected.synced_at)&&Date.parse(selected.synced_at)<=Date.parse(s.observedAt));
+    staged.set(r.source_ref,selected);
+  }
+  for(const p of s.reviewedAssociations){
+    const row=staged.get(p.sourceRef);
+    require(row&&row.active&&row.discord_user_id!==null&&p.verified===true&&p.sourceRevision===s.sourceRevision&&sameScope(p.scope,scope)&&p.rowDigest===fingerprint(row)&&p.discordUserId===row.discord_user_id&&linkId(p.evidenceId)&&!reviewed.has(p.sourceRef));
+    require(p.customerId===null||canonical.has(p.customerId));
+    require(p.rmsCustomerId===null||rmsProofs.has(p.rmsCustomerId));
+    require(p.customerId!==null||p.rmsCustomerId!==null);
+    if(p.customerId!==null&&p.rmsCustomerId!==null)require(rmsProofs.get(p.rmsCustomerId).customerId===p.customerId);
+    reviewed.set(p.sourceRef,p);
+  }
+  const staging=[...staged.values()].map(r=>{
+    const p=reviewed.get(r.source_ref);
+    return {sourceRef:r.source_ref,active:r.active,discordUserId:r.discord_user_id,name:r.customer_name,phone:r.phone,email:r.email,...p?{reviewedCustomerId:p.customerId,reviewedRmsCustomerId:p.rmsCustomerId,associationVerified:true,associationEvidenceId:p.evidenceId}:{}};
+  });
+  const snapshot=freeze({verified:true,complete:true,scope:s.scope,sourceRevision:s.sourceRevision,observedAt:s.observedAt,customers:s.customers,rmsMappings,staging,links:s.links,consents:s.consents});
+  discordSnapshot(snapshot,scope,now,maxAgeMs);
+  return freeze({snapshot,unreviewedRmsMappings:s.rmsMapRows.length-rmsMappings.length});
+}
