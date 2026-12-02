@@ -13,6 +13,19 @@ jobs:
     if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -41,6 +54,8 @@ jobs:
           ref: f5bdb315081c0f3a2689a398938a81ab75f5a097
           path: .catalog-source
           persist-credentials: false
+      - name: Install disposable test PG driver
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false --no-save pg@8.13.1
       - name: Verify exact owner revisions
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
@@ -52,4 +67,8 @@ jobs:
           test "$(git -C .security-source hash-object services/security/hcHostedBrowserSession.mjs)" = 49e715ecc22ad8fe90074988e571982c11ba786d
           node --version
           node --check shared-web/hosted-product-read-process.mjs
+          node --check shared-web/hosted-product-read-main.mjs
+          bash -n shared-web/prepare-hosted-product-read.sh
+          if bash shared-web/prepare-hosted-product-read.sh "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 /tmp/hc-unapproved-context; then exit 1; else test "$?" = 3; fi
+          test ! -e /tmp/hc-unapproved-context
           node --test shared-web/hosted-product-read-entry.test.mjs shared-web/hosted-product-read-reciprocal.test.mjs
