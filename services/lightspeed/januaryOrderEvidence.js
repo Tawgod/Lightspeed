@@ -240,3 +240,126 @@ export function createJanuaryCustomerSourceProof({fingerprint,readCurrent,readRe
     }catch{return null}
   };
 }
+
+// January F18 business linkage: normalize existing staging/map/association
+// readers at the host boundary. No new database, bot, credential or grant.
+// All IDs are literal strings. All results are internal, not a public C5 route.
+const discordId=v=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v);
+const linkId=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(v);
+const linkEmail=v=>typeof v==='string'&&/^[^\s@]+@[^\s@]+$/.test(v.trim())?v.trim().toLowerCase():null;
+const linkPhone=v=>typeof v==='string'&&/^[+()\d\s.-]+$/.test(v)&&v.replace(/\D/g,'').length>=7?v.replace(/\D/g,''):null;
+const linkPurposes=['order-ready','order-confirmation','preorder-confirmation'];
+function discordSnapshot(s,scope,now,maxAgeMs){
+  require(s?.verified===true&&s.complete===true&&sameScope(s.scope,scope)&&scope.environment==='test'&&text(s.sourceRevision)&&utc(s.observedAt)&&Date.parse(s.observedAt)<=now&&now-Date.parse(s.observedAt)<=maxAgeMs);
+  for(const k of ['customers','rmsMappings','staging','links','consents'])require(Array.isArray(s[k])&&s[k].length<=100000);
+  const customers=new Map(),rms=new Map(),rmsReverse=new Set(),staged=new Map(),linkRows=new Map(),byDiscord=new Map();
+  for(const c of s.customers){require(id(c.customerId)&&!customers.has(c.customerId)&&c.verified===true);customers.set(c.customerId,c)}
+  for(const m of s.rmsMappings){require(linkId(m.rmsCustomerId)&&customers.has(m.customerId)&&m.verified===true&&!rms.has(m.rmsCustomerId)&&!rmsReverse.has(m.customerId));rms.set(m.rmsCustomerId,m.customerId);rmsReverse.add(m.customerId)}
+  for(const row of s.staging){require(linkId(row.sourceRef)&&!staged.has(row.sourceRef)&&typeof row.active==='boolean'&&(row.discordUserId===null||discordId(row.discordUserId)));staged.set(row.sourceRef,row)}
+  for(const l of s.links){require(customers.has(l.customerId)&&discordId(l.discordUserId)&&linkId(l.evidenceId)&&['verified','unverified','revoked'].includes(l.status));const rows=linkRows.get(l.customerId)??[];rows.push(l);linkRows.set(l.customerId,rows);const reverse=byDiscord.get(l.discordUserId)??[];reverse.push(l);byDiscord.set(l.discordUserId,reverse)}
+  for(const c of s.consents){require(customers.has(c.customerId)&&c.channel==='discord'&&linkPurposes.includes(c.purpose)&&['opt-in','opt-out','unknown'].includes(c.status)&&linkId(c.evidenceId))}
+  return {customers,rms,staged,linkRows,byDiscord};
+}
+function currentDiscordLink(index,customerId){
+  const rows=index.linkRows.get(customerId)??[];
+  if(!rows.length||rows.some(l=>l.status!=='verified'))return null;
+  const ids=new Set(rows.map(l=>l.discordUserId));if(ids.size!==1)return null;
+  const recipient=rows[0].discordUserId,reverse=index.byDiscord.get(recipient)??[];
+  return reverse.length&&reverse.every(l=>l.customerId===customerId&&l.status==='verified')?{recipient,evidenceIds:[...new Set(rows.map(l=>l.evidenceId))].sort()}:null;
+}
+// Read-only reconciliation preview. Existing verified links are preserved;
+// even two exact contact matches are proposals, not evidence of account control.
+// A verified historical RMS mapping is used only after independent row evidence.
+export function planJanuaryDiscordReconciliation({snapshot,scope,now,maxAgeMs=300000}={}){
+  require(Number.isSafeInteger(now)&&Number.isSafeInteger(maxAgeMs)&&maxAgeMs>0&&maxAgeMs<=3600000);
+  const s=freeze(copy(snapshot)),index=discordSnapshot(s,scope,now,maxAgeMs),groups=new Map(),out=[];
+  const emails=new Map(),phones=new Map();
+  const add=(m,k,v)=>{if(k){const a=m.get(k)??[];a.push(v);m.set(k,a)}};
+  for(const c of index.customers.values()){add(emails,linkEmail(c.email),c.customerId);add(phones,linkPhone(c.phone),c.customerId)}
+  for(const row of index.staged.values())if(row.active&&row.discordUserId)add(groups,row.discordUserId,row.sourceRef);
+  for(const row of index.staged.values()){
+    if(!row.active)continue;
+    const result={sourceRef:row.sourceRef,state:'review',customerId:null};
+    const finish=(state,customerId=null)=>out.push({...result,state,customerId});
+    if(!row.discordUserId){finish('missing-discord');continue}
+    if(groups.get(row.discordUserId).length!==1){finish('duplicate-discord');continue}
+    const reverse=index.byDiscord.get(row.discordUserId)??[];
+    if(reverse.length){
+      const c=reverse[0].customerId;
+      const link=currentDiscordLink(index,c);
+      if(link?.recipient!==row.discordUserId){finish('link-conflict');continue}
+      // A changed independently reviewed association cannot overwrite history.
+      if(row.reviewedCustomerId!=null&&row.reviewedCustomerId!==c||row.reviewedRmsCustomerId!=null&&index.rms.get(row.reviewedRmsCustomerId)!==c){finish('link-conflict');continue}
+      finish('preserve',c);continue;
+    }
+    let reviewed=null;
+    if(row.reviewedCustomerId!=null||row.reviewedRmsCustomerId!=null){
+      const c=row.reviewedCustomerId??index.rms.get(row.reviewedRmsCustomerId);
+      if(row.associationVerified!==true||!linkId(row.associationEvidenceId)||!customersHas(index,c)||row.reviewedRmsCustomerId!=null&&index.rms.get(row.reviewedRmsCustomerId)!==c){finish('link-conflict');continue}
+      reviewed=c;
+    }
+    const e=emails.get(linkEmail(row.email))??[],p=phones.get(linkPhone(row.phone))??[];
+    if(reviewed){
+      if(index.linkRows.has(reviewed)||e.length&&!e.includes(reviewed)||p.length&&!p.includes(reviewed)){finish('link-conflict');continue}
+      finish('verified-proposal',reviewed);continue;
+    }
+    if(e.length===1&&p.length===1&&e[0]===p[0]&&!index.linkRows.has(e[0]))finish('contact-review',e[0]);
+    else if(e.length||p.length)finish('ambiguous-contact');
+    else finish('unmatched');
+  }
+  // Two distinct incoming Discord IDs proposing one canonical customer
+  // must not be applied as independent safe proposals.
+  const proposals=new Map();
+  for(const x of out)if(['verified-proposal','contact-review'].includes(x.state))add(proposals,x.customerId,x);
+  for(const a of proposals.values())if(a.length>1)for(const x of a){x.state='link-conflict';x.customerId=null}
+  return freeze({sourceRevision:s.sourceRevision,rows:out,applyAllowed:false});
+}
+function customersHas(index,c){return id(c)&&index.customers.has(c)}
+// Account verification preparation: proof is issued by approved Security /
+// customer verification or staff-assisted verification, never by typed handle,
+// form values, member names or a caller-supplied verified boolean.
+export function createJanuaryDiscordLinkProposal({readCurrent,readVerification,authorize,clock=Date.now,maxAgeMs=300000}={}){
+  if(![readCurrent,readVerification,authorize,clock].every(f=>typeof f==='function'))throw TypeError('Trusted link dependencies required');
+  return async ({context,request}={})=>{
+    try{
+      require(exact(request,['proofRef'])&&linkId(request.proofRef));
+      const a=freeze(copy(await authorize({context,request,phase:'before'})));
+      require(a?.verified===true&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test');
+      const proof=freeze(copy(await readVerification({proofRef:request.proofRef,authority:a})));
+      const now=clock();
+      require(proof?.verified===true&&proof.proofRef===request.proofRef&&proof.binding===a.binding&&sameScope(proof.scope,a.scope)&&['self','staff-order'].includes(proof.method)&&id(proof.customerId)&&discordId(proof.discordUserId)&&utc(proof.expiresAt)&&Date.parse(proof.expiresAt)>now&&linkId(proof.evidenceId));
+      const s=freeze(copy(await readCurrent({scope:a.scope}))),i=discordSnapshot(s,a.scope,now,maxAgeMs);
+      require(i.customers.has(proof.customerId));
+      const existing=currentDiscordLink(i,proof.customerId);
+      if(i.linkRows.has(proof.customerId)||i.byDiscord.has(proof.discordUserId))require(existing?.recipient===proof.discordUserId);
+      // Output is an immutable intent proposal, not a verified link or a grant.
+      const proposal=freeze({customerId:proof.customerId,discordUserId:proof.discordUserId,evidenceId:proof.evidenceId,method:proof.method,sourceRevision:s.sourceRevision,state:existing?'preserve':'proposed',applyAllowed:false});
+      require(await authorize({context,request,phase:'proposal',authority:a,proposal})===true);
+      return proposal;
+    }catch{return freeze({state:'review',applyAllowed:false})}
+  };
+}
+// Internal notification resolver. The existing notification service owns the
+// event, Settings test override, durable claim, allowed mentions and actual send.
+// Re-resolve within its final authorized execution; preview is never a send grant.
+export function createJanuaryDiscordRecipientResolver({readCurrent,authorize,fingerprint,clock=Date.now,maxAgeMs=300000}={}){
+  if(![readCurrent,authorize,fingerprint,clock].every(f=>typeof f==='function')||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<1||maxAgeMs>3600000)throw TypeError('Trusted recipient dependencies required');
+  return async ({context,request}={})=>{
+    try{
+      require(exact(request,['customerId','orderId','eventId','purpose'])&&id(request.customerId)&&linkId(request.orderId)&&linkId(request.eventId)&&linkPurposes.includes(request.purpose));
+      const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
+      require(a?.verified===true&&a.audience==='notification-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test');
+      async function resolve(){
+        const s=freeze(copy(await readCurrent({scope:a.scope}))),i=discordSnapshot(s,a.scope,clock(),maxAgeMs),link=currentDiscordLink(i,q.customerId);
+        require(link);
+        const consents=s.consents.filter(c=>c.customerId===q.customerId&&c.purpose===q.purpose);
+        require(consents.length>0&&consents.every(c=>c.status==='opt-in'));
+        return freeze({customerId:q.customerId,orderId:q.orderId,eventId:q.eventId,purpose:q.purpose,recipient:link.recipient,sourceRevision:s.sourceRevision,observedAt:s.observedAt,linkEvidence:link.evidenceIds,consentEvidence:[...new Set(consents.map(c=>c.evidenceId))].sort()});
+      }
+      const first=await resolve();
+      require(await authorize({context,request:q,phase:'disclose',authority:a,recipient:first})===true);
+      require(fingerprint(first)===fingerprint(await resolve()));
+      return freeze({state:'verified-preview',...first,sendAllowed:false});
+    }catch{return freeze({state:'unavailable',sendAllowed:false})}
+  };
+}
