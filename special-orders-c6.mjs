@@ -12,7 +12,7 @@ const exact=(v,keys)=>plain(v)&&Object.keys(v).length===keys.length&&keys.every(
 const fail=()=>{throw Error('Special Order effect unavailable');};
 const refused=()=>Object.freeze({state:'undisclosed',retryAllowed:false});
 const unknown=()=>Object.freeze({state:'unknown',retryAllowed:false});
-const validRecord=r=>exact(r,Object.keys(fields))&&Object.hasOwn(sources,r.source)&&[r.customerId,r.lineId,r.productId].every(literal)&&r.variantId===null&&Number.isInteger(r.quantity)&&r.quantity>=1&&r.quantity<=2147483647&&typeof r.notes==='string'&&r.notes.length<=2000&&!r.notes.includes('\0')&&[sources[r.source],'CANCELLED'].includes(r.status);
+const validRecord=r=>exact(r,Object.keys(fields))&&typeof r.source==='string'&&Object.hasOwn(sources,r.source)&&[r.customerId,r.lineId,r.productId].every(literal)&&r.variantId===null&&Number.isInteger(r.quantity)&&r.quantity>=1&&r.quantity<=2147483647&&typeof r.notes==='string'&&r.notes.length<=2000&&!r.notes.includes('\0')&&[sources[r.source],'CANCELLED'].includes(r.status);
 export function createSpecialOrderC6({environment,enableWrites=false,tenant,location,createLocalDomainAdapterM10,fingerprint,adapters}={}){
  if(environment!=='test'||typeof enableWrites!=='boolean'||!literal(tenant)||!literal(location)||typeof createLocalDomainAdapterM10!=='function'||typeof fingerprint!=='function'||!plain(adapters))fail();
  const same=(a,b)=>fingerprint(a)===fingerprint(b),engines=Object.create(null),scopes=new Set();
