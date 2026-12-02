@@ -234,8 +234,8 @@ export function mountSplitSharedReview({root,get}={}) {
   const node=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const heading=node('h1','Split / Recall');
   const notice=node('p','Read-only order review. Recall, pickup, combine and credit transfer are not enabled.');
-  const form=node('form'), query=node('input'), searchButton=node('button','Search customers');
-  query.type='search';query.autocomplete='off';query.maxLength=256;query.required=true;searchButton.type='submit';
+  const form=node('div'), query=node('input'), searchButton=node('button','Search customers');
+  query.type='search';query.autocomplete='off';query.maxLength=256;query.required=true;searchButton.type='button';
   const label=(text,control)=>{const n=node('label',text+' ');n.append(control);return n;};
   form.append(label('Customer name',query),searchButton);
   const suggestions=node('fieldset'), suggestionRows=node('div'), suggestionStatus=node('p'), sort=node('select'), discover=node('button','Find suggested combinations');
@@ -400,7 +400,8 @@ export function mountSplitSharedReview({root,get}={}) {
       status.textContent=(detail.complete?'Order lines reviewed.':'Order evidence incomplete.')+' Fulfilled and outstanding quantities are not verified. Actions remain disabled.';
     }catch(e){if(active(seq))invalidate(e);}
   }
-  form.addEventListener('submit',e=>{e.preventDefault();void search(query.value);});
+  searchButton.addEventListener('click',()=>{void search(query.value);});
+  query.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();void search(query.value);}});
   // Editing a query invalidates prior selections immediately, even before submit.
   query.addEventListener('input',()=>{if(destroyed)return;++generation;clearAll();status.textContent='Search for a customer.';});
   customer.addEventListener('change',()=>{void selectCustomer(customer.value);});
@@ -427,7 +428,7 @@ export function renderSplitSharedReviewFixture(){
     '/api/hc/v1/sales/fixture-0014':{saleId:'fixture-0014',customerId:'fixture-a',status:'pending',...source,lines:[{lineId:'0003',productId:'Paint-Set',variantId:null,quantity:'2',unit:'each'}]},
     '/api/hc/v1/sales/fixture-0014/fulfillments':[]
   };
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Split / Recall — shared review fixture</title><style>body{font:16px system-ui,sans-serif;margin:20px;color:#18334c}button,input,select{font:inherit;padding:8px;margin:4px}label{display:block;margin:8px 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px;border-bottom:1px solid #cbd5e1}button:disabled{opacity:.65}</style><p><strong>FICTIONAL TEST — no actual customer data or Register navigation</strong></p><main id="review"></main><script>'+
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Split / Recall — shared review fixture</title><style>body{font:16px system-ui,sans-serif;margin:20px;color:#18334c}button,input,select{font:inherit;padding:8px;margin:4px}label{display:block;margin:8px 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px;border-bottom:1px solid #cbd5e1}button:disabled{opacity:.65}input,select{max-width:100%;box-sizing:border-box}fieldset{min-width:0;margin:12px 0}table{overflow-wrap:anywhere}button{max-width:100%;overflow-wrap:anywhere}</style><p><strong>FICTIONAL TEST — no actual customer data or Register navigation</strong></p><main id="review"></main><script>'+
     createSplitSharedReadConsumer.toString()+'\n'+mountSplitSharedReview.toString()+'\nconst data='+JSON.stringify(data).replaceAll('<','\\u003c')+';\n'+
     "const get=async path=>{let value;if(path.startsWith('/api/hc/v1/customers/search?q=')){const term=decodeURIComponent(path.split('?q=')[1].split('&')[0]).trim().toLowerCase();value=[data['/api/hc/v1/customers/fixture-a'],data['/api/hc/v1/customers/fixture-b']].filter(c=>c.name.toLowerCase().includes(term));}else{value=data[path];}if(value===undefined)return {status:503};return {status:200,body:{version:'hc.alpha.read/1',readOnly:true,revision:'fixture-scope',observedAt:'2026-12-01T12:00:00.000Z',complete:value.balanceStatus!=='UNAVAILABLE',data:value}}};mountSplitSharedReview({root:document.getElementById('review'),get});"+'</script></html>';
 }
