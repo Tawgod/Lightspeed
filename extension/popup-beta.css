@@ -17,3 +17,10 @@ body.hc-ui{--hc-canvas:#e3ebf3;--hc-surface:#f6f9fc;--hc-inset:#edf3f9;--hc-head
 .hc-ui .scanner-scope{font-size:12px;color:var(--hc-muted);margin-bottom:0}
 .hc-ui .hc-special-orders-link{display:block;text-align:center;padding:11px 12px;background:var(--hc-primary);color:#fff;text-decoration:none;border-radius:8px;font-weight:700}
 .hc-ui :is(button,a,input,summary):focus-visible{outline:2px solid #bc5700;outline-offset:3px}
+
+/* Integration launcher list: no tool-specific UI duplication. */
+.hc-ui #tools{display:grid;grid-template-columns:1fr;gap:6px;max-height:340px;overflow:auto;padding:4px}
+.hc-ui #tools :is(a,button){box-sizing:border-box;display:block;width:100%;padding:8px 10px;text-align:left;border-radius:6px;font:600 13px/1.4 system-ui,Arial,sans-serif;min-height:36px}
+.hc-ui #tools a{background:#fff;color:var(--hc-header);border:1px solid var(--hc-border);text-decoration:none}
+.hc-ui #tools a:hover{background:var(--hc-inset)}
+.hc-ui #tools button:disabled{background:var(--hc-inset);color:var(--hc-muted);border:1px solid var(--hc-border);opacity:1}
