@@ -45,9 +45,13 @@ const create=(t,key,sku,upc)=>({req:request(t,{name:'New',sku,upc},key),snapshot
 
 import {createSharedCatalogWriter} from '../services/lightspeed/sharedCatalogWriter.mjs';
 import {createSharedWriter} from '../services/lightspeed/sharedWriter.mjs';
+import {createPostgresRemoteWriterStore} from '../services/lightspeed/postgresRemoteWriterStore.mjs';
+import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import pg from 'pg';
 const context=Object.freeze({});
 const P1='a0000000-0000-4000-8000-000000000001',P2='a0000000-0000-4000-8000-000000000002';
-function rig(f,inputs,{lose=false}={}){
+function rig(f,inputs,{lose=false,durable=false}={}){
  const originals=new Map(),states=new Map(),permissions=new Map(),byDigest=new Map(),ack=new Map(),events=new Map(),rows=new Map();
  let writes=0,gets=0;
  for(const {req,snapshot,providerId} of inputs){
@@ -57,7 +61,7 @@ function rig(f,inputs,{lose=false}={}){
   states.set(req.requestId,providerId);const h=harness({...d,approval},d.facts);permissions.set(req.requestId,h);byDigest.set(approval.executionDigest,h);
   if(d.execution.predecessor!==null&&!rows.has(providerId))rows.set(providerId,{id:providerId,name:snapshot.products[0].values.name,sku:snapshot.products[0].values.sku,price_excluding_tax:Number(snapshot.products[0].values.retail??'0'),version:d.execution.predecessor});
  }
- const clock=()=>now;const adapter=createSharedCatalogWriter({m12:{tenant,resolveActor:ctx=>ctx===context?actor:null,readOriginal:({key})=>originals.get(key),readFresh:({key})=>originals.get(key).evidence,clock,authorizationOptions:{security,clock,readPolicyVersion:async()=> 'v1',decide:q=>byDigest.get(q.executionDigest)?.decide(q)},store:f.store},vendor:{enabled:true,connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
+ const clock=()=>now;const adapter=createSharedCatalogWriter({m12:{tenant,resolveActor:ctx=>ctx===context?actor:null,readOriginal:({key})=>originals.get(key),readFresh:({key})=>{const original=originals.get(key);if(!durable)return original.evidence;const req=original.request,row=rows.get(states.get(key));return evidence(row?existing(req.target,{name:row.name,sku:row.sku,retail:Number(row.price_excluding_tax).toFixed(2)},row.version):empty())},clock,authorizationOptions:{security,clock,readPolicyVersion:async()=> 'v1',decide:q=>byDigest.get(q.executionDigest)?.decide(q)},store:f.store},vendor:{enabled:true,connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
   const path=new URL(url).pathname;
   if(o.method==='GET'){gets++;const row=rows.get(path.split('/').at(-1));return new Response(JSON.stringify({data:row}));}
   writes++;const eventId=o.headers['X-Request-ID'],body=JSON.parse(o.body);
@@ -69,8 +73,8 @@ function rig(f,inputs,{lose=false}={}){
  }},
  readDispatchTarget:({command,digest})=>({verified:true,digest,tenant,target:command.target,predecessor:command.predecessor,providerId:command.predecessor===null?null:states.get(command.key),standalone:true,priceBasis:'excluding_tax'}),
  confirmDispatch:()=>true,
- recordAcknowledgement:q=>{ack.set(q.eventId,{verified:true,digest:q.digest,eventId:q.eventId,tenant,target:q.command.target,providerId:q.providerId});return true},
- readInspectionTarget:({eventId})=>ack.get(eventId)??null,
+ recordAcknowledgement:q=>{if(durable)return f.store.recordAcknowledgement(q);ack.set(q.eventId,{verified:true,digest:q.digest,eventId:q.eventId,tenant,target:q.command.target,providerId:q.providerId});return true},
+ readInspectionTarget:async q=>{if(!durable)return ack.get(q.eventId)??null;const a=await f.store.readAcknowledgement(q);return a&&states.get(q.command.key)===a.providerId?{verified:true,digest:q.digest,eventId:q.eventId,tenant,target:q.command.target,providerId:a.providerId}:null},
  confirmInspection:()=>true,
  verifyObservation:({command,digest,eventId,target,raw})=>{
   const event=events.get(eventId);if(!event||event.id!==target.providerId||event.prior!==command.predecessor||hash(event.after)!==hash(raw.data))return null;
@@ -95,4 +99,41 @@ test('existing permanent reservations correctly block a successor restore until 
  const restoration={req:request(target(),{retail:'10.00'},'request-003','vendor-rev-1'),snapshot:existing(target(),{name:'Kit',sku:'0007',retail:'12.50'},'vendor-rev-1'),providerId:P1};
  const h=rig(f,[update,restoration]);assert.equal((await h.writer.execute(h.q(a))).state,'verified');
  const r=await h.writer.restore({...h.q('request-003'),originalRequestId:a});assert.equal(r.state,'conflict');assert.equal(h.counts().writes,1);
+}));
+
+async function withOperationalLedger(work){
+ const uri=process.env.HC_TEST_DATABASE_URL,u=new URL(uri);if(!['postgres:','postgresql:'].includes(u.protocol)||!['localhost','127.0.0.1'].includes(u.hostname)||u.pathname!=='/hc_test'||u.username!=='hc_test'||u.search||u.hash)throw Error('Disposable database required');
+ const pool=new pg.Pool({connectionString:uri,max:8}),schema='writer_test_'+randomUUID().replaceAll('-','');
+ try{
+  const migration=await readFile(new URL('../db/shared_writer_remote_ledger.sql',import.meta.url),'utf8');
+  await pool.query(migration.replaceAll('hc_shared_writer',schema));
+  const make=()=>createPostgresRemoteWriterStore({pool,schema});
+  const counts=async()=>Object.fromEntries(await Promise.all(['commands','reservations','audit'].map(async n=>[n,Number((await pool.query('SELECT count(*) FROM '+schema+'.'+n)).rows[0].count)])));
+  await work({store:make(),make,counts,pool,schema});
+ }finally{try{await pool.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE')}finally{await pool.end()}}
+}
+test('operational ledger candidate: verified successor restoration through M12, durable acknowledgement and immutable old receipt',()=>withOperationalLedger(async f=>{
+ const restoration={req:request(target(),{retail:'10.00'},'request-003','vendor-rev-1'),snapshot:existing(target(),{name:'Kit',sku:'0007',retail:'12.50'},'vendor-rev-1'),providerId:P1};
+ const h=rig(f,[update,restoration],{durable:true});const a1=await h.writer.execute(h.q(a));assert.equal(a1.state,'verified');
+ const persisted=(await f.pool.query('SELECT * FROM '+f.schema+'.commands WHERE key=$1',[a])).rows[0];assert.equal(persisted.acknowledgement.providerId,P1);
+ // Recreated store instance independently reads the same durable command receipt.
+ const old=await f.make().lookup({tenant,key:a,digest:persisted.digest,approvalDigest:persisted.approval_digest});assert.equal(old.receipt.revision,'vendor-rev-1');
+ const restored=await h.writer.restore({...h.q('request-003'),originalRequestId:a});assert.equal(restored.state,'verified');assert.equal(h.rows.get(P1).price_excluding_tax,10);assert.deepEqual(h.counts(),{writes:2,gets:2});
+ const replay=await h.writer.execute(h.q(a));assert.equal(replay.state,'verified');assert.equal(h.counts().writes,2);assert.equal((await f.make().lookup({tenant,key:a,digest:persisted.digest,approvalDigest:persisted.approval_digest})).receipt.revision,'vendor-rev-1');
+ const current=(await f.pool.query('SELECT key FROM '+f.schema+'.reservations WHERE tenant=$1 AND identity=$2',[tenant,JSON.stringify(['target','P1',null])])).rows[0];assert.equal(current.key,'request-003');
+ await assert.rejects(f.pool.query('DELETE FROM '+f.schema+'.audit'));
+}));
+const meta=(k,keys,d='d')=>({tenant,key:k,digest:d.repeat(64),approvalDigest:'a'.repeat(64),keys});
+const keys=(p,revision,sku='0007')=>[['target',p,null],...(revision===null?[]:[['revision',p,null,revision]]),['sku',sku]];
+test('verified predecessor transfer is serialized; stale and foreign target conflicts, unresolved hold persists',()=>withOperationalLedger(async f=>{
+ const s=f.store,first=meta('request-010',keys('P1','r1'));
+ assert.equal((await s.reserve(first)).state,'claimed');const eventId=randomUUID();await s.beginDispatch({...first,eventId});
+ await s.mark({...first,state:'verified',receipt:{eventId,revision:'r2'}});
+ assert.equal((await s.reserve(meta('request-011',keys('P1','r1')))).state,'conflict');
+ assert.equal((await s.reserve(meta('request-012',keys('P2','r2')))).state,'conflict');
+ const next=meta('request-013',keys('P1','r2')),other=meta('request-014',keys('P1','r2'));
+ const results=await Promise.all([s.reserve(next),s.reserve(other)]);assert.deepEqual(results.map(r=>r.state).sort(),['claimed','conflict']);const winner=results[0].state==='claimed'?next:other;
+ const e=randomUUID();await s.beginDispatch({...winner,eventId:e});await s.mark({...winner,state:'unknown'});
+ assert.equal((await f.make().reserve(meta('request-015',keys('P1','r2')))).state,'conflict');assert.equal((await s.reserve(meta('request-016',keys('P1','r3')))).state,'conflict');
+ assert.equal((await f.counts()).commands,2);
 }));
