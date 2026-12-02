@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 38292314a5532d1c6e8f4dab472925c2574fe16c
+          ref: 10001fc90bb13aab5e1b52e36b09ffa50010c4bd
           path: .restoration-catalog-source
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -84,7 +84,7 @@ jobs:
           test "$(git -C .timeclock-source hash-object timeclock/management/employee-directory-sync.mjs)" = be2442d016160f4b4f541bd7b828bfb65e67c6bf
           test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-outbox.mjs)" = 7be9553202ff8be8601e158ec09dc667558f2402
           test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-disposable.test.mjs)" = b33b665b0d2e463e210423054f90ede01bec868c
-          test "$(git -C .restoration-catalog-source hash-object services/lightspeed/catalogRestorationProofM12.js)" = 17b70db0fdd35cbcc3d91ce9fb64b100c8686ffe
+          test "$(git -C .restoration-catalog-source hash-object services/lightspeed/catalogRestorationProofM12.js)" = 363928bf2bd585269d9847de35efe7cbcf5d2d52
           test "$(git -C .transaction-security-source hash-object tests/fixtures/hcTransactionSessionGuard.mjs)" = 26c5e0b6b5e462bb1ad0787282282da9030187d8
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
       - name: Focused shared writer and M12 disposable PG
