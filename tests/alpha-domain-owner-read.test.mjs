@@ -113,3 +113,14 @@ test('F07/F08 latest request-local owner factories use captured retrieval and in
   assert.equal(closed,number);assert.ok(readers.every(read=>read({operation:'customer.read',input:{id:'C'},scope,rawDigest:independent.customer.rawDigest})===null));
  }finally{await new Promise(resolve=>server.close(resolve))}
 });
+
+test('C5 legacy customer name phone email search via owner receipt and admission',async()=>{
+ const raw=[{id:'REMOTE-C',name:'Fictional Customer',email:'fixture@example.invalid',phone:'555-010-0000'}],queries=['Fictional Customer','555-010-0000','fixture@example.invalid'];
+ const paths=['/api/2026-04/search?type=customers&page_size=20&first_name=Fictional&last_name=Customer','/api/2026-04/search?type=customers&page_size=20&phone=555-010-0000','/api/2026-04/search?type=customers&page_size=20&email=fixture%40example.invalid'];
+ for(let i=0;i<queries.length;i++){
+  const input={q:queries[i],limit:20},receipt=createAlphaReadReceipt({clock}),expected={verified:true,operation:'customer.search',scope,input,rawDigest:fingerprint(raw),sourceRevision:'CUSTOMER-R1',observedAt:f.po.observedAt,complete:true};let count=0,admitted=false;
+  const owner=createJanuaryOrderEvidenceForRequest({requestAuthority:{authorizeProjection:async q=>{admitted=q.operation==='customer.search'&&q.data[0].customerId==='C';return admitted}},fingerprint,readObservation:createJanuaryOrderObservation({fingerprint,clock,maxAgeMs:120000,readReceipt:async q=>{const r=receipt.read({operation:q.operation,input:q.input,scope:q.scope,rawDigest:expected.rawDigest});return r?.attemptedPathDigests[0]===fingerprint(paths[i])?expected:null},resolveCanonical:async q=>q.type==='customer'&&q.providerId==='REMOTE-C'?{verified:true,type:'customer',providerId:'REMOTE-C',canonicalId:'C',scope}:null,readSaleLines:async()=>null}),readMapping:async q=>q.canonicalId==='C'?{verified:true,scope,canonicalId:'C',providerId:'REMOTE-C'}:null});
+  const handler=createAlphaSharedReadHandler({authorize:async(_r,q)=>q.phase==='disclose'&&!admitted?null:authority,admit:owner.admissions['customer.search'],getLookup:async()=>null,mapTarget:async()=>null,captureRetrieval:receipt.capture,createSources:createAlphaReadSources({domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{count++;assert.equal(opts.method,'GET');assert.equal(url.split('.app')[1],paths[i]);return new Response(JSON.stringify({data:raw}))}})});
+  let status,body;await handler({method:'GET',url:'/api/hc/v1/customers/search?q='+encodeURIComponent(input.q)},{writeHead(s){status=s},end(x){body=JSON.parse(x)}});assert.equal(status,200);assert.deepEqual(body.data,[{customerId:'C',name:'Fictional Customer'}]);assert.equal(count,1);receipt.close();
+ }
+});

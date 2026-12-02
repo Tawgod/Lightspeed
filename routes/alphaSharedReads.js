@@ -53,15 +53,17 @@ function match(url){
  return null;
 }
 function inputFor(route,params){
- const p={};for(const [k,v] of params){if(Object.hasOwn(p,k)||!['value','kind','supplierId','manufacturerId','q','limit','productId','variantId','invoiceNumber','customerId','state'].includes(k))throw Error('INVALID');p[k]=v;}
+ const p={};for(const [k,v] of params){if(Object.hasOwn(p,k)||!['value','kind','supplierId','manufacturerId','q','limit','productId','variantId','invoiceNumber','customerId','state','matchFields'].includes(k))throw Error('INVALID');p[k]=v;}
  const m=route.method;
  if(m==='lookup'){
    if(!exactKeys(p,['value','kind','supplierId','manufacturerId'])||!literal(p.value)||(p.kind!==undefined&&!kinds.has(p.kind))||(p.supplierId!==undefined&&(p.kind!=='SUPPLIER_SKU'||!id(p.supplierId)))||(p.manufacturerId!==undefined&&(p.kind!=='MANUFACTURER_PART'||!id(p.manufacturerId))))throw Error('INVALID');
    return p;
  }
  if(m==='name'||m==='customerSearch'){
-   if(!exactKeys(p,['q','limit'])||!literal(p.q)||(p.limit!==undefined&&!/^(?:[1-9]|[1-9][0-9]|100)$/.test(p.limit)))throw Error('INVALID');
-   return {q:p.q,limit:Number(p.limit??20)};
+   if(!exactKeys(p,m==='name'?['q','limit','matchFields']:['q','limit'])||!literal(p.q)||(p.limit!==undefined&&!/^(?:[1-9]|[1-9][0-9]|100)$/.test(p.limit)))throw Error('INVALID');
+   const result={q:p.q,limit:Number(p.limit??20)};
+   if(p.matchFields!==undefined){const fields=p.matchFields.split(',');const allowed=['name','description','supplierDescription','brand','manufacturer','identifier'];if(!fields.includes('name')||fields.length>allowed.length||new Set(fields).size!==fields.length||fields.some(f=>!allowed.includes(f)))throw Error('INVALID');result.matchFields=Object.freeze(fields);}
+   return result;
  }
  if(m==='saleSearch'){
    if(!exactKeys(p,['invoiceNumber','customerId','state','limit'])||!(p.invoiceNumber||p.customerId||p.state)||(p.invoiceNumber!==undefined&&!literal(p.invoiceNumber))||(p.customerId!==undefined&&!id(p.customerId))||(p.state!==undefined&&!/^[A-Za-z0-9_-]{1,40}$/.test(p.state))||(p.limit!==undefined&&!/^(?:[1-9]|[1-9][0-9]|100)$/.test(p.limit)))throw Error('INVALID');
@@ -247,7 +249,7 @@ export function createAlphaSharedReadHandler({authorize,admit,createSources,getL
        const lookup=await getLookup(initial.scope);
        if(!lookup)throw Error('UNAVAILABLE');
        const q={...initial.scope,...input};
-       raw=route.method==='lookup'?await lookup.resolve(q):route.method==='name'?await lookup.searchName({...initial.scope,name:input.q,limit:input.limit}):await lookup.verifySelection(q);
+       raw=route.method==='lookup'?await lookup.resolve(q):route.method==='name'?await lookup.searchName({...initial.scope,name:input.q,limit:input.limit,...(input.matchFields===undefined?{}:{matchFields:input.matchFields})}):await lookup.verifySelection(q);
      }else{
        providerInput=input;
        const resolveMapping=async(canonicalId,variantId,operation)=>{
