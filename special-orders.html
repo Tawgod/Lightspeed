@@ -146,18 +146,21 @@
 
   <div id="itemEditor" style="display:none;border:1px solid #e5e7eb;border-radius:8px;padding:12px;margin:12px 0">
     <div class="toolbar">
-      <label id="alphaLookupMode" hidden>Lookup type <select id="alphaLookupKind" disabled>
+      <label id="alphaLookupMode" hidden>Search mode <select id="alphaLookupKind" disabled>
+        <option value="AUTO">All codes + ranked suggestions</option><option value="RANKED">Ranked suggestions only</option>
         <option value="NAME">Product name</option><option value="ANY">Any exact identifier</option>
         <option value="SKU">SKU</option><option value="UPC">UPC</option><option value="EAN">EAN</option>
         <option value="ISBN">ISBN</option><option value="CUSTOM">Custom</option><option value="STORE_TAG">Store tag</option>
         <option value="ALIAS">Alias</option><option value="GTIN">GTIN</option><option value="ITF">ITF</option>
         <option value="JAN">JAN</option><option value="SUPPLIER_SKU">Supplier SKU</option><option value="MANUFACTURER_PART">Manufacturer part</option>
       </select></label>
+      <label id="alphaRelationshipLabel" hidden>Supplier / manufacturer ID (scoped code only) <input id="alphaRelationshipId" disabled size="18" autocomplete="off"></label>
       <input id="newProductSearch" placeholder="SKU, UPC, or description/name" size="36">
       <button id="alphaFindProduct" onclick="searchOrderProducts()">Find item</button>
       <span id="selectedProduct" class="pill">No product selected</span>
     </div>
     <div id="newProductResults"></div>
+    <div id="alphaDetailPanel" hidden><button id="alphaProductDetail" type="button" disabled>Show selected product details</button><p id="alphaProductDetailResult" role="status"></p></div>
     <div class="toolbar">
       <input id="manualItemName" placeholder="Item name" size="32">
       <input id="manualSku" placeholder="SKU / supplier item #">
