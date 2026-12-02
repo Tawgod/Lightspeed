@@ -41,12 +41,12 @@ export function createInventoryJournalReadback({tenant,resolveActor,authorize,re
    if(!bundle||bundle.verified!==true||bundle.complete!==true||hash(bundle.target)!==hash(target)||!Array.isArray(bundle.events)||bundle.events.length>maxEvents)return denied();
    const h=copy(bundle.headRow),r=h.record;
    if(r.tenant!==tenant||r.sessionId!==sessionId||r.outletId!==outletId||h.revision!==r.revision)return denied();
-   const state=bundle.checkpoint===null?restoreInitialInventoryJournal({headRow:h,events:bundle.events,maxEvents}):restoreInitialInventoryCheckpointParts({...checkpointLimits,...bundle.checkpoint,currentHead:h,events:bundle.events,maxEvents});
+   const state=bundle.checkpoint===null?restoreInitialInventoryJournal({headRow:h,events:bundle.events,maxEvents}):restoreInitialInventoryCheckpointParts({...bundle.checkpoint,...checkpointLimits,currentHead:h,events:bundle.events,maxEvents});
    if(await authorize({...q,stage:'projection',revision:h.revision})!==true)return denied();
    const data=await project({actor,tenant,sessionId,outletId,state,revision:h.revision});
    // Projection is owner-controlled; verify current committed head after
    // asynchronous reconstruction/authorization, fail closed on concurrent edit.
-   if(hash(await readCurrentHead(q))!==hash(h)||await authorize({...q,stage:'disclose',revision:h.revision})!==true)return denied();
+   if(hash(await readCurrentHead(q))!==hash(h)||await authorize({...q,stage:'disclose',revision:h.revision})!==true||hash(await readCurrentHead(q))!==hash(h))return denied();
    return {state:'verified',retryAllowed:false,revision:h.revision,result:data};
   }catch{return denied()}
  };
