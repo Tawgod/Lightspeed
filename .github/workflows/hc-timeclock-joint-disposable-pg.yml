@@ -1,0 +1,56 @@
+name: Timeclock joint disposable PG acceptance
+on:
+  push:
+    branches: [feature/timeclock-management-tc02-20261201]
+    paths: ['.github/workflows/hc-timeclock-joint-disposable-pg.yml']
+permissions:
+  contents: read
+jobs:
+  joint:
+    if: github.ref == 'refs/heads/feature/timeclock-management-tc02-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c75da86185d238c032475c623121249be85313ce
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/checkout@v4
+        with:
+          ref: dedfd874b4f29a7dcef232fd97bcfa90816529d3
+          path: .session-security-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3d02aacffef7b84404c118eb5b1c5285042ba2c7
+          path: .timeclock-source
+          persist-credentials: false
+      - name: Verify exact isolated source pins
+        run: |
+          test "$(git rev-parse HEAD)" = c75da86185d238c032475c623121249be85313ce
+          test "$(git -C .session-security-source rev-parse HEAD)" = dedfd874b4f29a7dcef232fd97bcfa90816529d3
+          test "$(git -C .session-security-source hash-object services/security/hcContinuousSessionPg.mjs)" = dfa74406eddd946b20f60b440d48efce510edd6a
+          test "$(git -C .session-security-source hash-object services/security/hcInstoreSession.mjs)" = 23ed143524f10d41caee6bd00f4700608aa5fe7e
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 3d02aacffef7b84404c118eb5b1c5285042ba2c7
+          test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-outbox.mjs)" = e2330ee69f61b770a87076ba6d3c178fae666d36
+          test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-disposable.test.mjs)" = 70a0fc46e25c41e2e228f198d8f0282169657fd8
+          test "$(git -C .timeclock-source hash-object timeclock/management/employment-receiver-disposable.test.mjs)" = 49c1d35196274cca631b7f5ce668fc6edd0bb61f
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Current Timeclock and reciprocal Security PG acceptance
+        run: node --test .timeclock-source/timeclock/management/employment-change-disposable.test.mjs .timeclock-source/timeclock/management/employment-receiver-disposable.test.mjs
