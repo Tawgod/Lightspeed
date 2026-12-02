@@ -244,7 +244,7 @@ export function createJanuaryCustomerSourceProof({fingerprint,readCurrent,readRe
 // January F18 business linkage: normalize existing staging/map/association
 // readers at the host boundary. No new database, bot, credential or grant.
 // All IDs are literal strings. All results are internal, not a public C5 route.
-const discordId=v=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v);
+const discordId=v=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v)&&BigInt(v)<=18446744073709551615n;
 const linkId=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(v);
 const linkEmail=v=>typeof v==='string'&&/^[^\s@]+@[^\s@]+$/.test(v.trim())?v.trim().toLowerCase():null;
 const linkPhone=v=>typeof v==='string'&&/^[+()\d\s.-]+$/.test(v)&&v.replace(/\D/g,'').length>=7?v.replace(/\D/g,''):null;
