@@ -29,16 +29,16 @@ try:
         page.locator('#alphaNamespace').select_option('UPC')
         page.locator('#alphaQuery').fill('0001')
         page.locator('#alphaExact').click()
-        expect(page.locator('#alphaRows')).to_contain_text('Fictional kit')
+        expect(page.locator('#alphaRows')).to_contain_text('Fixture kit')
         stage='detail'
         page.get_by_role('button',name='Select',exact=True).click()
-        expect(page.locator('#alphaDetails')).to_contain_text('USD 12.50')
+        expect(page.locator('#alphaDetails')).to_contain_text('USD 5.00')
         expect(page.locator('#alphaStatus')).to_contain_text('Verified selection')
         stage='revoke'
         print('REVOKE_NOW',flush=True)
         expect(page.locator('#session-state')).to_have_text('Shared session ended.',timeout=10000)
         expect(page.locator('#pm')).to_be_empty()
-        assert page.request.get(base+'/tools/product-manager/api/hc/v1/products/P?variantId=V').status==401
+        assert page.request.get(base+'/tools/product-manager/api/hc/v1/products/P?variantId=').status==401
         assert not errors and not external
         context.close();browser.close()
         print(f'PASS R1 private PM Chromium {d["width"]}px login, lookup, selection/detail, withdrawal and teardown',flush=True)

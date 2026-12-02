@@ -20,12 +20,12 @@ jobs:
           node-version: '22.16.0'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 5a4dd692068ef835460f0ce81a8f41ef24247954
+          ref: 719de5fc5d18bd3963c571a2beed9cdb4acce57c
           path: .core-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 4544c29b13321782c1729b3001be4165f851fbc1
+          ref: 33277e2697a8d4111bfebc9d637e45d387e60ee3
           path: .security-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -35,22 +35,22 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: baa2b54d55e402ec7e073c8381cce41caff52433
+          ref: 355c7a618e18f561e6ff43b4b8dedd66856cff10
           path: .catalog-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 2986d5ead94365b21c2a84b87790e19df0b89b67
+          ref: 5c6bb332c271dc93246433bb3140ab35ed71e538
           path: .pm-source
           persist-credentials: false
       - name: Verify exact inputs and execute native R1
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git -C .core-source rev-parse HEAD)" = "5a4dd692068ef835460f0ce81a8f41ef24247954"
-          test "$(git -C .security-source rev-parse HEAD)" = "4544c29b13321782c1729b3001be4165f851fbc1"
+          test "$(git -C .core-source rev-parse HEAD)" = "719de5fc5d18bd3963c571a2beed9cdb4acce57c"
+          test "$(git -C .security-source rev-parse HEAD)" = "33277e2697a8d4111bfebc9d637e45d387e60ee3"
           test "$(git -C .timeclock-source rev-parse HEAD)" = "6b5f9aeaa9b9a676ec1a426c1718210a02d9e41f"
-          test "$(git -C .catalog-source rev-parse HEAD)" = "baa2b54d55e402ec7e073c8381cce41caff52433"
-          test "$(git -C .pm-source rev-parse HEAD)" = "2986d5ead94365b21c2a84b87790e19df0b89b67"
+          test "$(git -C .catalog-source rev-parse HEAD)" = "355c7a618e18f561e6ff43b4b8dedd66856cff10"
+          test "$(git -C .pm-source rev-parse HEAD)" = "5c6bb332c271dc93246433bb3140ab35ed71e538"
           node --version
           node --test shared-web/private-development.test.mjs
       - name: Install pinned Chromium for private loopback test

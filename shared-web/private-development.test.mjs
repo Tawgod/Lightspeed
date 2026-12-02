@@ -17,33 +17,33 @@ export async function setup(t){
   const data=body===undefined?undefined:JSON.stringify(body);
   return new Promise((resolve,reject)=>{const req=https.request(f.origin+'/HobbyCorner'+path,{method,ca:cert,headers:{...(cookie?{Cookie:cookie}:{}),...(method==='POST'?{Origin:origin,'X-HC-Action':'1'}:{}),...(data?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(data)}:{}),...headers}},res=>{let text='';res.on('data',x=>text+=x);res.on('end',()=>{let body;try{body=JSON.parse(text)}catch{body=text}resolve({status:res.statusCode,headers:res.headers,body})})});req.on('error',reject);req.end(data)});
  }
- const login=async id=>request('/session/login',{method:'POST',body:{employeeId:id,pin:f.fixturePin(id)??'0000'}});
+ const login=async id=>request('/private/session/login',{method:'POST',body:{employeeId:id,pin:f.fixturePin(id)??'0000'}});
  return {...f,request,login,advance:ms=>offset+=ms};
 }
 const api='/tools/product-manager/api/hc/v1';
 test('R1 default closed; exact owner login, cookie, protected Core HTTP, revocation',async t=>{
  assert.equal(await startPrivateDevelopment(),null);assert.equal(await startPrivateDevelopment({enabled:true,environment:'production'}),null);
  const f=await setup(t);
- assert.equal((await f.request(api+'/products/P?variantId=V')).status,401);
- assert.equal((await f.request('/session/login',{method:'POST',origin:'https://other.invalid',body:{employeeId:'91001',pin:f.fixturePin('91001')}})).status,403);
+ assert.equal((await f.request(api+'/products/P?variantId=')).status,401);
+ assert.equal((await f.request('/private/session/login',{method:'POST',origin:'https://other.invalid',body:{employeeId:'91001',pin:f.fixturePin('91001')}})).status,403);
  assert.equal((await f.request('/',{headers:{'X-Forwarded-For':'127.0.0.1'}})).status,403);
- const l=await f.login('91001');assert.equal(l.status,200);assert.deepEqual(l.body,{status:'AUTHENTICATED'});
- const set=l.headers['set-cookie'][0];assert.match(set,/; Secure; HttpOnly; SameSite=Strict/);const cookie=set.split(';')[0];
+ const l=await f.login('91001');assert.equal(l.status,200);assert.equal(l.body.status,'AUTHENTICATED');assert.equal(l.body.session.employeeId,'91001');
+ const set=l.headers['set-cookie'][0];assert.match(set,/^__Host-hc-dev-session=/);assert.match(set,/; Secure; HttpOnly; SameSite=Strict/);const cookie=set.split(';')[0];
  assert.equal((await f.request('/tools/product-manager/',{cookie})).status,200);
  const search=await f.request(api+'/catalog/lookup?kind=UPC&value=0001',{cookie});assert.equal(search.status,200);assert.equal(search.body.data.candidates[0].productId,'P');
- const select=await f.request(api+'/catalog/selection?productId=P&variantId=V',{cookie});assert.equal(select.status,200);
- const product=await f.request(api+'/products/P?variantId=V',{cookie});assert.equal(product.status,200);assert.equal(product.body.data.retail.amount,'12.50');assert.doesNotMatch(JSON.stringify(product.body),/fixture-vendor/);
+ const select=await f.request(api+'/catalog/selection?productId=P&variantId=',{cookie});assert.equal(select.status,200);
+ const product=await f.request(api+'/products/P?variantId=',{cookie});assert.equal(product.status,200);assert.equal(product.body.data.retail.amount,'5.00');assert.doesNotMatch(JSON.stringify(product.body),/fixture-vendor/);
  assert.equal((await f.request(api+'/products/P',{method:'POST',cookie})).status,405);
- assert.equal((await f.request(api+'/customers/search?q=Demo',{cookie})).status,404);
+ assert.equal((await f.request(api+'/customers/search?q=Demo',{cookie})).status,404);const refs=await f.request(api+'/categories',{cookie});assert.equal(refs.status,200);assert.equal(refs.body.data[0].id,'CAT');for(const slug of ['inventory-counting','product-scanner'])assert.equal((await f.request('/tools/'+slug+'/api/hc/v1/catalog/lookup?kind=UPC&value=0001',{cookie})).status,200);
  const restricted=await f.login('91003');assert.equal(restricted.status,200);const rc=restricted.headers['set-cookie'][0].split(';')[0];
  assert.equal((await f.request('/tools/product-manager/',{cookie:rc})).status,403);
- assert.equal((await f.request(api+'/products/P?variantId=V',{cookie:rc})).status,403);
+ assert.equal((await f.request(api+'/products/P?variantId=',{cookie:rc})).status,403);
  assert.equal((await f.login('91004')).status,401);assert.equal((await f.login('91005')).status,401);
  assert.equal(f.withdrawEmployee('91001'),true);
- assert.equal((await f.request('/session/status',{cookie})).status,401);
- assert.equal((await f.request(api+'/products/P?variantId=V',{cookie})).status,401);
+ assert.equal((await f.request('/private/session',{cookie})).status,401);
+ assert.equal((await f.request(api+'/products/P?variantId=',{cookie})).status,401);
  const b=await f.login('91002');const bc=b.headers['set-cookie'][0].split(';')[0];f.advance(901000);
- assert.equal((await f.request('/session/status',{cookie:bc})).status,401);
+ assert.equal((await f.request('/private/session',{cookie:bc})).status,401);
  t.diagnostic('R1 sanitized metrics '+JSON.stringify(f.metrics()));
 });
 
