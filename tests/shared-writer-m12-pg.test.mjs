@@ -45,7 +45,7 @@ const create=(t,key,sku,upc)=>({req:request(t,{name:'New',sku,upc},key),snapshot
 
 import {createSharedCatalogWriter,deriveCatalogRestoration} from '../services/lightspeed/sharedCatalogWriter.mjs';
 import {createCatalogRestorationReader} from '../services/lightspeed/catalogRestorationReader.mjs';
-import {deriveCatalogRestorationProofM12} from '../.restoration-catalog-source/services/lightspeed/catalogRestorationProofM12.js';
+import {createCatalogRestorationReaderM12} from '../.restoration-catalog-source/services/lightspeed/catalogRestorationProofM12.js';
 import {bindHcTransactionSessionGuard} from '../.transaction-security-source/tests/fixtures/hcTransactionSessionGuard.mjs';
 import {createHcInstoreSession} from '../.transaction-security-source/services/security/hcInstoreSession.mjs';
 import {createSharedWriter} from '../services/lightspeed/sharedWriter.mjs';
@@ -89,7 +89,7 @@ function rig(f,inputs,{lose=false,durable=false,transactionGuard=false}={}){
   return {complete:true,eventId,digest,predecessor:event.prior,revision:raw.data.version,target:command.target,values};
  }
  }});
- const readRestoration=durable?createCatalogRestorationReader({tenant,resolveActor:ctx=>ctx===context?actor:null,readOriginal,readFresh,authorizeInspection:q=>q.context===context,authorizationOptions:authOptions,store:f.store,deriveCatalogRestorationProofM12,confirmProviderBinding:({original,restoration})=>states.get(original.execution.key)===states.get(restoration.execution.key)}):()=>({verified:true,domain:'catalog',requestId:'request-003',originalRequestId:'request-001',originalDigest:'a'.repeat(64),restorationDigest:'b'.repeat(64)});
+ const readRestoration=durable?createCatalogRestorationReader({tenant,resolveActor:ctx=>ctx===context?actor:null,readOriginal,readFresh,authorizeInspection:q=>q.context===context,authorizationOptions:authOptions,store:f.store,createCatalogRestorationReaderM12,confirmProviderBinding:({originalRequestId,requestId})=>states.get(originalRequestId)===states.get(requestId)}):()=>({verified:true,domain:'catalog',requestId:'request-003',originalRequestId:'request-001',originalDigest:'a'.repeat(64),restorationDigest:'b'.repeat(64)});
  const writer=createSharedWriter({enabled:true,adapters:{catalog:adapter},authorize:q=>q.context===context,readBatch:()=>({batchId:'batch-001',domain:'catalog',requestIds:inputs.map(x=>x.req.requestId)}),readRestoration});
  async function bind(key){
   const r=originals.get(key),d=deriveCatalogIntentM12({tenant,actor,request:r.request,evidence:r.evidence});
