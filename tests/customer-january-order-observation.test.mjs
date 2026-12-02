@@ -92,8 +92,9 @@ test('C5 final guard rechecks reviewed source reader and closes after withdrawal
 // No sheet, guild, database, message transport, or credentials.
 const {planJanuaryDiscordReconciliation,planJanuaryDiscordMemberScan,createJanuaryDiscordLinkProposal,createJanuaryDiscordRecipientResolver}=await import('../services/lightspeed/januaryOrderEvidence.js');
 const d1='100000000000000001',d2='100000000000000002',d3='100000000000000003',d4='100000000000000004',guild='100000000000000010';
-const baseDiscordSnapshot=()=>({verified:true,complete:true,scope,sourceRevision:'discord-v1',observedAt,
- customers:[{customerId:'0001',verified:true,name:'Sam Example',email:'one@example.invalid',phone:'3195550101'},{customerId:'0002',verified:true,name:'Sam Example',email:'two@example.invalid',phone:'3195550102'},{customerId:'0003',verified:true,name:'Other Example',email:'three@example.invalid',phone:'3195550103'}],
+const fixtureCohort={kind:'fixture',migrationState:'complete',evidenceId:'fixture-cohort'};
+const baseDiscordSnapshot=()=>({verified:true,complete:true,scope,cohort:fixtureCohort,sourceRevision:'discord-v1',observedAt,
+ customers:[{customerId:'0001',verified:true,origin:'fixture',name:'Sam Example',email:'one@example.invalid',phone:'3195550101'},{customerId:'0002',verified:true,origin:'fixture',name:'Sam Example',email:'two@example.invalid',phone:'3195550102'},{customerId:'0003',verified:true,origin:'fixture',name:'Other Example',email:'three@example.invalid',phone:'3195550103'}],
  rmsMappings:[{rmsCustomerId:'R001',customerId:'0001',verified:true},{rmsCustomerId:'R003',customerId:'0003',verified:true}],
  staging:[{sourceRef:'MASTER_CUSTOMER:2',active:true,discordUserId:d1,email:'one@example.invalid',phone:'3195550101'},{sourceRef:'MASTER_CUSTOMER:3',active:true,discordUserId:d2,email:'two@example.invalid',phone:'3195550102'},{sourceRef:'MASTER_CUSTOMER:4',active:true,discordUserId:d3,reviewedRmsCustomerId:'R003',associationVerified:true,associationEvidenceId:'review-3'},{sourceRef:'MASTER_CUSTOMER:5',active:true,discordUserId:null},{sourceRef:'MASTER_CUSTOMER:6',active:false,discordUserId:d4}],
  links:[{customerId:'0001',discordUserId:d1,status:'verified',evidenceId:'link-1'}],
@@ -115,13 +116,13 @@ test('Discord changed or revoked associations never overwrite existing link or s
  s=baseDiscordSnapshot();s.staging[2].associationVerified=false;assert.equal(discordPlan(s).rows[2].state,'link-conflict');
 });
 test('Discord guild member inventory preserves exact IDs, names suggest only, bots excluded',()=>{
- const memberSnapshot={verified:true,complete:true,scope,guildId:guild,sourceRevision:'members-v1',observedAt,members:[{discordUserId:d1,bot:false,displayName:'Changed Name'},{discordUserId:d2,bot:false,displayName:'Sam Example'},{discordUserId:d3,bot:false,displayName:'Unlisted'},{discordUserId:d4,bot:true,displayName:'Other Example'}]};
+ const memberSnapshot={verified:true,complete:true,scope,cohort:fixtureCohort,guildId:guild,sourceRevision:'members-v1',observedAt,members:[{discordUserId:d1,bot:false,displayName:'Changed Name'},{discordUserId:d2,bot:false,displayName:'Sam Example'},{discordUserId:d3,bot:false,displayName:'Unlisted'},{discordUserId:d4,bot:true,displayName:'Other Example'}]};
  const run=m=>planJanuaryDiscordMemberScan({snapshot:baseDiscordSnapshot(),memberSnapshot:m,scope,guildId:guild,now});
  const r=run(memberSnapshot);assert.deepEqual(r.rows.map(x=>[x.state,x.customerIds]),[['preserve',['0001']],['name-review',['0001','0002']],['unmatched',[]]]);assert.equal(r.applyAllowed,false);
  assert.throws(()=>run({...memberSnapshot,guildId:d4}));assert.throws(()=>run({...memberSnapshot,complete:false}));assert.throws(()=>run({...memberSnapshot,members:[...memberSnapshot.members,memberSnapshot.members[0]]}));
 });
 function linkProposalFixture({method='self',proofPatch={},denied=false,snapshot=baseDiscordSnapshot(),withdraw=false,changedOrder=false,changeSource=false}={}){
- const a={verified:true,binding:'link-binding',scope},request={proofRef:'proof-2'},proof={verified:true,proofRef:request.proofRef,binding:a.binding,scope,method,orderId:method==='staff-order'?'order-2':null,customerId:'0002',discordUserId:d2,expiresAt:new Date(now+10000).toISOString(),evidenceId:'verified-2',...proofPatch};
+ const a={verified:true,binding:'link-binding',scope,cohort:fixtureCohort},request={proofRef:'proof-2'},proof={verified:true,proofRef:request.proofRef,binding:a.binding,scope,cohort:fixtureCohort,method,orderId:method==='staff-order'?'order-2':null,customerId:'0002',discordUserId:d2,expiresAt:new Date(now+10000).toISOString(),evidenceId:'verified-2',...proofPatch};
  let reads=0,checks=0;
  const run=createJanuaryDiscordLinkProposal({fingerprint:hash,clock:()=>now,authorize:async q=>{checks++;return denied?null:q.phase==='before'?a:true},readCurrent:async()=>changeSource&&reads>1?{...snapshot,sourceRevision:'v2'}:snapshot,readVerification:async()=>{reads++;return reads>1&&withdraw?null:reads>1&&changedOrder?{...proof,orderId:'order-other'}:proof}});
  return {request,run:q=>run({context:{},request:q??request}),counts:()=>({reads,checks})};
@@ -135,7 +136,7 @@ test('Discord raw form/contact claims, expired proof, wrong binding and conflict
  const denied=linkProposalFixture({denied:true});assert.equal((await denied.run()).state,'review');assert.equal(denied.counts().reads,0);
 });
 function recipientFixture({snapshot=baseDiscordSnapshot(),deny=false,audience='notification-service',change=null,disclose=true}={}){
- const request={customerId:'0001',orderId:'order-1',eventId:'event-1',purpose:'order-ready'},a={verified:true,binding:'recipient-binding',scope,audience};
+ const request={customerId:'0001',orderId:'order-1',eventId:'event-1',purpose:'order-ready'},a={verified:true,binding:'recipient-binding',scope,cohort:fixtureCohort,audience};
  let reads=0,checks=0,current=snapshot;
  const resolver=createJanuaryDiscordRecipientResolver({fingerprint:hash,clock:()=>now,readCurrent:async()=>{reads++;return current},authorize:async q=>{checks++;if(q.phase==='before')return deny?null:a;if(change)current=change(current);return disclose}});
  return {request,run:q=>resolver({context:{},request:q??request}),counts:()=>({reads,checks})};
@@ -167,7 +168,7 @@ function rawDiscordSource(){
  const rmsMapRows=[{rms_customer_id:'R001',lightspeed_customer_id:'LS1'},{rms_customer_id:'R003',lightspeed_customer_id:'LS3'},{rms_customer_id:'R004',lightspeed_customer_id:'LS2'}];
  const rmsProofs=s.rmsMappings.map((m,i)=>({verified:true,scope,sourceRevision:s.sourceRevision,evidenceId:'rms-'+i,rmsCustomerId:m.rmsCustomerId,customerId:m.customerId,lightspeedCustomerId:i===0?'LS1':'LS3'}));
  const reviewedAssociations=[{verified:true,scope,sourceRevision:s.sourceRevision,sourceRef:stagingRows[2].source_ref,rowDigest:hash(stagingRows[2]),discordUserId:d3,evidenceId:'review-3',customerId:null,rmsCustomerId:'R003'}];
- return {verified:true,complete:true,scope,sourceRevision:s.sourceRevision,observedAt,customers,rmsMapRows,rmsProofs,stagingRows,reviewedAssociations,links:s.links,consents:s.consents};
+ return {verified:true,complete:true,scope,cohort:s.cohort,sourceRevision:s.sourceRevision,observedAt,customers,rmsMapRows,rmsProofs,stagingRows,reviewedAssociations,links:s.links,consents:s.consents};
 }
 const normalizeDiscord=source=>normalizeJanuaryDiscordSources({source,scope,fingerprint:hash,now});
 test('Discord existing Rewards staging and RMS mapping adapter keeps exact text IDs and requires independent reviewed maps',()=>{
@@ -178,4 +179,48 @@ test('Discord source row movement, reused row or changed reviewed contact cannot
 });
 test('Discord missing reviewed RMS mapping is not inferred from legacy row, incomplete source refused',()=>{
  const s=rawDiscordSource();s.rmsProofs=[];s.reviewedAssociations=[];const r=normalizeDiscord(s);assert.equal(r.unreviewedRmsMappings,3);assert.equal(discordPlan(r.snapshot).rows[2].state,'unmatched');assert.throws(()=>normalizeDiscord({...s,complete:false}));
+});
+
+const {createJanuaryDiscordOrderCustomerLookup}=await import('../services/lightspeed/januaryOrderEvidence.js');
+function migratedSnapshot(){
+ const s=baseDiscordSnapshot();s.cohort={kind:'store',migrationState:'complete',evidenceId:'migration-fixture-review'};
+ s.customers=s.customers.map(c=>({...c,origin:c.customerId==='0002'?'store-created':'rms-migrated'}));return s;
+}
+test('Discord cohort prevents real matching before migration and rejects test or unknown identities in migrated cohort',()=>{
+ const s=migratedSnapshot();assert.equal(discordPlan(s).cohort.kind,'store');
+ for(const edit of [x=>x.cohort.migrationState='pending',x=>x.customers[0].origin='migration-test',x=>x.customers[0].origin='fixture',x=>delete x.customers[0].origin,x=>x.rmsMappings=[],x=>x.rmsMappings.push({rmsCustomerId:'R002',customerId:'0002',verified:true})]){const x=migratedSnapshot();edit(x);assert.throws(()=>discordPlan(x))}
+ const f=baseDiscordSnapshot();f.customers[0].origin='rms-migrated';assert.throws(()=>discordPlan(f));
+ const raw=rawDiscordSource();raw.cohort={kind:'store',migrationState:'pending',evidenceId:'not-migrated'};assert.throws(()=>normalizeDiscord(raw));
+});
+test('Discord cohort mismatch cannot produce link or notification preview',async()=>{
+ assert.equal((await linkProposalFixture({snapshot:migratedSnapshot()}).run()).state,'review');
+ assert.equal((await linkProposalFixture({proofPatch:{cohort:{...fixtureCohort,evidenceId:'other'}}}).run()).state,'review');
+ assert.equal((await recipientFixture({snapshot:migratedSnapshot()}).run()).state,'unavailable');
+});
+function orderLookupFixture({snapshot=baseDiscordSnapshot(),discordUserId=d1,proofPatch={},audience='order-intake-service',deny=false,change=null,withdraw=false,disclose=true}={}){
+ const request={interactionRef:'interaction-1',orderRef:'order-1'},a={verified:true,binding:'order-binding',scope,cohort:fixtureCohort,audience,guildId:guild};
+ const proof={verified:true,interactionRef:request.interactionRef,orderRef:request.orderRef,binding:a.binding,scope,cohort:a.cohort,guildId:guild,discordUserId,bot:false,expiresAt:new Date(now+10000).toISOString(),evidenceId:'interaction-evidence',...proofPatch};
+ let interactions=0,reads=0,checks=0,current=snapshot;
+ const lookup=createJanuaryDiscordOrderCustomerLookup({fingerprint:hash,clock:()=>now,readInteraction:async()=>{interactions++;return withdraw&&interactions>1?null:proof},readCurrent:async()=>{reads++;return current},authorize:async q=>{checks++;if(q.phase==='before')return deny?null:a;if(change)current=change(current);return disclose}});
+ return {request,run:q=>lookup({context:{},request:q??request}),counts:()=>({interactions,reads,checks})};
+}
+test('Discord order intake exact trusted interaction finds linked customer without exposing member or contacts',async()=>{
+ const f=orderLookupFixture(),r=await f.run();assert.deepEqual(r,{state:'linked',customerId:'0001',cohort:fixtureCohort,sourceRevision:'discord-v1',observedAt,createAllowed:false,sendAllowed:false});assert.deepEqual(f.counts(),{interactions:2,reads:2,checks:2});assert.ok(!JSON.stringify(r).includes(d1));assert.ok(!JSON.stringify(r).includes('@'));
+});
+test('Discord order intake distinguishes staged unresolved, verified absent, conflicting and unavailable',async()=>{
+ assert.equal((await orderLookupFixture({discordUserId:d2}).run()).state,'review');
+ assert.equal((await orderLookupFixture({discordUserId:d4}).run()).state,'unlinked');
+ const s=baseDiscordSnapshot();s.links.push({customerId:'0002',discordUserId:d1,status:'verified',evidenceId:'conflict'});assert.equal((await orderLookupFixture({snapshot:s}).run()).state,'review');
+ const f=baseDiscordSnapshot();f.complete=false;assert.equal((await orderLookupFixture({snapshot:f}).run()).state,'unavailable');
+ const pending=baseDiscordSnapshot();pending.cohort={...fixtureCohort,migrationState:'pending'};assert.equal((await orderLookupFixture({snapshot:pending}).run()).state,'unavailable');
+});
+test('Discord order intake refuses typed ID, wrong audience and denied scope before reading',async()=>{
+ const f=orderLookupFixture();assert.equal((await f.run({...f.request,discordUserId:d1})).state,'unavailable');assert.deepEqual(f.counts(),{interactions:0,reads:0,checks:0});
+ for(const opts of [{audience:'employee'},{deny:true}]){const g=orderLookupFixture(opts);assert.equal((await g.run()).state,'unavailable');assert.equal(g.counts().interactions,0);assert.equal(g.counts().reads,0)}
+});
+test('Discord order intake wrong guild/order, expired or bot interaction rejected before source',async()=>{
+ for(const proofPatch of [{guildId:d4},{orderRef:'other'},{interactionRef:'other'},{binding:'other'},{expiresAt:observedAt},{bot:true},{discordUserId:Number(d1)},{cohort:{...fixtureCohort,evidenceId:'wrong'}}]){const f=orderLookupFixture({proofPatch});assert.equal((await f.run()).state,'unavailable');assert.equal(f.counts().reads,0)}
+});
+test('Discord order intake final proof withdrawal, source change and projection denial suppress identity',async()=>{
+ for(const opts of [{withdraw:true},{change:s=>({...s,sourceRevision:'v2'})},{change:s=>({...s,links:[]})},{disclose:false},{snapshot:migratedSnapshot()}])assert.deepEqual(await orderLookupFixture(opts).run(),{state:'unavailable',customerId:null,createAllowed:false,sendAllowed:false});
 });
