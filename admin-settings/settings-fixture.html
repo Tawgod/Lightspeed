@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Settings - fictional preview</title><style> *{box-sizing:border-box}body{margin:0;padding:16px;background:#edf4fc;color:#14283e;font:15px system-ui,sans-serif}main{max-width:980px;margin:auto}h2{font-size:18px;color:#102b48;margin:0 0 12px}section{background:white;border:1px solid #ccdced;border-radius:12px;padding:16px;margin-bottom:12px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}label{display:block;font-weight:600}input:not([type=checkbox]),select{display:block;width:100%;padding:9px;border:1px solid #ccdced;border-radius:7px;font:inherit;margin-top:5px}button{background:#1856a2;color:white;border:0;border-radius:7px;padding:9px 14px;font:inherit;cursor:pointer}button:disabled{opacity:.45;cursor:default}button.secondary{background:#e6f0fb;color:#102b48}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #3489e9}p{margin:8px 0;overflow-wrap:anywhere}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.notice{background:#e6f0fb;padding:10px;border-radius:7px}.muted{color:#52677b} @media(max-width:650px){.grid{grid-template-columns:1fr}body{padding:8px}}</style></head><body><main><section><h2>Notification testing</h2><p class="notice">Fictional preview only. Use sample IDs, not real Discord IDs. Changes last only until this page reloads. No messages can be sent.</p><p id="revision"></p><h2>Default test destinations</h2><div class="grid"><label>Test channel ID<input id="default-channelId" type="text" inputmode="numeric" autocomplete="off" maxlength="20"></label><label>Test user ID (optional)<input id="default-userId" type="text" inputmode="numeric" autocomplete="off" maxlength="20"></label><label>Test role ID (optional)<input id="default-roleId" type="text" inputmode="numeric" autocomplete="off" maxlength="20"></label></div></section><section><h2>Per-tool override</h2><label>Tool<select id="tool"><option value="orders">Special Orders</option><option value="preorders">Preorders</option><option value="gw-preorders">GW Preorders</option><option value="receiving">Receiving</option><option value="timeclock">Timeclock / Admin</option><option value="rewards">Rewards</option></select></label><p><label><input type="checkbox" id="override"> Use dedicated test destinations for this tool</label></p><div class="grid"><label>Test channel ID<input id="override-channelId" type="text" inputmode="numeric" autocomplete="off" maxlength="20"></label><label>Test user ID (optional)<input id="override-userId" type="text" inputmode="numeric" autocomplete="off" maxlength="20"></label><label>Test role ID (optional)<input id="override-roleId" type="text" inputmode="numeric" autocomplete="off" maxlength="20"></label></div><p class="muted">An enabled override replaces the entire default destination. Invalid or incomplete overrides block testing.</p><h2>Effective destination</h2><p id="preview" class="notice" aria-live="polite"></p><div class="actions"><button type="button" id="save">Save fictional settings</button><button type="button" class="secondary" id="reset">Discard changes</button><button type="button" id="simulate">Simulate test notification</button></div><p id="message" role="status"></p></section><section><h2>Security inactivity</h2><p>Managed by the shared Security service. Current policy and editing are unavailable in this offline preview.</p></section><section><h2>Special Orders</h2><p>Review and overdue thresholds, supplier overrides, snooze and notification categories are managed by the existing Orders settings interface. Persistent integration pending.</p></section></main><script>function resolveTestDestination(config,tool){
+ const unavailable=reason=>({status:"UNAVAILABLE",reason,destination:null});
+ const valid=v=>typeof v==="string"&&/^[1-9][0-9]{16,19}$/.test(v);
+ if(!config||config.mode!=="test"||!["orders","preorders","gw-preorders","receiving","timeclock","rewards"].includes(tool))return unavailable("INVALID_CONTEXT");
+ const override=Object.hasOwn(config.overrides??{},tool);
+ const d=override?config.overrides[tool]:config.defaults;
+ if(!d||!valid(d.channelId)||!(d.userId===""||valid(d.userId))||!(d.roleId===""||valid(d.roleId)))return unavailable("MISSING_OR_INVALID_TEST_DESTINATION");
+ return {status:"PREVIEW_ONLY",source:override?"override":"default",destination:{channelId:d.channelId,userId:d.userId,roleId:d.roleId}};
+}
+function runFixture(){
+ const $=id=>document.getElementById(id),tools=["orders","preorders","gw-preorders","receiving","timeclock","rewards"];
+ const blank=()=>({channelId:"",userId:"",roleId:""});
+ const defaults={channelId:"990000000000000001",userId:"990000000000000002",roleId:""};
+ let saved={mode:"test",defaults:{...defaults},overrides:{}},draft=JSON.parse(JSON.stringify(saved)),revision=1,dirty=false,simulated=new Set();
+ const fields=["channelId","userId","roleId"];
+ function render(){
+  const tool=$("tool").value,active=Object.hasOwn(draft.overrides,tool);
+  $("override").checked=active;
+  for(const f of fields){$("default-"+f).value=draft.defaults[f];$("override-"+f).value=active?draft.overrides[tool][f]:"";$("override-"+f).disabled=!active;}
+  const p=resolveTestDestination(draft,tool);
+  $("preview").textContent=p.status==="PREVIEW_ONLY"?`Fictional ${p.source}: channel ${p.destination.channelId}; user ${p.destination.userId||"none"}; role ${p.destination.roleId||"none"}`:"Blocked: "+p.reason;
+  $("revision").textContent="Saved fictional revision "+revision+(dirty?" | Unsaved changes":"");
+  $("save").disabled=!dirty;
+  $("simulate").disabled=dirty||resolveTestDestination(saved,tool).status!=="PREVIEW_ONLY";
+ }
+ for(const f of fields){
+  $("default-"+f).addEventListener("input",e=>{draft.defaults[f]=e.target.value.trim();dirty=true;render();});
+  $("override-"+f).addEventListener("input",e=>{draft.overrides[$("tool").value][f]=e.target.value.trim();dirty=true;render();});
+ }
+ $("tool").addEventListener("change",render);
+ $("override").addEventListener("change",e=>{const tool=$("tool").value;if(e.target.checked)draft.overrides[tool]=blank();else delete draft.overrides[tool];dirty=true;render();});
+ $("save").addEventListener("click",()=>{saved=JSON.parse(JSON.stringify(draft));revision++;dirty=false;$("message").textContent="Saved for this fictional page session only. Invalid destinations remain blocked.";render();});
+ $("reset").addEventListener("click",()=>{draft=JSON.parse(JSON.stringify(saved));dirty=false;$("message").textContent="Discarded unsaved changes.";render();});
+ $("simulate").addEventListener("click",()=>{const tool=$("tool").value,p=resolveTestDestination(saved,tool),key=revision+":"+tool;if(dirty||p.status!=="PREVIEW_ONLY")return;if(simulated.has(key)){$("message").textContent="Already simulated for this saved revision and tool. Nothing sent.";return;}simulated.add(key);$("message").textContent="Simulated only: Hobby Corner fictional test notification. No Discord request or real recipient.";});
+ render();
+}
+runFixture();</script></body></html>
