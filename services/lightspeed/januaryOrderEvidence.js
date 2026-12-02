@@ -249,12 +249,24 @@ const linkId=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(v);
 const linkEmail=v=>typeof v==='string'&&/^[^\s@]+@[^\s@]+$/.test(v.trim())?v.trim().toLowerCase():null;
 const linkPhone=v=>typeof v==='string'&&/^[+()\d\s.-]+$/.test(v)&&v.replace(/\D/g,'').length>=7?v.replace(/\D/g,''):null;
 const linkPurposes=['order-ready','order-confirmation','preorder-confirmation'];
+// Independent host evidence separates fictional rehearsals and migrated-store
+// identities. Never infer cohort from name, contact, or an RMS map row alone.
+function discordCohort(c){
+  return exact(c,['kind','migrationState','evidenceId'])&&['fixture','store'].includes(c.kind)&&['pending','complete'].includes(c.migrationState)&&linkId(c.evidenceId);
+}
+function sameDiscordCohort(a,b){return discordCohort(a)&&discordCohort(b)&&a.kind===b.kind&&a.migrationState===b.migrationState&&a.evidenceId===b.evidenceId}
 function discordSnapshot(s,scope,now,maxAgeMs){
   require(s?.verified===true&&s.complete===true&&sameScope(s.scope,scope)&&scope.environment==='test'&&text(s.sourceRevision)&&utc(s.observedAt)&&Date.parse(s.observedAt)<=now&&now-Date.parse(s.observedAt)<=maxAgeMs);
+  require(discordCohort(s.cohort)&&s.cohort.migrationState==='complete');
   for(const k of ['customers','rmsMappings','staging','links','consents'])require(Array.isArray(s[k])&&s[k].length<=100000);
   const customers=new Map(),rms=new Map(),rmsReverse=new Set(),staged=new Map(),linkRows=new Map(),byDiscord=new Map();
-  for(const c of s.customers){require(id(c.customerId)&&!customers.has(c.customerId)&&c.verified===true);customers.set(c.customerId,c)}
+  for(const c of s.customers){require(id(c.customerId)&&!customers.has(c.customerId)&&c.verified===true&&(s.cohort.kind==='fixture'?c.origin==='fixture':['rms-migrated','store-created'].includes(c.origin)));customers.set(c.customerId,c)}
   for(const m of s.rmsMappings){require(linkId(m.rmsCustomerId)&&customers.has(m.customerId)&&m.verified===true&&!rms.has(m.rmsCustomerId)&&!rmsReverse.has(m.customerId));rms.set(m.rmsCustomerId,m.customerId);rmsReverse.add(m.customerId)}
+  if(s.cohort.kind==='store'){
+    // Every migrated customer has its independently verified RMS map. New
+    // store customers have separately admitted provenance, not invented RMS IDs.
+    for(const c of customers.values())require(c.origin==='rms-migrated'?rmsReverse.has(c.customerId):!rmsReverse.has(c.customerId));
+  }
   for(const row of s.staging){require(linkId(row.sourceRef)&&!staged.has(row.sourceRef)&&typeof row.active==='boolean'&&(row.discordUserId===null||discordId(row.discordUserId)));staged.set(row.sourceRef,row)}
   for(const l of s.links){require(customers.has(l.customerId)&&discordId(l.discordUserId)&&linkId(l.evidenceId)&&['verified','unverified','revoked'].includes(l.status));const rows=linkRows.get(l.customerId)??[];rows.push(l);linkRows.set(l.customerId,rows);const reverse=byDiscord.get(l.discordUserId)??[];reverse.push(l);byDiscord.set(l.discordUserId,reverse)}
   for(const c of s.consents){require(customers.has(c.customerId)&&c.channel==='discord'&&linkPurposes.includes(c.purpose)&&['opt-in','opt-out','unknown'].includes(c.status)&&linkId(c.evidenceId))}
@@ -312,7 +324,7 @@ export function planJanuaryDiscordReconciliation({snapshot,scope,now,maxAgeMs=30
   const proposals=new Map();
   for(const x of out)if(['verified-proposal','contact-review'].includes(x.state))add(proposals,x.customerId,x);
   for(const a of proposals.values())if(a.length>1)for(const x of a){x.state='link-conflict';x.customerId=null}
-  return freeze({sourceRevision:s.sourceRevision,rows:out,applyAllowed:false});
+  return freeze({sourceRevision:s.sourceRevision,cohort:s.cohort,rows:out,applyAllowed:false});
 }
 function customersHas(index,c){return id(c)&&index.customers.has(c)}
 // Account verification preparation: proof is issued by approved Security /
@@ -324,18 +336,18 @@ export function createJanuaryDiscordLinkProposal({readCurrent,readVerification,a
     try{
       require(exact(request,['proofRef'])&&linkId(request.proofRef));
       const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
-      require(a?.verified===true&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test');
+      require(a?.verified===true&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort));
       async function inspect(){
         const proof=freeze(copy(await readVerification({proofRef:q.proofRef,authority:a}))),now=clock();
         require(proof?.verified===true&&proof.proofRef===q.proofRef&&proof.binding===a.binding&&sameScope(proof.scope,a.scope)&&['self','staff-order'].includes(proof.method)&&id(proof.customerId)&&discordId(proof.discordUserId)&&utc(proof.expiresAt)&&Date.parse(proof.expiresAt)>now&&linkId(proof.evidenceId));
         require(proof.method==='self'?proof.orderId===null:linkId(proof.orderId));
         const s=freeze(copy(await readCurrent({scope:a.scope,customerId:proof.customerId,discordUserId:proof.discordUserId}))),i=discordSnapshot(s,a.scope,now,maxAgeMs);
-        require(i.customers.has(proof.customerId));
+        require(sameDiscordCohort(a.cohort,s.cohort)&&sameDiscordCohort(proof.cohort,s.cohort)&&i.customers.has(proof.customerId));
         const existing=currentDiscordLink(i,proof.customerId);
         if(i.linkRows.has(proof.customerId)||i.byDiscord.has(proof.discordUserId))require(existing?.recipient===proof.discordUserId);
         // Immutable intent proposal only: actual proof consumption, CAS,
         // uniqueness and audit must be atomic in the existing durable writer.
-        return freeze({proofRef:proof.proofRef,customerId:proof.customerId,discordUserId:proof.discordUserId,evidenceId:proof.evidenceId,method:proof.method,orderId:proof.orderId,expiresAt:proof.expiresAt,sourceRevision:s.sourceRevision,observedAt:s.observedAt,state:existing?'preserve':'proposed',applyAllowed:false});
+        return freeze({proofRef:proof.proofRef,customerId:proof.customerId,discordUserId:proof.discordUserId,evidenceId:proof.evidenceId,method:proof.method,orderId:proof.orderId,expiresAt:proof.expiresAt,cohort:s.cohort,sourceRevision:s.sourceRevision,observedAt:s.observedAt,state:existing?'preserve':'proposed',applyAllowed:false});
       }
       const first=await inspect();
       require(await authorize({context,request:q,phase:'proposal',authority:a,proposal:first})===true);
@@ -353,13 +365,13 @@ export function createJanuaryDiscordRecipientResolver({readCurrent,authorize,fin
     try{
       require(exact(request,['customerId','orderId','eventId','purpose'])&&id(request.customerId)&&linkId(request.orderId)&&linkId(request.eventId)&&linkPurposes.includes(request.purpose));
       const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
-      require(a?.verified===true&&a.audience==='notification-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test');
+      require(a?.verified===true&&a.audience==='notification-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort));
       async function resolve(){
         const s=freeze(copy(await readCurrent({scope:a.scope,customerId:q.customerId,orderId:q.orderId,eventId:q.eventId,purpose:q.purpose}))),i=discordSnapshot(s,a.scope,clock(),maxAgeMs),link=currentDiscordLink(i,q.customerId);
-        require(link);
+        require(sameDiscordCohort(a.cohort,s.cohort)&&link);
         const consents=s.consents.filter(c=>c.customerId===q.customerId&&c.purpose===q.purpose);
         require(consents.length>0&&consents.every(c=>c.status==='opt-in'));
-        return freeze({customerId:q.customerId,orderId:q.orderId,eventId:q.eventId,purpose:q.purpose,recipient:link.recipient,sourceRevision:s.sourceRevision,observedAt:s.observedAt,linkEvidence:link.evidenceIds,consentEvidence:[...new Set(consents.map(c=>c.evidenceId))].sort()});
+        return freeze({customerId:q.customerId,orderId:q.orderId,eventId:q.eventId,purpose:q.purpose,recipient:link.recipient,cohort:s.cohort,sourceRevision:s.sourceRevision,observedAt:s.observedAt,linkEvidence:link.evidenceIds,consentEvidence:[...new Set(consents.map(c=>c.evidenceId))].sort()});
       }
       const first=await resolve();
       require(await authorize({context,request:q,phase:'disclose',authority:a,recipient:first})===true);
@@ -374,7 +386,7 @@ export function createJanuaryDiscordRecipientResolver({readCurrent,authorize,fin
 export function planJanuaryDiscordMemberScan({snapshot,memberSnapshot,scope,guildId,now,maxAgeMs=300000}={}){
   require(discordId(guildId)&&Number.isSafeInteger(now)&&Number.isSafeInteger(maxAgeMs)&&maxAgeMs>0&&maxAgeMs<=3600000);
   const s=freeze(copy(snapshot)),i=discordSnapshot(s,scope,now,maxAgeMs),m=freeze(copy(memberSnapshot));
-  require(m?.verified===true&&m.complete===true&&sameScope(m.scope,scope)&&m.guildId===guildId&&utc(m.observedAt)&&Date.parse(m.observedAt)<=now&&now-Date.parse(m.observedAt)<=maxAgeMs&&text(m.sourceRevision)&&Array.isArray(m.members)&&m.members.length<=100000);
+  require(m?.verified===true&&m.complete===true&&sameScope(m.scope,scope)&&m.guildId===guildId&&sameDiscordCohort(m.cohort,s.cohort)&&utc(m.observedAt)&&Date.parse(m.observedAt)<=now&&now-Date.parse(m.observedAt)<=maxAgeMs&&text(m.sourceRevision)&&Array.isArray(m.members)&&m.members.length<=100000);
   const seen=new Set(),names=new Map(),out=[];
   for(const c of i.customers.values()){const n=c5Normalize(c.name);if(n){const a=names.get(n)??[];a.push(c.customerId);names.set(n,a)}}
   for(const member of m.members){
@@ -386,7 +398,7 @@ export function planJanuaryDiscordMemberScan({snapshot,memberSnapshot,scope,guil
     const candidates=[...new Set([member.username,member.displayName,member.globalName].map(c5Normalize).filter(Boolean).flatMap(n=>names.get(n)??[]))].sort();
     out.push({discordUserId:member.discordUserId,state:candidates.length?'name-review':'unmatched',customerIds:candidates});
   }
-  return freeze({sourceRevision:s.sourceRevision,memberRevision:m.sourceRevision,guildId,rows:out,applyAllowed:false});
+  return freeze({sourceRevision:s.sourceRevision,cohort:s.cohort,memberRevision:m.sourceRevision,guildId,rows:out,applyAllowed:false});
 }
 
 // Adapt the existing Rewards tables, not a second database. The host supplies
@@ -397,6 +409,7 @@ export function normalizeJanuaryDiscordSources({source,scope,fingerprint,now,max
   require(typeof fingerprint==='function'&&Number.isSafeInteger(now)&&Number.isSafeInteger(maxAgeMs)&&maxAgeMs>0&&maxAgeMs<=3600000);
   const s=freeze(copy(source));
   require(s?.verified===true&&s.complete===true&&sameScope(s.scope,scope)&&scope.environment==='test'&&text(s.sourceRevision)&&utc(s.observedAt)&&Date.parse(s.observedAt)<=now&&now-Date.parse(s.observedAt)<=maxAgeMs);
+  require(discordCohort(s.cohort));
   for(const k of ['customers','rmsMapRows','rmsProofs','stagingRows','reviewedAssociations','links','consents'])require(Array.isArray(s[k])&&s[k].length<=100000);
   const canonical=new Map(),byLs=new Map(),rmsRows=new Map(),rmsProofs=new Map(),reviewed=new Map(),staged=new Map(),rmsMappings=[];
   for(const c of s.customers){
@@ -429,7 +442,41 @@ export function normalizeJanuaryDiscordSources({source,scope,fingerprint,now,max
     const p=reviewed.get(r.source_ref);
     return {sourceRef:r.source_ref,active:r.active,discordUserId:r.discord_user_id,name:r.customer_name,phone:r.phone,email:r.email,...p?{reviewedCustomerId:p.customerId,reviewedRmsCustomerId:p.rmsCustomerId,associationVerified:true,associationEvidenceId:p.evidenceId}:{}};
   });
-  const snapshot=freeze({verified:true,complete:true,scope:s.scope,sourceRevision:s.sourceRevision,observedAt:s.observedAt,customers:s.customers,rmsMappings,staging,links:s.links,consents:s.consents});
+  const snapshot=freeze({verified:true,complete:true,scope:s.scope,cohort:s.cohort,sourceRevision:s.sourceRevision,observedAt:s.observedAt,customers:s.customers,rmsMappings,staging,links:s.links,consents:s.consents});
   discordSnapshot(snapshot,scope,now,maxAgeMs);
   return freeze({snapshot,unreviewedRmsMappings:s.rmsMapRows.length-rmsMappings.length});
+}
+
+// Reverse lookup for an existing Bot order-intake interaction. A trusted
+// interaction reader supplies the member ID, never a user-typed snowflake.
+// No-match is not authority to create a customer or to send any message.
+export function createJanuaryDiscordOrderCustomerLookup({readCurrent,readInteraction,authorize,fingerprint,clock=Date.now,maxAgeMs=300000}={}){
+  if(![readCurrent,readInteraction,authorize,fingerprint,clock].every(f=>typeof f==='function')||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<1||maxAgeMs>3600000)throw TypeError('Trusted order customer lookup dependencies required');
+  const unavailable=()=>freeze({state:'unavailable',customerId:null,createAllowed:false,sendAllowed:false});
+  return async ({context,request}={})=>{
+    try{
+      require(exact(request,['interactionRef','orderRef'])&&linkId(request.interactionRef)&&linkId(request.orderRef));
+      const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
+      require(a?.verified===true&&a.audience==='order-intake-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort)&&discordId(a.guildId));
+      async function inspect(){
+        const now=clock(),p=freeze(copy(await readInteraction({interactionRef:q.interactionRef,authority:a})));
+        require(p?.verified===true&&p.interactionRef===q.interactionRef&&p.orderRef===q.orderRef&&p.binding===a.binding&&sameScope(p.scope,a.scope)&&sameDiscordCohort(p.cohort,a.cohort)&&p.guildId===a.guildId&&discordId(p.discordUserId)&&p.bot===false&&utc(p.expiresAt)&&Date.parse(p.expiresAt)>now&&linkId(p.evidenceId));
+        const s=freeze(copy(await readCurrent({scope:a.scope,discordUserId:p.discordUserId,orderRef:q.orderRef}))),i=discordSnapshot(s,a.scope,clock(),maxAgeMs);
+        require(sameDiscordCohort(a.cohort,s.cohort));
+        const rows=i.byDiscord.get(p.discordUserId)??[];
+        const staged=[...i.staged.values()].filter(r=>r.active&&r.discordUserId===p.discordUserId);
+        const link=rows.length?currentDiscordLink(i,rows[0].customerId):null;
+        const state=link?.recipient===p.discordUserId?'linked':rows.length||staged.length?'review':'unlinked';
+        const customerId=state==='linked'?rows[0].customerId:null;
+        const result=freeze({state,customerId,cohort:s.cohort,sourceRevision:s.sourceRevision,observedAt:s.observedAt,createAllowed:false,sendAllowed:false});
+        // Private comparison binds the exact proof and relevant rows, without
+        // returning raw contacts, member ID or verification evidence to UI.
+        return freeze({result,proof:p,rows,staged});
+      }
+      const first=await inspect();
+      require(await authorize({context,request:q,phase:'disclose',authority:a,projection:first.result})===true);
+      require(fingerprint(first)===fingerprint(await inspect()));
+      return first.result;
+    }catch{return unavailable()}
+  };
 }
