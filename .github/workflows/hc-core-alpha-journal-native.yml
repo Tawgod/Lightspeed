@@ -2,7 +2,7 @@ name: Core Alpha inventory journal native PG
 on:
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125]
-    paths: ['.github/workflows/hc-core-alpha-journal-native.yml','tests/alpha-inventory-journal-m10.test.mjs']
+    paths: ['.github/workflows/hc-core-alpha-journal-native.yml','tests/alpha-inventory-journal-m10.test.mjs','services/lightspeed/sharedWriter.mjs','services/lightspeed/sharedCatalogWriter.mjs','tests/shared-writer.test.mjs','tests/shared-writer-m12-pg.test.mjs']
 permissions:
   contents: read
 jobs:
@@ -75,4 +75,7 @@ jobs:
           test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-outbox.mjs)" = 7be9553202ff8be8601e158ec09dc667558f2402
           test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-disposable.test.mjs)" = b33b665b0d2e463e210423054f90ede01bec868c
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-      - run: node --test .session-security-source/tests/hc-pg-session-disposable.test.mjs .timeclock-source/timeclock/management/employment-change-disposable.test.mjs
+      - name: Focused shared writer and M12 disposable PG
+        run: node --test tests/shared-writer.test.mjs tests/shared-writer-m12-pg.test.mjs
+      - name: Durable count journal regression
+        run: node --test tests/alpha-inventory-journal-m10.test.mjs
