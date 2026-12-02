@@ -1,4 +1,5 @@
 import {linkedScannerApproval} from './scannerLightspeedRoles.js';
+import {syncEmployeeDirectory} from './management/employee-directory-sync.mjs';
 import {createOwnerStageIdentityRouter} from './ownerStagingIdentity.js';
 import express from 'express';
 import cors from 'cors';
@@ -307,7 +308,7 @@ async function assignEmployeePin({ employeeId, discordUserId, pin, actor }) {
 
     const updated = await client.query(
       `UPDATE employees
-       SET pin_hash=$2, active=TRUE
+       SET pin_hash=$2
        WHERE id=$1
        RETURNING *`,
       [employee.id, hash]
@@ -491,8 +492,7 @@ async function linkEmployeeDiscord({
        SET discord_user_id=$2,
            discord_username=NULLIF($3,''),
            discord_display_name=NULLIF($4,''),
-           pin_hash=$5,
-           active=TRUE
+           pin_hash=$5
        WHERE id=$1
        RETURNING *`,
       [id, cleanDiscordId, username, displayName, hash]
@@ -593,67 +593,7 @@ async function fetchLightspeedRoles() {
 
 async function syncLightspeedUsers() {
   const users = await fetchLightspeedUsers();
-  const client = await pool.connect();
-
-  let inserted = 0;
-  let updated = 0;
-  let skipped = 0;
-
-  try {
-    await client.query('BEGIN');
-
-    for (const user of users) {
-      const lightspeedId = String(user?.id || user?.user_id || user?.userId || '').trim();
-      const name = lightspeedUserName(user);
-      if (!lightspeedId || !name) {
-        skipped++;
-        continue;
-      }
-
-      const key = name.toLowerCase().replace(/\s+/g, ' ');
-
-      let existing = await client.query(
-        'SELECT * FROM employees WHERE lightspeed_user_id=$1 LIMIT 1 FOR UPDATE',
-        [lightspeedId]
-      );
-
-      if (!existing.rows.length) {
-        existing = await client.query(
-          'SELECT * FROM employees WHERE name_key=$1 LIMIT 1 FOR UPDATE',
-          [key]
-        );
-      }
-
-      if (existing.rows.length) {
-        const row = existing.rows[0];
-        await client.query(
-          `UPDATE employees
-           SET lightspeed_user_id=$2,
-               name=$3,
-               name_key=$4,
-               active=TRUE
-           WHERE id=$1`,
-          [row.id, lightspeedId, name, key]
-        );
-        updated++;
-      } else {
-        await client.query(
-          `INSERT INTO employees(lightspeed_user_id, name, name_key, active)
-           VALUES ($1,$2,$3,TRUE)`,
-          [lightspeedId, name, key]
-        );
-        inserted++;
-      }
-    }
-
-    await client.query('COMMIT');
-    return { total:users.length, inserted, updated, skipped };
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
+  return syncEmployeeDirectory({pool,users,nameOf:lightspeedUserName});
 }
 
 async function employeeStatus(employee) {
