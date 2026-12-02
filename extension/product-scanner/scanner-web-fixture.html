@@ -1,0 +1,382 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scanner rehearsal</title><style>*{box-sizing:border-box}body{margin:0;padding:12px;font:15px system-ui;color:#14283e;background:#edf4fc}main{display:grid;gap:12px;min-width:0}section{background:white;border:1px solid #ccdced;border-radius:12px;padding:14px;min-width:0}h2{font-size:18px;margin:0 0 12px;color:#102b48}label{display:block;margin:8px 0}input,select,textarea,button{font:inherit;max-width:100%;min-width:0;border:1px solid #ccdced;border-radius:7px;padding:8px}input:not([type=file]),textarea,select{width:100%}button{background:#1856a2;color:white;cursor:pointer;margin:4px 4px 4px 0}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #3489e9}pre,p{overflow-wrap:anywhere}table{border-collapse:collapse}td,th{padding:6px;border:1px solid #ccdced;text-align:left}#column-map,#web-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}</style><main><p>FICTIONAL REHEARSAL — no live access. Use only fictional data.</p><section><h2>Product lookup</h2><p id="lookup-mode"></p><form id="identifier-lookup"><label>Search mode<select id="scan-search-mode"><option value="identifier">Barcode / identifier</option><option value="name">Product name</option><option value="ranked">Ranked search (fixture name simulation)</option></select></label><label>Search<input id="scan-identifier" maxlength="256" disabled></label><button type="button" disabled>Find product</button></form><p id="lookup-status" role="status"></p><div id="lookup-results"></div><p>Try 000123, SHARED, INACTIVE, or model.</p></section>
+<section class="hc-panel"><h2>Document Scanner</h2><label for="document-file">Open CSV or TSV export</label><input id="document-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain">
+<label for="source-text">Or paste spreadsheet cells / CSV</label><textarea id="source-text" rows="7" placeholder="Supplier SKU&#9;Description&#9;Quantity&#9;Unit cost"></textarea>
+<label for="delimiter">Column separator</label><select id="delimiter"><option value="tab">Tab (spreadsheet)</option><option value="comma">Comma (CSV)</option><option value="semicolon">Semicolon</option></select>
+<button id="inspect" type="button" class="hc-button">Inspect document</button><p id="intake-status" role="status"></p></section>
+<section class="hc-panel"><h2>Templates</h2><label for="template-name">Template name</label><input id="template-name" value="New supplier template"><label for="document-type">Document type (confirm)</label><select id="document-type"><option value="UNKNOWN">Choose document type</option><option value="PRODUCT_LIST">Product list</option><option value="INVOICE">Invoice</option><option value="ORDER_CONFIRMATION">Order confirmation</option><option value="SHIPPING_NOTICE">Shipping notice</option></select><div id="column-map"></div><button id="preview" type="button" class="hc-button">Preview mapped rows</button><button id="export-template" type="button" class="hc-button hc-button--secondary">Show template JSON</button><label>Copyable template JSON<textarea id="tabular-json" rows="5" readonly></textarea></label><label for="template-import">Import saved template JSON</label><input type="file" id="template-import" accept=".json,application/json"><p>Copy or paste the template JSON below; centrally shared storage is not connected.</p></section>
+<section class="hc-panel"><h2>Review</h2><div id="preview-output" style="overflow:auto"></div><p>PDF, images, live Google Sheets, email attachments and webpage template selection require additional adapters. Paste tabular text from a spreadsheet for this rehearsal.</p></section>
+<section class="hc-panel" id="web-template-editor"><h2>Webpage templates</h2><p>Build a template for a supplier product page or repeated order rows. For this rehearsal, preview only the fictional example below. Live supplier selection is not connected.</p>
+<label for="web-name">Template name</label><input id="web-name" value="Fictional supplier order">
+<label for="web-type">Document type</label><select id="web-type"></select>
+<label for="web-host">Exact supplier hostname</label><input id="web-host" value="supplier.invalid" spellcheck="false">
+<label for="web-path">Page path prefix</label><input id="web-path" value="/orders" spellcheck="false">
+<label for="web-row">Repeated row CSS selector (blank for single product)</label><input id="web-row" value=".item" spellcheck="false">
+<div id="web-fields"></div><button id="web-preview" type="button" class="hc-button">Preview fictional page</button><button id="web-export" type="button" class="hc-button hc-button--secondary">Show webpage template JSON</button><label>Copyable webpage template JSON<textarea id="web-json" rows="5" readonly></textarea></label><label for="web-import">Import webpage template JSON</label><input id="web-import" type="file" accept=".json,application/json"><p id="web-status" role="status"></p>
+<details><summary>Fictional example page and selectors</summary><div id="web-sample"><div class="item"><span class="sku">0001</span> — <span class="name">Model kit</span> — Qty <span class="qty">02</span> — Cost <span class="cost">12.50</span></div><div class="item"><span class="sku">0002</span> — <span class="name">Paint set</span> — Qty <span class="qty">3</span> — Cost <span class="cost">8.00</span></div></div><p>Sample hostname supplier.invalid; path /orders/100; row .item; fields .sku, .name, .qty and .cost.</p></details><pre id="web-result" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></section>
+</main><script>{
+// Scanner UI consumer only: injected shared Catalog operations, no transport or auth.
+function createScannerLookup({resolve,verifySelection}){
+ let generation=0, state={status:'IDLE',candidates:[],selected:null};
+ const reset=()=>{generation++;state={status:'IDLE',candidates:[],selected:null};return state};
+ const same=(a,b)=>a.productId===b.productId&&a.variantId===b.variantId;
+ const valid=x=>x&&typeof x.productId==='string'&&x.productId.length>0&&Object.hasOwn(x,'variantId')&&(x.variantId===null||typeof x.variantId==='string'&&x.variantId.length>0)&&typeof x.name==='string'&&typeof x.active==='boolean';
+ const scopeKeys=['tenant','environment','location','sourceRef','revision'];
+ const scoped=(a,b)=>scopeKeys.every(k=>typeof a?.[k]==='string'&&a[k]===b?.[k]);
+ async function search(value,kind=null){
+  const g=++generation;state={status:'LOADING',candidates:[],selected:null};
+  if(typeof value!=='string'||!value.trim()||value.length>256||/[\u0000-\u001f\u007f]/u.test(value)){state={status:'INVALID',candidates:[],selected:null};return state}
+  try{
+   const r=await resolve({value,kind});
+   if(g!==generation)return null;
+   if(!r||!Array.isArray(r.candidates)||!r.candidates.every(valid)||!scoped(r.scope,r.scope))throw Error('invalid lookup');
+   const candidates=r.candidates.map(x=>({...x}));
+   const distinct=new Set(candidates.map(x=>JSON.stringify([x.productId,x.variantId]))).size===candidates.length;
+   if(!distinct)throw Error('duplicate targets');
+   const status=r.complete!==true?'INCOMPLETE':r.status==='EXACT_UNIQUE'&&candidates.length===1?'EXACT_UNIQUE':r.status==='AMBIGUOUS'&&candidates.length>1?'AMBIGUOUS':r.status==='NO_MATCH'&&candidates.length===0?'NO_MATCH':'INCOMPLETE';
+   state={status,candidates,selected:null,scope:{...r.scope}};
+   if(status==='EXACT_UNIQUE')return select(candidates[0]);
+   return state;
+  }catch{if(g!==generation)return null;state={status:'UNAVAILABLE',candidates:[],selected:null};return state}
+ }
+ async function select(target){
+  if(!['EXACT_UNIQUE','AMBIGUOUS','SELECTED','INACTIVE'].includes(state.status)||!state.candidates.some(x=>same(x,target)))return null;
+  const g=++generation, previous=state;state={...previous,status:'VERIFYING',selected:null};
+  try{
+   const r=await verifySelection({productId:target.productId,variantId:target.variantId,scope:previous.scope});
+   if(g!==generation)return null;
+   if(r?.complete!==true||r.status!=='EXACT_UNIQUE'||!scoped(previous.scope,r.scope)||r.candidates?.length!==1||!valid(r.candidates[0])||!same(target,r.candidates[0])){state={...previous,status:'INCOMPLETE',selected:null};return state}
+   const selected={...r.candidates[0]};
+   state={...previous,status:selected.active?'SELECTED':'INACTIVE',selected:selected.active?selected:null};return state;
+  }catch{if(g!==generation)return null;state={...previous,status:'UNAVAILABLE',selected:null};return state}
+ }
+ return Object.freeze({search,select,reset});
+}
+
+// Scanner consumer of Core hc.alpha.read/1. Request is injected by shared session owner.
+const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
+const literal=v=>typeof v==='string'&&v.length<=256&&v.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(v);
+const rankedFields=new Set(['name','description','supplierDescription','brand','manufacturer','identifier']);
+const kinds=new Set(['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN']);
+const same=(a,b)=>!!a&&!!b&&a.productId===b.productId&&a.variantId===b.variantId;
+const valid=x=>x&&id(x.productId)&&Object.hasOwn(x,'variantId')&&(x.variantId===null||id(x.variantId))&&typeof x.name==='string'&&(!Object.hasOwn(x,'active')||typeof x.active==='boolean');
+const project=x=>Object.freeze({productId:x.productId,variantId:x.variantId,name:x.name,...(typeof x.active==='boolean'?{active:x.active}:{})});
+function decode(r){
+ if(r?.version!=='hc.alpha.read/1'||r.readOnly!==true)throw Error('UNAVAILABLE');
+ if(r.error)throw Error(r.error.code==='FORBIDDEN'?'DENIED':'UNAVAILABLE');
+ const d=r.data;
+ if(!literal(r.revision)||typeof r.complete!=='boolean'||typeof r.observedAt!=='string'||!Number.isFinite(Date.parse(r.observedAt))||new Date(r.observedAt).toISOString()!==r.observedAt||!d||typeof d.complete!=='boolean'||!Array.isArray(d.candidates)||d.candidates.length>500||!d.candidates.every(valid))throw Error('UNAVAILABLE');
+ const candidates=d.candidates.map(project);
+ if(new Set(candidates.map(x=>JSON.stringify([x.productId,x.variantId]))).size!==candidates.length)throw Error('UNAVAILABLE');
+ return {revision:r.revision,complete:r.complete&&d.complete,status:d.status,candidates};
+}
+function createPublicScannerLookup({request}){
+ if(typeof request!=='function')throw Error('Missing shared request');
+ let generation=0,state;
+ const set=(status,candidates=[],selected=null,revision=null)=>state=Object.freeze({status,candidates:Object.freeze([...candidates]),selected,revision});
+ const reset=()=>{generation++;return set('IDLE')};reset();
+ const fail=e=>set(e?.message==='DENIED'?'DENIED':'UNAVAILABLE');
+ async function search(value,{mode='identifier',kind=null,supplierId,manufacturerId,matchFields}={}){
+  const g=++generation;set('LOADING');
+  if(matchFields!==undefined&&(mode!=='name'||!Array.isArray(matchFields)||!matchFields.includes('name')||new Set(matchFields).size!==matchFields.length||matchFields.some(f=>!rankedFields.has(f))))return set('INVALID');
+  if(!literal(value)||!['identifier','name'].includes(mode)||kind!==null&&!kinds.has(kind)||mode==='name'&&(kind!==null||supplierId!==undefined||manufacturerId!==undefined)||supplierId!==undefined&&(kind!=='SUPPLIER_SKU'||!id(supplierId))||manufacturerId!==undefined&&(kind!=='MANUFACTURER_PART'||!id(manufacturerId)))return set('INVALID');
+  try{
+   const r=decode(await request(mode==='name'?'catalog.name':'catalog.lookup',mode==='name'?{q:value,limit:100,...(matchFields===undefined?{}:{matchFields:matchFields.join(',')})}:{value,...(kind?{kind}:{}),...(supplierId!==undefined?{supplierId}:{}),...(manufacturerId!==undefined?{manufacturerId}:{})}));
+   if(g!==generation)return null;
+   if(r.status==='UNAVAILABLE')return set('UNAVAILABLE');
+   if(!r.complete||r.status==='INCOMPLETE')return set('INCOMPLETE');
+   if(r.status==='NO_MATCH'&&!r.candidates.length)return set('NO_MATCH');
+   if(mode==='identifier'&&r.status==='EXACT_UNIQUE'&&r.candidates.length===1){set('EXACT_UNIQUE',r.candidates,null,r.revision);return select(r.candidates[0]);}
+   if((mode==='identifier'&&r.status==='AMBIGUOUS'&&r.candidates.length>1)||(mode==='name'&&r.status==='CANDIDATES'&&r.candidates.length))return set('AMBIGUOUS',r.candidates,null,r.revision);
+   return set('INCOMPLETE');
+  }catch(e){return g===generation?fail(e):null;}
+ }
+ async function select(target){
+  if(!['EXACT_UNIQUE','AMBIGUOUS','SELECTED','INACTIVE','ACTIVE_UNKNOWN'].includes(state.status)||!state.candidates.some(x=>same(x,target)))return null;
+  const g=++generation,previous=state,chosen=previous.candidates.find(x=>same(x,target));set('VERIFYING');
+  try{
+   const r=decode(await request('catalog.selection',{productId:chosen.productId,variantId:chosen.variantId===null?'':chosen.variantId}));
+   if(g!==generation)return null;
+   if(r.status==='UNAVAILABLE')return set('UNAVAILABLE');
+   if(!r.complete||r.revision!==previous.revision||!['VERIFIED_SELECTION','EXACT_UNIQUE'].includes(r.status)||r.candidates.length!==1||!same(chosen,r.candidates[0]))return set('INCOMPLETE');
+   const selected=r.candidates[0];return set(selected.active===true?'SELECTED':selected.active===false?'INACTIVE':'ACTIVE_UNKNOWN',previous.candidates,selected.active===true?selected:null,r.revision);
+  }catch(e){return g===generation?fail(e):null;}
+ }
+ async function details(){
+  if(state.status!=='SELECTED'||!state.selected)return {status:'NOT_SELECTED'};
+  const g=generation,previous=state,target=state.selected;
+  try{
+   const r=await request('product.read',{productId:target.productId,variantId:target.variantId===null?'':target.variantId});
+   if(g!==generation||state!==previous)return null;
+   if(r?.version!=='hc.alpha.read/1'||r.readOnly!==true)return {status:'UNAVAILABLE'};
+   if(r.error)return {status:r.error.code==='FORBIDDEN'?'DENIED':'UNAVAILABLE'};
+   if(r.complete!==true||r.revision!==previous.revision||!same(target,r.data))return {status:'INCOMPLETE'};
+   const d=r.data,fields={};
+   for(const k of ['name','sku','description'])if(typeof d[k]==='string')fields[k]=d[k];
+   for(const k of ['retail','wholesale']){
+    const m=d[k];if(m&&typeof m.amount==='string'&&/^\d+(?:\.\d+)?$/.test(m.amount)&&typeof m.currency==='string'&&/^[A-Z]{3}$/.test(m.currency)&&typeof m.basis==='string')fields[k]=Object.freeze({amount:m.amount,currency:m.currency,basis:m.basis});
+   }
+   if(Array.isArray(d.identifiers)&&d.identifiers.length<=500&&d.identifiers.every(x=>x&&kinds.has(x.kind)&&literal(x.value)))fields.identifiers=Object.freeze(d.identifiers.map(x=>Object.freeze({kind:x.kind,value:x.value})));
+   return Object.freeze({status:'DETAIL',fields:Object.freeze(fields)});
+  }catch{return g===generation&&state===previous?{status:'UNAVAILABLE'}:null;}
+ }
+ return Object.freeze({search,select,reset,details});
+}
+
+// Feature-local DOM binding. Caller supplies admitted shared operations; no network or session implementation.
+function mountScannerLookup(root,operations){
+ const form=root.querySelector('#identifier-lookup'), input=root.querySelector('#scan-identifier'), status=root.querySelector('#lookup-status'), results=root.querySelector('#lookup-results'), mode=root.querySelector('#lookup-mode'), submit=form?.querySelector('button');
+ if(!form||!input||!status||!results||!mode||!submit)return null;
+ const publicMode=typeof operations?.request==='function';
+ if(!publicMode && (!operations || operations.fixture!==true || typeof operations.resolve!=='function'||typeof operations.verifySelection!=='function'))return null;
+ const lookup=publicMode?createPublicScannerLookup(operations):createScannerLookup(operations);
+ const searchMode=root.querySelector('#scan-search-mode');
+ if(searchMode)searchMode.disabled=!publicMode;
+ let epoch=0, disposed=false;
+ const messages={INVALID:'Enter a valid search value.',DENIED:'Shared access denied. Check employee access.',ACTIVE_UNKNOWN:'Product identity verified, but active status is unavailable.',NO_MATCH:'No matching product.',INCOMPLETE:'Lookup could not be verified.',UNAVAILABLE:'Shared lookup unavailable. Try again after checking access.',AMBIGUOUS:'Choose the exact product from the results.',INACTIVE:'Product is inactive.',SELECTED:'Verified product selected.'};
+ const render=(state)=>{
+  if(!state||disposed)return;
+  results.replaceChildren();status.textContent=messages[state.status]||'Lookup unavailable.';
+  if(state.status==='AMBIGUOUS')for(const item of state.candidates){
+   const button=root.createElement('button');button.type='button';button.className='hc-button hc-button--secondary';
+   button.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId)+(item.active===false?' (inactive)':item.active===undefined?' (active status unknown)':'');
+   const renderedEpoch=epoch;
+   button.addEventListener('click',async()=>{if(disposed||renderedEpoch!==epoch)return;const g=++epoch;results.replaceChildren();status.textContent='Verifying selection…';const next=await lookup.select(item);if(g===epoch)render(next);});
+   results.append(button);
+  }
+  if(state.status==='SELECTED'){
+   const item=state.selected, p=root.createElement('p');p.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId);results.append(p);
+   if(publicMode){
+    const detail=root.createElement('button');detail.type='button';detail.className='hc-button hc-button--secondary';detail.textContent='Product details';
+    const panel=root.createElement('div'),g=epoch;
+    detail.addEventListener('click',async()=>{if(disposed||g!==epoch||detail.disabled)return;detail.disabled=true;panel.textContent='Loading product details…';try{
+     const response=await lookup.details();if(disposed||g!==epoch)return;
+     panel.replaceChildren();
+     if(response?.status!=='DETAIL'){panel.textContent='Product details '+(response?.status==='DENIED'?'denied.':'unavailable or changed; rescan.');return;}
+     for(const [key,value] of Object.entries(response.fields)){
+      const line=root.createElement('p');line.textContent=key+': '+(Array.isArray(value)?value.map(x=>x.kind+' '+x.value).join(', '):typeof value==='object'?value.currency+' '+value.amount+' ('+value.basis+')':value);panel.append(line);
+     }
+     if(!Object.keys(response.fields).length)panel.textContent='No additional fields disclosed.';
+    }finally{if(!disposed&&g===epoch)detail.disabled=false;}});
+    results.append(detail);results.append(panel);
+   }
+   if(typeof operations.openProductManager==='function'){
+    const button=root.createElement('button');button.type='button';button.className='hc-button';button.textContent='Open Product Manager';
+    const g=epoch;button.addEventListener('click',async()=>{if(g!==epoch||disposed||button.disabled)return;button.disabled=true;try{await operations.openProductManager({productId:item.productId,variantId:item.variantId});}catch{if(g===epoch&&!disposed)status.textContent='Product Manager unavailable.';}finally{if(g===epoch&&!disposed)button.disabled=false;}});results.append(button);
+   }
+  }
+ };
+ const clear=()=>{epoch++;lookup.reset();results.replaceChildren();status.textContent='Ready to scan.';};
+ const onSubmit=async e=>{e.preventDefault();const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=publicMode?await lookup.search(input.value,{mode:['name','ranked'].includes(searchMode?.value)?'name':'identifier',...(searchMode?.value==='ranked'?{matchFields:['name','description','supplierDescription','brand','manufacturer','identifier']}:{})}):await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
+ const onKey=e=>{if(e.key==='Enter'){e.preventDefault();onSubmit(e);return;}if(e.key==='Escape'){e.preventDefault();input.value='';clear();input.focus();}};
+ searchMode?.addEventListener('change',clear);
+ form.addEventListener('submit',onSubmit);if(submit.type==='button')submit.addEventListener('click',onSubmit);input.addEventListener('input',clear);input.addEventListener('keydown',onKey);
+ input.disabled=false;submit.disabled=false;mode.textContent=operations.fixture===true?'FICTIONAL TEST DATA — no live access':'Shared Catalog lookup';status.textContent='Ready to scan.';
+ return ()=>{disposed=true;clear();searchMode?.removeEventListener('change',clear);if(searchMode)searchMode.disabled=true;form.removeEventListener('submit',onSubmit);submit.removeEventListener('click',onSubmit);input.removeEventListener('input',clear);input.removeEventListener('keydown',onKey);input.disabled=true;submit.disabled=true;mode.textContent='Shared Catalog connection unavailable.';status.textContent='Lookup disabled.';};
+}
+
+const a={productId:'fictional-1',variantId:null,name:'Fictional model kit',active:true},b={productId:'fictional-2',variantId:'blue',name:'Fictional blue model',active:true},c={productId:'fictional-3',variantId:null,name:'Fictional retired item',active:false};const codes=new Map([['000123',[a]],['000124',[a]],['012345',[a]],['SHARED',[a,b]],['9780000000001',[b]],['INACTIVE',[c]]]);const env=(data)=>({version:'hc.alpha.read/1',readOnly:true,revision:'fictional-r1',complete:true,observedAt:'2026-12-02T00:00:00.000Z',data});mountScannerLookup(document,{fixture:true,request:async(op,q)=>{if(op==='product.read')return env({productId:q.productId,variantId:q.variantId||null,sku:'000123',description:'Fictional product detail',retail:{amount:'12.50',currency:'USD',basis:'fixture'}});let candidates=op==='catalog.lookup'?codes.get(q.value)||[]:op==='catalog.name'?[a,b,c].filter(x=>x.name.toLowerCase().includes(q.q.toLowerCase())):[a,b,c].filter(x=>x.productId===q.productId&&x.variantId===(q.variantId||null));return env({complete:true,status:!candidates.length?'NO_MATCH':op==='catalog.name'?'CANDIDATES':op==='catalog.selection'?'VERIFIED_SELECTION':candidates.length===1?'EXACT_UNIQUE':'AMBIGUOUS',candidates});}});
+}
+{
+// Pure document intake preview. No provider, persistence, network, OCR or reconciliation.
+// Scanner and Ordering may reuse this module; Purchasing owns authoritative evidence.
+const TYPES=['PRODUCT_LIST','INVOICE','ORDER_CONFIRMATION','SHIPPING_NOTICE','UNKNOWN'];
+const FIELDS=['supplierSku','sku','upc','ean','isbn','custom','description','quantity','unitCost','lineTotal','currency','poReference','invoiceReference','orderReference','tracking'];
+const MAX_ROWS=2000,MAX_COLUMNS=128,MAX_CELL=8192,MAX_TEXT=2000000;
+const literal=v=>typeof v==='string'&&v.length<=MAX_CELL;
+const nonblank=v=>literal(v)&&v.trim().length>0;
+const DOCUMENT_INTAKE_VERSION='hc.scanner.intake/1';
+const DOCUMENT_FIELDS=Object.freeze([...FIELDS]);
+function classifyDocument({filename='',text='',headers=[]}={}){
+ const sample=[filename,text.slice(0,16000),...headers].join(' ').toLowerCase();
+ const hits=[];
+ if(/\binvoice\b|\bbill(?:ed|ing)\b/.test(sample))hits.push('INVOICE');
+ if(/\border confirmation\b|\border acknowledgment\b|\border acknowledgement\b/.test(sample))hits.push('ORDER_CONFIRMATION');
+ if(/\bshipping notice\b|\bshipment confirmation\b|\btracking number\b/.test(sample))hits.push('SHIPPING_NOTICE');
+ if(/\bproduct list\b|\bprice list\b|\bcatalog(?:ue)?\b/.test(sample))hits.push('PRODUCT_LIST');
+ return {suggestedType:hits.length===1?hits[0]:'UNKNOWN',candidates:hits,requiresReview:true};
+}
+// RFC4180-style quoted delimited strings; literal cells, no formula execution.
+function parseDelimited(text,{delimiter=','}={}){
+ if(typeof text!=='string'||text.length>MAX_TEXT||![',','\t',';'].includes(delimiter))throw Error('INVALID_INPUT');
+ const rows=[];let row=[],cell='',quoted=false,closed=false;
+ const pushCell=()=>{if(cell.length>MAX_CELL||row.length>=MAX_COLUMNS)throw Error('LIMIT_EXCEEDED');row.push(cell);cell='';closed=false};
+ const pushRow=()=>{pushCell();if(rows.length>=MAX_ROWS+1)throw Error('LIMIT_EXCEEDED');rows.push(row);row=[]};
+ for(let i=0;i<text.length;i++){
+  const ch=text[i];
+  if(quoted){if(ch==='"'){if(text[i+1]==='"'){cell+='"';i++}else{quoted=false;closed=true}}else cell+=ch;continue}
+  if(ch===delimiter){pushCell();continue}
+  if(ch==='\r'||ch==='\n'){if(ch==='\r'&&text[i+1]==='\n')i++;pushRow();continue}
+  if(closed)throw Error('INVALID_QUOTE');
+  if(ch==='"'){if(cell!=='')throw Error('INVALID_QUOTE');quoted=true}else cell+=ch;
+ }
+ if(quoted)throw Error('INVALID_QUOTE');
+ if(row.length||cell!==''||closed)pushRow();
+ return rows;
+}
+// Explicit index mapping; duplicate headers never silently select a column.
+function validateIntakeTemplate(template){
+ if(!template||template.version!==DOCUMENT_INTAKE_VERSION||!nonblank(template.name)||!TYPES.includes(template.documentType)||template.documentType==='UNKNOWN'||!['CSV','TSV','TABLE'].includes(template.sourceType)||!Array.isArray(template.headers)||template.headers.length<1||template.headers.length>MAX_COLUMNS||!template.headers.every(literal)||!template.columns||typeof template.columns!=='object'||Array.isArray(template.columns))throw Error('INVALID_TEMPLATE');
+ const entries=Object.entries(template.columns);
+ if(!entries.length||entries.some(([k,i])=>!FIELDS.includes(k)||!Number.isInteger(i)||i<0||i>=template.headers.length))throw Error('INVALID_MAPPING');
+ if(new Set(entries.map(([,i])=>i)).size!==entries.length)throw Error('AMBIGUOUS_MAPPING');
+ return {version:DOCUMENT_INTAKE_VERSION,name:template.name,documentType:template.documentType,sourceType:template.sourceType,headers:[...template.headers],columns:Object.fromEntries(entries)};
+}
+function previewDocumentRows({rows,template}){
+ const t=validateIntakeTemplate(template);
+ if(!Array.isArray(rows)||rows.length<1||rows.length>MAX_ROWS+1||!rows.every(r=>Array.isArray(r)&&r.length<=MAX_COLUMNS&&r.every(literal)))throw Error('INVALID_ROWS');
+ if(rows[0].length!==t.headers.length||!rows[0].every((v,i)=>v===t.headers[i]))return {status:'TEMPLATE_MISMATCH',requiresReview:true,lines:[]};
+ const lines=[];
+ for(let i=1;i<rows.length;i++){
+  const cells=rows[i];if(cells.every(v=>v===''))continue;
+  const warnings=[];
+  if(cells.length!==t.headers.length)warnings.push('COLUMN_COUNT_MISMATCH');
+  const values=Object.fromEntries(Object.entries(t.columns).map(([k,j])=>[k,cells[j]??null]));
+  for(const key of ['quantity','unitCost','lineTotal'])if(Object.hasOwn(values,key)&&(!nonblank(values[key])||!/^\d+(?:\.\d+)?$/.test(values[key])))warnings.push('REVIEW_'+key);
+  if(!['supplierSku','sku','upc','ean','isbn','custom'].some(k=>nonblank(values[k])))warnings.push('IDENTIFIER_UNRESOLVED');
+  if(Object.values(values).some(v=>typeof v==='string'&&/^[\t\r\n ]*[=+\-@]/.test(v)))warnings.push('FORMULA_LIKE_TEXT');
+  lines.push({sourceRow:i+1,values,warnings});
+ }
+ return {version:DOCUMENT_INTAKE_VERSION,status:'REVIEW_REQUIRED',documentType:t.documentType,templateName:t.name,requiresReview:true,lines};
+}
+
+// Header heuristics only. Suggestions never choose a column when multiple aliases match.
+function suggestColumnMapping(headers){
+ if(!Array.isArray(headers)||headers.length>MAX_COLUMNS||!headers.every(literal))throw Error('INVALID_HEADERS');
+ const aliases={supplierSku:['supplier sku','vendor sku','item number','item no','supplier item number'],sku:['sku','product sku'],upc:['upc','barcode','upc code'],ean:['ean','ean code'],isbn:['isbn','isbn 13'],custom:['custom code','custom identifier'],description:['description','product description','item description','product name'],quantity:['quantity','qty','invoiced qty','ordered qty'],unitCost:['unit cost','unit price','cost each'],lineTotal:['line total','extended cost','extended price'],currency:['currency'],poReference:['po number','po reference','purchase order'],invoiceReference:['invoice number','invoice no'],orderReference:['order number','order reference'],tracking:['tracking number','tracking']};
+ const normalized=headers.map(h=>h.toLowerCase().trim().replace(/[._-]+/g,' ').replace(/\s+/g,' '));
+ const suggestions={},ambiguous=[];
+ for(const [field,names] of Object.entries(aliases)){
+  const hits=normalized.flatMap((h,i)=>names.includes(h)?[i]:[]);
+  if(hits.length===1)suggestions[field]=hits[0];
+  else if(hits.length>1)ambiguous.push({field,columns:hits});
+ }
+ return {suggestions,ambiguous,requiresReview:true};
+}
+
+const $=id=>document.getElementById(id);
+let rows=[],mapping=[],sourceType='TSV',fileName='',epoch=0;
+const status=text=>$('intake-status').textContent=text;
+const clearPreview=()=>$('preview-output').replaceChildren();
+function renderMap(columns={}){
+ const container=$('column-map');container.replaceChildren();mapping=[];
+ if(!rows.length)return;
+ for(const field of DOCUMENT_FIELDS){
+  const label=document.createElement('label'),select=document.createElement('select');label.textContent=field;
+  const empty=document.createElement('option');empty.value='';empty.textContent='Not mapped';select.append(empty);
+  rows[0].forEach((header,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=(i+1)+': '+header;select.append(option);});
+  select.value=Object.hasOwn(columns,field)?String(columns[field]):'';
+  select.addEventListener('change',clearPreview);label.append(select);container.append(label);mapping.push([field,select]);
+ }
+}
+const delimiter=()=>({tab:'\t',comma:',',semicolon:';'})[$('delimiter').value];
+function inspect(){
+ clearPreview();rows=[];renderMap();
+ try{
+  rows=parseDelimited($('source-text').value,{delimiter:delimiter()});if(!rows.length)throw Error('EMPTY_DOCUMENT');
+  sourceType=delimiter()==='\t'?'TSV':'CSV';
+  const suggestion=classifyDocument({filename:fileName,headers:rows[0],text:$('source-text').value});
+  $('document-type').value=suggestion.suggestedType;
+  const mapped=suggestColumnMapping(rows[0]);renderMap(mapped.suggestions);status('Detected '+(rows.length-1)+' data rows. Suggested type: '+suggestion.suggestedType+'. Confirm type and suggested mappings. '+mapped.ambiguous.length+' ambiguous field mappings require selection.');
+ }catch(e){rows=[];status('Cannot inspect: '+e.message);}
+}
+function getTemplate(){
+ if(!rows.length)throw Error('Inspect a document first.');
+ return validateIntakeTemplate({version:DOCUMENT_INTAKE_VERSION,name:$('template-name').value,documentType:$('document-type').value,sourceType,headers:rows[0],columns:Object.fromEntries(mapping.filter(([,s])=>s.value!=='').map(([k,s])=>[k,Number(s.value)]))});
+}
+function preview(){
+ clearPreview();
+ try{
+  const result=previewDocumentRows({rows,template:getTemplate()});
+  const p=document.createElement('p');p.textContent=result.status+' — '+result.lines.length+' extracted rows; review required.';$('preview-output').append(p);
+  const table=document.createElement('table'),head=document.createElement('tr'),fields=Object.keys(getTemplate().columns);
+  for(const field of ['Row',...fields,'Warnings']){const th=document.createElement('th');th.textContent=field;head.append(th);}table.append(head);
+  for(const line of result.lines.slice(0,100)){const tr=document.createElement('tr');for(const value of [line.sourceRow,...fields.map(f=>line.values[f]),line.warnings.join(', ')]){const td=document.createElement('td');td.textContent=value??'Unknown';tr.append(td);}table.append(tr);}
+  $('preview-output').append(table);if(result.lines.length>100){const note=document.createElement('p');note.textContent='First 100 rows shown; remaining rows are not reviewed.';$('preview-output').append(note);}
+ }catch(e){status('Cannot preview: '+e.message);}
+}
+$('source-text').addEventListener('input',()=>{epoch++;fileName='';rows=[];renderMap();clearPreview();status('Inspect changed document.');});
+$('delimiter').addEventListener('change',()=>{epoch++;rows=[];renderMap();clearPreview();status('Inspect with new separator.');});
+$('document-type').addEventListener('change',clearPreview);$('template-name').addEventListener('input',clearPreview);
+$('inspect').addEventListener('click',inspect);$('preview').addEventListener('click',preview);
+$('document-file').addEventListener('change',async()=>{
+ const g=++epoch,f=$('document-file').files[0];if(!f)return;
+ rows=[];renderMap();clearPreview();fileName='';$('source-text').value='';
+ if(f.size>2000000||!/\.(csv|tsv|txt)$/i.test(f.name)){status('Choose a CSV, TSV or text file under 2 MB.');return;}
+ try{const value=await f.text();if(g!==epoch)return;fileName=f.name;$('source-text').value=value;if(/\.csv$/i.test(f.name))$('delimiter').value='comma';if(/\.tsv$/i.test(f.name))$('delimiter').value='tab';inspect();}catch{if(g===epoch)status('File could not be read.');}
+});
+$('export-template').addEventListener('click',()=>{
+ try{const t=getTemplate();document.getElementById('tabular-json').value=JSON.stringify(t,null,2);status('Copy template JSON.');}catch(e){status(e.message);}
+});
+$('template-import').addEventListener('change',async()=>{
+ const g=++epoch,f=$('template-import').files[0];if(!f||f.size>100000)return;
+ try{const t=validateIntakeTemplate(JSON.parse(await f.text()));if(g!==epoch)return;if(!rows.length||t.sourceType!==sourceType||t.headers.length!==rows[0].length||!t.headers.every((v,i)=>v===rows[0][i]))throw Error('Inspect matching source layout first.');$('template-name').value=t.name;$('document-type').value=t.documentType;renderMap(t.columns);clearPreview();status('Template loaded. Review and preview mappings.');}catch(e){if(g===epoch)status('Template not loaded: '+e.message);}
+});
+
+}
+{
+// Declarative supplier webpage template preview; no arbitrary code, network or Chrome permissions.
+// Use only with a locally reviewed document/root and independently approved supplier source.
+const WEB_TEMPLATE_VERSION='hc.scanner.web-template/1';
+const types=['PRODUCT_PAGE','PRODUCT_LIST','INVOICE','ORDER_CONFIRMATION','SHIPPING_NOTICE'];
+const fields=['name','description','supplierSku','sku','upc','ean','isbn','custom','brand','quantity','unitCost','lineTotal','currency','msrp','mapPrice','weight','supplierName','poReference','invoiceReference','orderReference','tracking'];
+const WEB_TEMPLATE_FIELDS=Object.freeze([...fields]);
+const WEB_TEMPLATE_TYPES=Object.freeze([...types]);
+// Deliberately narrow CSS subset: tags, classes, IDs, descendant and child combinators.
+// No arbitrary attribute selectors, pseudo classes, selector lists, URLs or executable rules.
+const simple='(?:[a-zA-Z][a-zA-Z0-9-]*)?(?:(?:[.#][a-zA-Z_][a-zA-Z0-9_-]*))+|[a-zA-Z][a-zA-Z0-9-]*';
+const selectorPattern=new RegExp('^(?:'+simple+')(?: *(?:> *| +)(?:'+simple+'))*$');
+const selector=v=>typeof v==='string'&&v.length<=180&&selectorPattern.test(v);
+const literal=(v,max)=>typeof v==='string'&&v.length<=max;
+const host=v=>literal(v,253)&&/^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)+$/.test(v);
+const path=v=>literal(v,512)&&v.startsWith('/')&&!/[?#\\\u0000-\u001f\u007f]/.test(v)&&!v.split('/').some(p=>p==='.'||p==='..');
+function validateWebpageTemplate(t){
+ if(!t||t.version!==WEB_TEMPLATE_VERSION||!literal(t.name,128)||!t.name.trim()||!types.includes(t.documentType)||!host(t.hostname)||!path(t.pathPrefix)||!(t.rowSelector===null||selector(t.rowSelector))||!t.fields||typeof t.fields!=='object'||Array.isArray(t.fields))throw Error('INVALID_WEB_TEMPLATE');
+ const entries=Object.entries(t.fields);
+ if(!entries.length||entries.some(([k,v])=>!fields.includes(k)||!selector(v)))throw Error('INVALID_WEB_MAPPING');
+ return {version:WEB_TEMPLATE_VERSION,name:t.name,documentType:t.documentType,hostname:t.hostname,pathPrefix:t.pathPrefix,rowSelector:t.rowSelector,fields:Object.fromEntries(entries)};
+}
+function previewWebpageTemplate({template,root,source}){
+ const t=validateWebpageTemplate(template);
+ const matchingPath=source?.pathname===t.pathPrefix||source?.pathname?.startsWith(t.pathPrefix.endsWith('/')?t.pathPrefix:t.pathPrefix+'/');
+ if(source?.protocol!=='https:'||source.hostname!==t.hostname||!matchingPath)return {status:'SOURCE_MISMATCH',requiresReview:true,lines:[]};
+ if(!root||typeof root.querySelectorAll!=='function')throw Error('INVALID_ROOT');
+ const query=(node,s)=>{try{return node.querySelectorAll(s)}catch{throw Error('INVALID_SELECTOR')}};
+ const nodes=t.rowSelector===null?[root]:query(root,t.rowSelector);
+ if(nodes.length>2000)return {status:'LIMIT_EXCEEDED',requiresReview:true,lines:[]};
+ const lines=[];
+ for(let i=0;i<nodes.length;i++){
+  const values={},warnings=[];
+  for(const [field,s] of Object.entries(t.fields)){
+   const hits=query(nodes[i],s);
+   if(hits.length!==1){values[field]=null;warnings.push(hits.length?'AMBIGUOUS_'+field:'MISSING_'+field);continue}
+   const hit=hits[0];
+   // Never read form inputs, embedded content, executable or editable regions.
+   if(hit.matches?.('input,textarea,select,script,style,iframe,object,embed,[contenteditable]')||hit.querySelector?.('input,textarea,select,script,style,iframe,object,embed,[contenteditable]')){values[field]=null;warnings.push('UNSAFE_'+field);continue}
+   const value=hit.textContent;
+   if(!literal(value,8192)){values[field]=null;warnings.push('INVALID_'+field);continue}
+   values[field]=value; // no normalization; presentation and verification are separate
+   if(!value.trim())warnings.push('EMPTY_'+field);
+  }
+  lines.push({sourceRow:i+1,values,warnings});
+ }
+ return {version:WEB_TEMPLATE_VERSION,status:nodes.length?'REVIEW_REQUIRED':'NO_ROWS',documentType:t.documentType,templateName:t.name,requiresReview:true,lines};
+}
+
+{
+const $=id=>document.getElementById(id);
+const fields=new Map(),initial={supplierSku:'.sku',description:'.name',quantity:'.qty',unitCost:'.cost'};
+const status=s=>$('web-status').textContent=s;
+const clear=()=>$('web-result').textContent='';
+let epoch=0;
+for(const t of WEB_TEMPLATE_TYPES){const option=document.createElement('option');option.value=t;option.textContent=t.replaceAll('_',' ');$('web-type').append(option);}
+$('web-type').value='ORDER_CONFIRMATION';
+for(const field of WEB_TEMPLATE_FIELDS){const label=document.createElement('label'),input=document.createElement('input');label.textContent=field+' selector (optional)';input.value=initial[field]||'';input.spellcheck=false;label.append(input);$('web-fields').append(label);fields.set(field,input);}
+const current=()=>validateWebpageTemplate({version:WEB_TEMPLATE_VERSION,name:$('web-name').value,documentType:$('web-type').value,hostname:$('web-host').value,pathPrefix:$('web-path').value,rowSelector:$('web-row').value||null,fields:Object.fromEntries([...fields].filter(([,input])=>input.value!=='').map(([field,input])=>[field,input.value]))});
+$('web-template-editor').addEventListener('input',()=>{epoch++;clear();});
+$('web-template-editor').addEventListener('change',e=>{if(e.target!==$('web-import')){epoch++;clear();}});
+$('web-preview').addEventListener('click',()=>{clear();try{const result=previewWebpageTemplate({template:current(),root:$('web-sample'),source:{protocol:'https:',hostname:'supplier.invalid',pathname:'/orders/100'}});$('web-result').textContent=JSON.stringify(result,null,2);status(result.status==='SOURCE_MISMATCH'?'Template saved layout does not match the fictional sample. Live page preview is not connected.':'Preview only — verify every extracted field.');}catch(e){status('Cannot preview: '+e.message);}});
+$('web-export').addEventListener('click',()=>{try{const t=current();document.getElementById('web-json').value=JSON.stringify(t,null,2);status('Copy webpage template JSON.');}catch(e){status('Cannot export: '+e.message);}});
+$('web-import').addEventListener('change',async()=>{const g=++epoch,f=$('web-import').files[0];clear();if(!f)return;if(f.size>100000){status('Template file too large.');return;}try{const t=validateWebpageTemplate(JSON.parse(await f.text()));if(g!==epoch)return;$('web-name').value=t.name;$('web-type').value=t.documentType;$('web-host').value=t.hostname;$('web-path').value=t.pathPrefix;$('web-row').value=t.rowSelector??'';for(const [key,input] of fields)input.value=t.fields[key]??'';status('Template loaded — preview and verify mappings.');}catch(e){if(g===epoch)status('Cannot import: '+e.message);}});
+
+}
+}</script></html>
