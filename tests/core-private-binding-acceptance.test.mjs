@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createAlphaPrivateBindings} from '../.core-source/services/lightspeed/alphaPrivateHost.mjs';
+import {createHcInstoreSession} from '../services/security/hcInstoreSession.mjs';
+import {createHcPrivateDevelopmentBrowserSession} from './fixtures/hcPrivateDevelopmentBrowserSession.mjs';
+test('exact Core successor rechecks host admission and generation at in-flight fences',async()=>{
+ let current=true,generation='g1',admissions=0;
+ const bindings=createAlphaPrivateBindings({origin:'https://private.example.invalid',basePath:'/HobbyCorner',tenant:'hc-development-fixture',audience:'hc-dev-fixture',admitHost:()=>{admissions++;return current?{site:'store',device:'desk',generation}:null;}});
+ const req=(path,headers={})=>({method:'GET',url:'/HobbyCorner'+path,headers:{host:'private.example.invalid',...headers}});
+ const rows=new Map(),policy={revision:'p1',tools:['products'],operations:['catalog.product.read'],policy:{toolPolicies:{products:{operations:['catalog.product.read'],policy:{fields:['name']}}}}};
+ let pins=0,loads=0;
+ const session=createHcInstoreSession({enabled:true,identity:{verifyPin:()=>{pins++;return {status:'VERIFIED',employee:{id:'91001',active:true,employeeNumber:null}};},checkActive:()=>{throw Error('unexpected routine identity check');}},store:{insert:r=>{rows.set(r.key,structuredClone(r));return true;},get:k=>structuredClone(rows.get(k)??null),revoke:k=>{rows.get(k).revoked=true;return true;},touch:()=>false},verifyContext:bindings.verifyContext,admitLogin:()=>true,now:()=>2000000,requestMaxMs:5000,continuousSession:{readState:()=>({employeeId:'91001',status:'ACTIVE',employmentGeneration:'e1',permissionRevision:'p1'}),loadPermissions:()=>{loads++;return policy;}}});
+ const profiles=Array.from({length:5},(_,i)=>({employeeId:String(91001+i),label:'Fixture '+i,active:i!==3,hasPin:i!==4}));
+ const browser=createHcPrivateDevelopmentBrowserSession({enabled:true,environment:'test',privateOrigin:bindings.origin,verifyHostAdmission:bindings.verifyHostAdmission,session,profiles});
+ const login=req('/private/session/login');assert.ok(await bindings.bind(login));const l=await session.login(login,{employeeId:'91001',pin:'1234'});assert.equal(l.status,'AUTHENTICATED');bindings.release(login);
+ const read=req('/tools/product-manager/api/hc/v1/products/P?variantId=',{cookie:'__Host-hc-dev-session='+l.token,'x-tool':'scanner'});const b=await bindings.bind(read);assert.equal(b.tool,'products');assert.equal(b.api,'/api/hc/v1/products/P?variantId=');read.url=b.api;
+ const lease=await session.beginRequest(read,await browser.readSessionToken(read));assert.equal(lease.status,'AUTHENTICATED');assert.equal(await lease.checkCurrent(),'CURRENT');const before=admissions;
+ current=false;assert.equal(await lease.checkCurrent(),'NOT_VERIFIED');assert.ok(admissions>before);assert.equal(await browser.readSessionToken(read),null);assert.equal(await bindings.bind(req('/tools/product-manager/')),null);
+ current=true;generation='g2';assert.equal(await lease.checkCurrent(),'NOT_VERIFIED');assert.equal(await browser.readSessionToken(read),null);bindings.release(read);assert.equal(await lease.checkCurrent(),'NOT_VERIFIED');assert.equal(pins,1);assert.equal(loads,1);
+});
