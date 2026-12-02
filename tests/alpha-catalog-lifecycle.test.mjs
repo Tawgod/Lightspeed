@@ -17,10 +17,10 @@ const coverage=Object.fromEntries(['CUSTOM','UPC','EAN','ISBN','ITF','JAN','STOR
 test('F03 ordered reviewed publication and current proof through Core native HTTP: gap, withdraw, explicit fresh revision',async()=>{
  const now=Date.now(),iso=t=>new Date(t).toISOString(),paths=[];
  const row={id:'vendor-V',name:'Kit',sku:'0003',product_codes:[{type:'UPC',code:'0001'},{type:'CUSTOM',code:'0002'}],private:'canary'};
- const reviewed=freeze({verified:true,scope,evidenceId:'review-1',provenance:'fictional-reviewed-source',observedAt:iso(now-1000),expiresAt:iso(now+60000),format:'legacy',coverage,members:[{verified:true,providerId:row.id,productId:'P',variantId:'V',name:'Kit',active:true,collectionDigest:catalogEvidenceDigest(row),supplementalIdentifiers:[],detail:{verified:true,rowDigest:catalogEvidenceDigest(row),format:'legacy',fields:{name:{state:'VERIFIED',value:'Kit'},retail:{state:'VERIFIED',value:{amount:'0.00',currency:'USD',basis:'fixture-tax',supplierId:null,outletId:'O'}}},references:{}}}]});
+ const reviewed=freeze({verified:true,scope,evidenceId:'review-1',provenance:'fictional-reviewed-source',observedAt:iso(now-1000),expiresAt:iso(now+120000),format:'legacy',coverage,members:[{verified:true,providerId:row.id,productId:'P',variantId:'V',name:'Kit',active:true,collectionDigest:catalogEvidenceDigest(row),supplementalIdentifiers:[],detail:{verified:true,rowDigest:catalogEvidenceDigest(row),format:'legacy',fields:{name:{state:'VERIFIED',value:'Kit'},retail:{state:'VERIFIED',value:{amount:'0.00',currency:'USD',basis:'fixture-tax',supplierId:null,outletId:'O'}}},references:{}}}]});
  const providerOptions={domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{assert.equal(opts.method,'GET');const path=url.split('.app')[1];paths.push(path);if(path.startsWith('/api/2026-07/products?'))return new Response(JSON.stringify({data:[row],next:null}));if(path==='/api/2.0/products/vendor-V')return new Response(JSON.stringify({data:row}));throw Error('Unexpected fixture path')}};
  const provider=createV10JanuaryReadProvider({transport:createLightspeedTransport({...providerOptions,mutationsAllowed:false,readRetries:0}),scope});
- let lifecycle,requests=0;
+ let lifecycle,requests=0,withdrawAtDisclose=false;
  const pointer=createCatalogAlphaManifestPointer({scope,invalidateSource:()=>lifecycle.invalidate(),maxEvents:10,maxRows:10,maxNodes:1000,maxBytes:65536,maxAgeMs:60000});
  lifecycle=createCatalogAlphaLifecycle({scope,provider,readReviewedManifest:pointer.readReviewedManifest,maxRows:10,maxDetails:2,maxConcurrent:2,maxAgeMs:60000});
  const event=(sequence,kind,manifest)=>freeze({verified:true,scope,sequence,kind,manifest});
@@ -28,7 +28,7 @@ test('F03 ordered reviewed publication and current proof through Core native HTT
  assert.equal(lifecycle.currentScope(),null);assert.equal(pointer.applyEvent(a).status,'PUBLISHED');assert.equal(lifecycle.currentScope(),null);
  assert.equal((await lifecycle.refresh()).status,'PUBLISHED');const old=lifecycle.currentScope();
  // Synthetic authority only, not a substitute for Security's permission engine.
- const authority={bindRequest(){const current=lifecycle.currentScope(),binding='fixture-'+(++requests);return {authorize:async(_req,q)=>{return current?{binding,scope:current}:null},authorizeProjection:async()=>true,getFailure:()=>current?null:'UNAVAILABLE'}}};
+ const authority={bindRequest(){const current=lifecycle.currentScope(),binding='fixture-'+(++requests);return {authorize:async(_req,q)=>{if(withdrawAtDisclose&&q.phase==='disclose'){withdrawAtDisclose=false;assert.equal(pointer.applyEvent(event(4,'WITHDRAW',null)).status,'WITHDRAWN')}return current?{binding,scope:current}:null},authorizeProjection:async()=>true,getFailure:()=>current?null:'UNAVAILABLE'}}};
  const handler=createAlphaProtectedReadHandler({enabled:true,authority,readSessionToken:()=>null,catalogProofIndex:lifecycle.catalogProofIndex,composition:{createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent:lifecycle.source.readCurrent,readMapping:lifecycle.source.readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection,readObservation:lifecycle.source.readObservation},provider:providerOptions}});
  const server=createServer(handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  try{
@@ -39,7 +39,7 @@ test('F03 ordered reviewed publication and current proof through Core native HTT
   assert.equal(pointer.applyEvent(c).status,'GAP');assert.equal(lifecycle.currentScope(),null);assert.equal((await fetch(base+'/catalog/lookup?kind=UPC&value=0001')).status,503);
   assert.equal(pointer.applyEvent(b).status,'CATCHING_UP');assert.equal(pointer.applyEvent(c).status,'PUBLISHED');assert.equal(lifecycle.currentScope(),null);assert.equal((await lifecycle.refresh()).status,'PUBLISHED');assert.notEqual(lifecycle.currentScope().revision,old.revision);
   assert.equal((await fetch(base+'/products/P?variantId=V')).status,200);
-  pointer.suspend();assert.equal((await fetch(base+'/products/P?variantId=V')).status,503);assert.equal(pointer.applyEvent(c).status,'DUPLICATE');assert.equal(lifecycle.currentScope(),null);
-  assert.equal(paths.filter(p=>p.includes('page_size')).length,2);assert.equal(paths.filter(p=>p==='/api/2.0/products/vendor-V').length,2);
+  withdrawAtDisclose=true;assert.equal((await fetch(base+'/products/P?variantId=V')).status,503);assert.equal(pointer.applyEvent(c).status,'STALE');assert.equal(lifecycle.currentScope(),null);
+  assert.equal(paths.filter(p=>p.includes('page_size')).length,2);assert.equal(paths.filter(p=>p==='/api/2.0/products/vendor-V').length,3);
  }finally{await new Promise(resolve=>server.close(resolve))}
 });
