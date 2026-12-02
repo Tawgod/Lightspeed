@@ -1,0 +1,42 @@
+{
+  "mode": "fictional-only",
+  "owner": "Unified Orders",
+  "sourceRevision": "f007f44c90b07c084d5f71d3bbeaa82941962cf0",
+  "sourceFiles": {
+    "unified-orders-web-build.mjs": "a064abf87753280469ab7313e98d4c6860a5f048",
+    "unified-orders-web-fixture.mjs": "0b5c63f9749f72d0783be86d56af9fa4076be27b",
+    "special-orders.html": "e8201af992d08e82ee7ef5cf7ed447f9d0fc9c9f",
+    "special-orders-alpha-ui.mjs": "75997a9c8b4ef82bb30ec50fb5bdce9e39ddfe0e",
+    "special-orders-review.mjs": "c8a5ca8fae5631642a7911c90f5e4620dd8706b0",
+    "special-orders-receiving.mjs": "91f350e6ec2e817d16e2af5f691957b8dc78de02"
+  },
+  "artifacts": [
+    {
+      "routeId": "orders",
+      "path": "tools/special-orders/",
+      "file": "unified-orders-web-orders.html",
+      "bytes": 50980,
+      "gitBlob": "39584fadfef892064f6d71071c99b905678279ad",
+      "sha256": "b2c4edc857c90afc56558ef94428abe816958e969413e7c6c5bb0d89a829c44f",
+      "scriptHashes": [
+        "Grj3gTFMLkOvLJvis5DzThZKLZbyvvsLF9yMCZxOEV8="
+      ]
+    },
+    {
+      "routeId": "receiving",
+      "path": "tools/receiving/",
+      "file": "unified-orders-web-receiving.html",
+      "bytes": 13673,
+      "gitBlob": "caf02092d931e4784b71cb30bce7cecc72ca2631",
+      "sha256": "c294a6900dca5b23f32856efb64f4ac665d47858b3579e547bb4ea5b96f96d76",
+      "scriptHashes": [
+        "K+xcZCfxp5vQ5JIKLpavDW6V0NQ7jgr9BoPXc+2ymIo="
+      ]
+    }
+  ],
+  "pending": [
+    "preorders",
+    "gw-preorders"
+  ],
+  "notes": "Host-selected standalone offline fixture only. Shared Web owns URL prefix/origin, routing, navigation, CSP and acceptance. No live API/session/network/storage; not a substitute for the private shared development PIN host."
+}
