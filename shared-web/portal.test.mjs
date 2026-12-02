@@ -71,10 +71,11 @@ for(const basePath of ['/HobbyCorner','']){
 }
 
 import {createHash} from 'node:crypto';
+import {validateDownloadHistory} from './interactive-mount.mjs';
 const script='document.getElementById("demo").onclick=()=>document.getElementById("result").textContent="Fictional selected";';
 const html='<!doctype html><html><body><h1>Offline fictional example</h1><button id="demo">Select example</button><p id="result"></p><script>'+script+'</script></body></html>';
 const interactive={routeId:'products',owner:'Product Manager',sourceRevision:'a'.repeat(40),mode:'fictional-only',html,sha256:createHash('sha256').update(html).digest('hex'),scriptHashes:[createHash('sha256').update(script).digest('base64')]};
-const release={mode:'fictional-only',releaseId:'example-1',version:'0.0.0-fixture',sourceRevision:'b'.repeat(40),sha256:'c'.repeat(64),sizeBytes:123,compatibility:'Example only',instructions:'<script>not an instruction</script>'};
+const release={mode:'fictional-only',releaseId:'example-1',version:'0.0.3',sourceRevision:'b'.repeat(40),sha256:'c'.repeat(64),sizeBytes:123,compatibility:'Example only',instructions:'<script>not an instruction</script>'};
 test('reviewed interactive bundle and metadata are bounded, exact and non-authorizing',()=>{
  const config={publicOrigin:'https://example.invalid',fixtureOnly:true};
  for(const bad of [{...interactive,sha256:'0'.repeat(64)},{...interactive,html:html+'x'},{...interactive,routeId:'downloads'},{...interactive,owner:'Count'},{...interactive,mode:'live'},{...interactive,scriptHashes:['invalid']},{...interactive,allowSameOrigin:true}])assert.throws(()=>createPortalServer({...config,interactiveMounts:[bad]}));
@@ -95,7 +96,18 @@ for(const basePath of ['/HobbyCorner','']){
   assert.equal((await get('/portal-assets/inventory/frame.html')).status,404);
   assert.equal((await get('/portal-assets/products/other.js')).status,404);
   assert.equal((await get('/portal-assets/products/frame.html',{method:'POST'})).status,405);
-  const downloads=await(await get('/downloads/')).text();assert.match(downloads,/Fictional release metadata/);assert.match(downloads,/0.0.0-fixture/);assert.match(downloads,/&lt;script&gt;not an instruction/);assert.match(downloads,/<button disabled>Download Chrome Addon/);
+  const downloads=await(await get('/downloads/')).text();assert.match(downloads,/Employee PIN sign-in required/);assert.doesNotMatch(downloads,/0\.0\.3|example-1|not an instruction/);assert.match(downloads,/<button disabled>Download Chrome Addon/);
   assert.equal((await get('/downloads/chrome-addon/example-1')).status,503);
+  const forged=await get('/downloads/',{headers:{Authorization:'Bearer fake','X-Role':'owner',Cookie:'session=fake'}});assert.doesNotMatch(await forged.text(),/example-1|0\.0\.3/);assert.equal(forged.headers.get('cache-control'),'no-store');
  });
 }
+
+test('three version retention model sorts numerically, generates versioned filenames and rejects ambiguous records',()=>{
+ const older={...release,releaseId:'example-2',version:'0.0.2',sha256:'d'.repeat(64)};
+ const oldest={...release,releaseId:'example-10',version:'0.0.10',sha256:'e'.repeat(64)};
+ const rows=validateDownloadHistory([release,older,oldest]);
+ assert.deepEqual(rows.map(x=>x.filename),['Hobby-Corner-Chrome-Addon-v0.0.10.zip','Hobby-Corner-Chrome-Addon-v0.0.3.zip','Hobby-Corner-Chrome-Addon-v0.0.2.zip']);
+ assert.deepEqual(rows.map(x=>x.slot),['latest','previous','previous']);
+ assert.ok(Object.isFrozen(rows)&&Object.isFrozen(rows[0]));
+ for(const entries of [[release,release],[release,{...older,version:'0.0.3.0'}],[release,{...older,sha256:release.sha256}],[{...release,version:'../1'}],[{...release,version:'0.0.65536'}],[release,older,oldest,release]])assert.throws(()=>validateDownloadHistory(entries));
+});

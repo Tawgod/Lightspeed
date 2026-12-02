@@ -30,3 +30,21 @@ export function validateDownloadPreview(m){
  !bounded(m.compatibility,240)||!bounded(m.instructions,1000))throw Error('Invalid fictional release metadata');
  return Object.freeze({...m});
 }
+
+const versionParts=v=>{
+ if(typeof v!=='string'||!/^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){1,3}$/.test(v))throw Error('Invalid Chrome version');
+ const parts=v.split('.').map(Number);if(parts.some(n=>n>65535)||parts.every(n=>n===0))throw Error('Invalid Chrome version');
+ while(parts.length<4)parts.push(0);return parts;
+};
+export function validateDownloadHistory(entries=[]){
+ if(!Array.isArray(entries)||entries.length>3)throw Error('Retain at most three reviewed versions');
+ const ids=new Set(), versions=new Set(), hashes=new Set();
+ const rows=entries.map(e=>{
+  const v=validateDownloadPreview(e);if(!v)throw Error('Missing release metadata');
+  const parts=versionParts(v.version),key=parts.join('.');
+  if(ids.has(v.releaseId)||versions.has(key)||hashes.has(v.sha256))throw Error('Duplicate release identity, version or digest');
+  ids.add(v.releaseId);versions.add(key);hashes.add(v.sha256);
+  return {...v,parts,filename:'Hobby-Corner-Chrome-Addon-v'+v.version+'.zip'};
+ }).sort((a,b)=>{for(let i=0;i<4;i++)if(a.parts[i]!==b.parts[i])return b.parts[i]-a.parts[i];return 0;});
+ return Object.freeze(rows.map(({parts,...v},i)=>Object.freeze({...v,slot:i===0?'latest':'previous'})));
+}
