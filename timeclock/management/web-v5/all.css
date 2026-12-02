@@ -6,3 +6,14 @@ body{margin:0;background:#edf4fc;font:15px system-ui,sans-serif}.demo-nav{backgr
 .tc-demo h1,.tc-demo h2,.tc-demo h3{color:#102b48}.tc-demo h2{font-size:18px}.tc-demo{min-width:0;max-width:100%;background:#edf4fc}.tc-demo.tc-embedded{padding:12px}.tc-demo.tc-embedded .tc-heading h1,.tc-demo.tc-embedded .tc-kicker{display:none}.tc-demo .tc-panel,.tc-demo .tc-fields,.tc-demo .tc-filters,.tc-demo .tc-summary,.tc-demo .tc-week,.tc-demo .tc-scroll{min-width:0;max-width:100%}.tc-demo .tc-week{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));overflow:visible}.tc-demo .tc-tabs{flex-wrap:wrap;overflow:visible}.tc-demo .tc-shift button{overflow-wrap:anywhere;white-space:normal}.tc-demo .tc-heading-side{min-width:0}.tc-demo input,.tc-demo select,.tc-demo textarea{min-width:0;max-width:100%}@media(max-width:600px){.tc-demo,.tc-demo.tc-embedded{padding:10px}.tc-demo .tc-panel{padding:12px}.tc-demo .tc-fields,.tc-demo .tc-modal .tc-fields,.tc-demo .tc-summary,.tc-demo .tc-week{grid-template-columns:minmax(0,1fr)}.tc-demo .tc-heading{flex-direction:column}.tc-demo .tc-heading-side,.tc-demo .tc-filters label{width:100%}.tc-demo .tc-tabs{flex-wrap:wrap;overflow:visible}.tc-demo .tc-pay-detail{min-width:530px}}
 
 .tc-demo .tc-panel{overflow-wrap:anywhere}.tc-demo .tc-scroll,.tc-demo [data-tc=reportTable]{max-width:100%;min-width:0;overflow-x:auto}.tc-demo .tc-inline{flex-wrap:wrap}.tc-demo .tc-modal{max-width:calc(100% - 18px)}.tc-demo .tc-tabs button{white-space:normal}.tc-demo .tc-heading h1{color:#102b48}.tc-demo .tc-actions button{max-width:100%;white-space:normal}
+
+/* R5: the embedded attendance editor must stay reachable in the 760px portal frame.
+   Anchor at the frame top; only the fields scroll, not Review / Save controls. */
+.tc-demo.tc-embedded .tc-modal[data-tc=editor][open]{position:fixed;inset:12px 0 auto;margin:0 auto;max-height:min(420px,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;padding:16px}
+.tc-demo.tc-embedded [data-tc=editor] .tc-modal-head{flex:none;margin-bottom:8px}
+.tc-demo.tc-embedded [data-tc=editor] form{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.tc-demo.tc-embedded [data-tc=editor] .tc-entry-fields-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px 5px 6px;scroll-padding:8px}
+.tc-demo.tc-embedded [data-tc=editor] .tc-actions{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0 0;border-top:1px solid #ccdced;padding-top:8px}
+.tc-demo.tc-embedded [data-tc=editor] .tc-actions button{min-width:0;padding:6px 8px;min-height:36px}
+.tc-demo.tc-embedded [data-tc=editor] [data-tc=editStatus]{flex:none;max-height:60px;overflow:auto;margin:6px 0 0}
+@media(max-width:600px){.tc-demo.tc-embedded .tc-modal[data-tc=editor][open]{padding:12px;max-height:min(420px,calc(100dvh - 24px))}.tc-demo.tc-embedded [data-tc=editor] .tc-actions button{font-size:13px}}
