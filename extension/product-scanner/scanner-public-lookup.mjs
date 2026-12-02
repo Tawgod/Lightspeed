@@ -45,5 +45,23 @@ export function createPublicScannerLookup({request}){
    const selected=r.candidates[0];return set(selected.active===true?'SELECTED':selected.active===false?'INACTIVE':'ACTIVE_UNKNOWN',previous.candidates,selected.active===true?selected:null,r.revision);
   }catch(e){return g===generation?fail(e):null;}
  }
- return Object.freeze({search,select,reset});
+ async function details(){
+  if(state.status!=='SELECTED'||!state.selected)return {status:'NOT_SELECTED'};
+  const g=generation,previous=state,target=state.selected;
+  try{
+   const r=await request('product.read',{productId:target.productId,variantId:target.variantId===null?'':target.variantId});
+   if(g!==generation||state!==previous)return null;
+   if(r?.version!=='hc.alpha.read/1'||r.readOnly!==true)return {status:'UNAVAILABLE'};
+   if(r.error)return {status:r.error.code==='FORBIDDEN'?'DENIED':'UNAVAILABLE'};
+   if(r.complete!==true||r.revision!==previous.revision||!same(target,r.data))return {status:'INCOMPLETE'};
+   const d=r.data,fields={};
+   for(const k of ['name','sku','description'])if(typeof d[k]==='string')fields[k]=d[k];
+   for(const k of ['retail','wholesale']){
+    const m=d[k];if(m&&typeof m.amount==='string'&&/^\\d+(?:\\.\\d+)?$/.test(m.amount)&&typeof m.currency==='string'&&/^[A-Z]{3}$/.test(m.currency)&&typeof m.basis==='string')fields[k]=Object.freeze({amount:m.amount,currency:m.currency,basis:m.basis});
+   }
+   if(Array.isArray(d.identifiers)&&d.identifiers.length<=500&&d.identifiers.every(x=>x&&kinds.has(x.kind)&&literal(x.value)))fields.identifiers=Object.freeze(d.identifiers.map(x=>Object.freeze({kind:x.kind,value:x.value})));
+   return Object.freeze({status:'DETAIL',fields:Object.freeze(fields)});
+  }catch{return g===generation&&state===previous?{status:'UNAVAILABLE'}:null;}
+ }
+ return Object.freeze({search,select,reset,details});
 }
