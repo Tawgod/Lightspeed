@@ -63,7 +63,7 @@ export function createProductManagerReadConsumer({get}={}){
   if(!prior||!Array.isArray(entries)||!entries.length||entries.length>50)throw Error('PREVIEW_NOT_AVAILABLE');
   const proposals=clone(entries),groups=new Map(),keys=new Set();
   for(const p of proposals){
-   if(!member(p)||p.status!=='PREVIEW_ONLY'||p.executionEnabled!==false||!['retail','wholesale','identifiers'].includes(p.field)||p.revision!==prior.revision||!prior.candidates.some(c=>same(c,p))||typeof p.observedAt!=='string'||!Number.isFinite(Date.parse(p.observedAt))||new Date(p.observedAt).toISOString()!==p.observedAt||!Object.hasOwn(p,'original'))throw Error('PREVIEW_NOT_AVAILABLE');
+   if(!member(p)||p.status!=='PREVIEW_ONLY'||p.executionEnabled!==false||!['retail','wholesale','identifiers','name','sku'].includes(p.field)||p.revision!==prior.revision||!prior.candidates.some(c=>same(c,p))||typeof p.observedAt!=='string'||!Number.isFinite(Date.parse(p.observedAt))||new Date(p.observedAt).toISOString()!==p.observedAt||!Object.hasOwn(p,'original'))throw Error('PREVIEW_NOT_AVAILABLE');
    const k=JSON.stringify([p.productId,p.variantId]),f=JSON.stringify([p.productId,p.variantId,p.field]);if(keys.has(f))throw Error('PREVIEW_NOT_AVAILABLE');keys.add(f);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p);
   }
   const epoch=++generation;selected=draft=null;
@@ -94,6 +94,12 @@ export function createProductManagerReadConsumer({get}={}){
    checked.push({...d,quantity:t.quantity});
   }return clone(checked);}catch(e){if(epoch===generation)clear();throw e;}
  }
- function stage(field,value){if(!selected||!selected.complete||!['retail','wholesale'].includes(field)||!/^\d{1,12}(?:\.\d{1,2})?$/.test(value)||typeof value!=='string'||!selected[field]||!decimal(selected[field].amount))throw Error('PREVIEW_NOT_AVAILABLE');const old=selected[field];if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(old.amount))throw Error('UNSUPPORTED_MONEY_PRECISION');const cents=x=>{let [a,b='']=x.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};if(cents(value)===cents(old.amount))throw Error('NO_CHANGE');draft={status:'PREVIEW_ONLY',executionEnabled:false,capability:'UNVERIFIED',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:selected.variantId,revision:selected.revision,observedAt:selected.observedAt,field,original:clone(old),proposed:{...old,amount:value},restoration:{amount:old.amount,requiresSeparateApproval:true},...(field==='wholesale'?{supplierBinding:'UNVERIFIED',originalSupplierLinks:clone(selected.supplierLinks)}:{})};return clone(draft);}
+ function stage(field,value){
+  if(['name','sku'].includes(field)){
+   if(!selected?.complete||selected.variantId!==null||!literal(selected[field])||!literal(value)||value.trim()!==value||selected[field].trim()!==selected[field])throw Error('STANDALONE_TEXT_REQUIRED');
+   if(value===selected[field])throw Error('NO_CHANGE');
+   draft={status:'PREVIEW_ONLY',executionEnabled:false,capability:'STANDALONE_CANDIDATE',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:null,revision:selected.revision,observedAt:selected.observedAt,field,original:selected[field],proposed:value,restoration:{value:selected[field],requiresSeparateApproval:true}};return clone(draft);
+  }
+  if(!selected||!selected.complete||!['retail','wholesale'].includes(field)||!/^\d{1,12}(?:\.\d{1,2})?$/.test(value)||typeof value!=='string'||!selected[field]||!decimal(selected[field].amount))throw Error('PREVIEW_NOT_AVAILABLE');const old=selected[field];if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(old.amount))throw Error('UNSUPPORTED_MONEY_PRECISION');const cents=x=>{let [a,b='']=x.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};if(cents(value)===cents(old.amount))throw Error('NO_CHANGE');draft={status:'PREVIEW_ONLY',executionEnabled:false,capability:'UNVERIFIED',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:selected.variantId,revision:selected.revision,observedAt:selected.observedAt,field,original:clone(old),proposed:{...old,amount:value},restoration:{amount:old.amount,requiresSeparateApproval:true},...(field==='wholesale'?{supplierBinding:'UNVERIFIED',originalSupplierLinks:clone(selected.supplierLinks)}:{})};return clone(draft);}
  return Object.freeze({lookup,select,references,customFields,revalidate,revalidateShelf,revalidateLabelTargets,stage,currentDetail:()=>clone(selected),review:()=>clone(draft),undo:()=>{if(!selected){clear();return;}draft=null;},clear});
 }
