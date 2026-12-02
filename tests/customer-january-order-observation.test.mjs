@@ -120,14 +120,14 @@ test('Discord guild member inventory preserves exact IDs, names suggest only, bo
  const r=run(memberSnapshot);assert.deepEqual(r.rows.map(x=>[x.state,x.customerIds]),[['preserve',['0001']],['name-review',['0001','0002']],['unmatched',[]]]);assert.equal(r.applyAllowed,false);
  assert.throws(()=>run({...memberSnapshot,guildId:d4}));assert.throws(()=>run({...memberSnapshot,complete:false}));assert.throws(()=>run({...memberSnapshot,members:[...memberSnapshot.members,memberSnapshot.members[0]]}));
 });
-function linkProposalFixture({method='self',proofPatch={},denied=false,snapshot=baseDiscordSnapshot()}={}){
- const a={verified:true,binding:'link-binding',scope},request={proofRef:'proof-2'},proof={verified:true,proofRef:request.proofRef,binding:a.binding,scope,method,customerId:'0002',discordUserId:d2,expiresAt:new Date(now+10000).toISOString(),evidenceId:'verified-2',...proofPatch};
+function linkProposalFixture({method='self',proofPatch={},denied=false,snapshot=baseDiscordSnapshot(),withdraw=false,changedOrder=false,changeSource=false}={}){
+ const a={verified:true,binding:'link-binding',scope},request={proofRef:'proof-2'},proof={verified:true,proofRef:request.proofRef,binding:a.binding,scope,method,orderId:method==='staff-order'?'order-2':null,customerId:'0002',discordUserId:d2,expiresAt:new Date(now+10000).toISOString(),evidenceId:'verified-2',...proofPatch};
  let reads=0,checks=0;
- const run=createJanuaryDiscordLinkProposal({clock:()=>now,authorize:async q=>{checks++;return denied?null:q.phase==='before'?a:true},readCurrent:async()=>snapshot,readVerification:async()=>{reads++;return proof}});
+ const run=createJanuaryDiscordLinkProposal({fingerprint:hash,clock:()=>now,authorize:async q=>{checks++;return denied?null:q.phase==='before'?a:true},readCurrent:async()=>changeSource&&reads>1?{...snapshot,sourceRevision:'v2'}:snapshot,readVerification:async()=>{reads++;return reads>1&&withdraw?null:reads>1&&changedOrder?{...proof,orderId:'order-other'}:proof}});
  return {request,run:q=>run({context:{},request:q??request}),counts:()=>({reads,checks})};
 }
 test('Discord self and staff-order verification prepare exact immutable link proposals only',async()=>{
- for(const method of ['self','staff-order']){const f=linkProposalFixture({method}),r=await f.run();assert.equal(r.state,'proposed');assert.equal(r.method,method);assert.equal(r.discordUserId,d2);assert.equal(r.customerId,'0002');assert.equal(r.applyAllowed,false);assert.ok(Object.isFrozen(r));assert.deepEqual(f.counts(),{reads:1,checks:2})}
+ for(const method of ['self','staff-order']){const f=linkProposalFixture({method}),r=await f.run();assert.equal(r.state,'proposed');assert.equal(r.method,method);assert.equal(r.orderId,method==='staff-order'?'order-2':null);assert.equal(r.discordUserId,d2);assert.equal(r.customerId,'0002');assert.equal(r.applyAllowed,false);assert.ok(Object.isFrozen(r));assert.deepEqual(f.counts(),{reads:2,checks:2})}
 });
 test('Discord raw form/contact claims, expired proof, wrong binding and conflicting links refused',async()=>{
  const no=linkProposalFixture();assert.equal((await no.run({...no.request,discordUserId:d2,customerId:'0002'})).state,'review');assert.deepEqual(no.counts(),{reads:0,checks:0});
@@ -154,4 +154,8 @@ test('Discord notification preference, cross-customer link, missing and revoked 
 test('Discord final recipient currentness detects changed source or consent and final denial',async()=>{
  for(const change of [s=>({...s,sourceRevision:'v2'}),s=>({...s,consents:[]}),s=>({...s,links:[]})])assert.deepEqual(await recipientFixture({change}).run(),{state:'unavailable',sendAllowed:false});
  assert.deepEqual(await recipientFixture({disclose:false}).run(),{state:'unavailable',sendAllowed:false});
+});
+
+test('Discord link proposal checks staff order binding, proof withdrawal and final source revision',async()=>{
+ for(const opts of [{method:'staff-order',proofPatch:{orderId:null}},{proofPatch:{orderId:'order-2'}},{method:'staff-order',changedOrder:true},{withdraw:true},{changeSource:true}])assert.deepEqual(await linkProposalFixture(opts).run(),{state:'review',applyAllowed:false});
 });
