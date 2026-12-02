@@ -184,3 +184,25 @@ test('R3 immutable admitted original records persist across new port instances, 
  await assert.rejects(f.pool.query('DELETE FROM '+f.schema+'.catalog_originals'));
  const stored=await f.pool.query('SELECT count(*)::int AS n FROM '+f.schema+'.catalog_originals');assert.equal(stored.rows[0].n,1);
 }));
+
+
+import {createAuthorizedCatalogWriter} from '../services/lightspeed/authorizedCatalogWriter.mjs';
+import {bindHcSharedWriterAuthority,hcSharedWriterDecisionContract} from '../.transaction-security-source/services/security/hcSharedWriterAuthority.mjs';
+import {createCatalogDomainAdapterM12} from '../services/lightspeed/productCatalogAdapterM12.js';
+test('R3 actual server authority composition denies current legacy inspection/effect derivations before dispatch',()=>withOperationalLedger(async f=>{
+ const clock=()=>now,requestContext={},scope={tenant,environment:'test',site:'store-fixture',device:'desk',audience:'tools',generation:'g1'};
+ const records=new Map(),staged=new Map();let calls=0,pins=0,loads=0;
+ const ops=new Set(['catalog.product.price.modify','catalog.product.identity.modify','catalog.product.result.inspect']);
+ for(const [key,desired] of [[a,{name:'Renamed'}],[b,{retail:'12.50'}]]){
+  const req=request(target(),desired,key),e=evidence(update.snapshot),d=deriveCatalogIntentM12({tenant,actor,request:req,evidence:e});
+  for(const effect of [...d.facts.executionEffects,...d.facts.readEffects,...d.facts.inspectEffects])ops.add(effect.operation);
+  staged.set(key,{request:req,evidence:e,actor,approval:{reference:'review-fixture',executionDigest:hash(d.execution),reviewerId:'91002',expiresAt:2100000}});
+ }
+ const operations=[...ops],policy={revision:'v1',tools:['products'],operations,policy:{toolPolicies:{products:{operations,policy:{}}}}};
+ const session=createHcInstoreSession({enabled:true,identity:{verifyPin:()=>{pins++;return {status:'VERIFIED',employee:{id:actor.id,active:true,employeeNumber:null}}},checkActive:()=>{throw Error('routine identity forbidden')}},store:{insert:r=>{records.set(r.key,structuredClone(r));return true},get:k=>structuredClone(records.get(k)??null),revoke:()=>true,touch:()=>false},verifyContext:()=>scope,admitLogin:()=>true,now:clock,requestMaxMs:5000,continuousSession:{readState:()=>({employeeId:actor.id,status:'ACTIVE',employmentGeneration:'e1',permissionRevision:'v1'}),loadPermissions:()=>{loads++;return policy}}});
+ const login=await session.login(requestContext,{employeeId:actor.id,pin:'1234'});assert.equal(login.status,'AUTHENTICATED');
+ const invoke=createAuthorizedCatalogWriter({enabled:true,tenant,session,resolveTool:()=> 'products',bindHcSharedWriterAuthority,deriveIntent:deriveCatalogIntentM12,createCatalogAdapter:createCatalogDomainAdapterM12,createCatalogRestorationReaderM12,readOriginal:({key})=>staged.get(key),readFresh:({key})=>staged.get(key).evidence,readReviewedUsage:()=>({usage:'individual',batchId:null,originalRequestId:null}),readBatch:()=>null,verifyEvidence:()=>true,readGrant:(q,p)=>({...q,revision:p.revision,allowed:true,restricted:false}),confirmProviderBinding:()=>true,store:f.store,clock,vendor:{securityContract:hcSharedWriterDecisionContract,connection:{domain:'fictional',token:'fixture',fetchImpl:()=>{calls++;throw Error('must not access provider')}},readDispatchTarget:()=>null,readInspectionTarget:()=>null,verifyObservation:()=>null}});
+ for(const requestId of [a,b])assert.equal((await invoke({request:requestContext,token:login.token,invocation:{mode:'execute',requestId,batchId:null,originalRequestId:null}})).state,'undisclosed');
+ assert.equal(calls,0);assert.equal((await f.counts()).commands,0);assert.equal(pins,1);assert.equal(loads,1);
+ assert.equal((await createAuthorizedCatalogWriter()()).state,'undisclosed');
+}));
