@@ -213,7 +213,7 @@ let campaignsLoaded=false;
 let verifiedCampaigns=[];
 function stageEligibility(){
   const approved=!!scannerSession && scannerSession.expiresAt>Date.now() && scannerSession.canApprove===true;
-  const valid=approved && !!verifiedProductSignature && verifiedProductSignature===signature() &&
+  const valid=approved && !proposalRequiresSelection && !!verifiedProductSignature && verifiedProductSignature===signature() &&
     Array.isArray(lastMatches) && supplierMatched;
   stagePreorderButton.disabled=!(preorderCheckbox.checked&&preorderSelect.value&&valid);
 }
@@ -394,7 +394,7 @@ function loadScannerDraft(d){
   verifiedProductSignature=null;lastMatches=null;createButton.disabled=true;stagePreorderButton.disabled=true;submitProposalButton.disabled=true;createPreview.hidden=true;matchesElement.replaceChildren();
   document.getElementById('fields').replaceChildren();
   proposalSourceUrl=d?.sourceUrl||'';
-  proposalRequiresSelection=d?.requiresSelection===true;
+  proposalRequiresSelection=d?.requiresSelection===true||d?.identifierReviewRequired===true;
   draftAvailable=false;
   if(!d){status.textContent='No product has been captured. Use Scan Current Page in the extension.';checkButton.disabled=true;return;}
   if(d.requiresSelection){
@@ -436,8 +436,15 @@ function loadScannerDraft(d){
   if(p.availabilityNote)document.getElementById('supplier-status').textContent='Supplier listing: '+p.availabilityNote+' (confirm availability before ordering).';
   if(p.supplierName)document.getElementById('supplier-name').textContent='Supplier: '+p.supplierName;
   document.getElementById('warnings').textContent=missing.length?'Not found on supplier page — enter or verify manually: '+missing.join(', ')+'. General SKU defaults to the supplier reorder number unless an exact Lightspeed match is found.':'';
-  checkButton.disabled=!scannerSession || scannerSession.expiresAt<=Date.now();
-  if(scannerSession){lookupSuppliers().then(()=>queueProductLookup());}
+  if(d.identifierReviewRequired===true){
+    const warnings=document.getElementById('warnings');
+    warnings.textContent+=' Identifier evidence is conflicting or malformed. Verify manually and recapture before protected matching or staging.';
+    for(const item of (Array.isArray(d.identifierEvidence)?d.identifierEvidence.slice(0,20):[])){
+      const line=document.createElement('p');line.textContent='Captured identifier: '+(typeof item?.raw==='string'?item.raw.slice(0,256):'Non-string value')+(item?.valid===true?' (format candidate)':' (review required)');warnings.append(line);
+    }
+  }
+  checkButton.disabled=proposalRequiresSelection||!scannerSession || scannerSession.expiresAt<=Date.now();
+  if(scannerSession&&!proposalRequiresSelection){lookupSuppliers().then(()=>queueProductLookup());}
 }
 chrome.storage.local.get('scannerDraft',({scannerDraft:d})=>loadScannerDraft(d));
 document.getElementById('copy').addEventListener('click',async()=>{
@@ -449,7 +456,7 @@ async function checkExistingProducts(){
   if(!scannerSession||scannerSession.expiresAt<=Date.now()){
     matchStatus.textContent='Sign in to check existing products.';createButton.disabled=true;return;
   }
-  if(!draftAvailable)return;
+  if(!draftAvailable||proposalRequiresSelection)return;
   const generation=++lookupGeneration;
   lookupBusy=true;checkButton.disabled=true;createButton.disabled=true;createPreview.hidden=true;
   verifiedProductSignature=null;lastMatches=null;matchStatus.textContent='Checking existing products…';matchesElement.replaceChildren();
