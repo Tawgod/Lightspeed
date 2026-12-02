@@ -1,5 +1,6 @@
 // WEB-01: isolated, fictional-data portal. Never mount this as employee authority.
 import http from 'node:http';
+import {routeDirectory,summaryEndpoint} from './route-directory.mjs';
 import {dashboardPresentation} from './dashboard-presentation.mjs';
 import {validateInteractiveMounts,validateDownloadHistory} from './interactive-mount.mjs';
 import {validateFixtureMounts} from './fixture-mount.mjs';
@@ -48,9 +49,11 @@ const samples = Object.freeze({
  inventory:{columns:['Example product','SKU','Expected','Counted'],rows:[['Demo paint','000123','5','4'],['Demo dice','000124','12','12']],controls:['Scan / add item','Correct quantity','Finalize count'],hint:'Example count review only. No inventory adjustments or finalization.'},
  products:{columns:['Example product','SKU','Retail price','Cost'],rows:[['Demo paint','000123','$4.50','$2.25'],['Demo dice','000124','$8.00','$4.00']],controls:['Edit product','Stage change','Bulk edit'],hint:'Example catalog only. No provider requests or staged writes.'}
 });
-function renderPage(config,route,search='',mounted={},interactive={},metrics=dashboardPresentation()) {
+function renderPage(config,route,search='',mounted={},interactive={},metrics=dashboardPresentation(),directory=routeDirectory(routes,interactive,config.basePath,config.publicOrigin)) {
  const link = path => escape(publicUrl(config.basePath,path));
- const nav=['Portal','Employee','Orders & purchasing','Store tools','Administration','Resources'].map(group=>'<section><h2>'+escape(group==='Portal'?'Workspace':group)+'</h2>'+routes.filter(r=>r.group===group).map(r=>r.status==='fixture'?'<a href="'+link(r.path)+'"'+(r.id===route.id?' aria-current="page"':'')+'>'+escape(r.label)+'</a>':'<span class="nav-pending" aria-disabled="true">'+escape(r.label)+'<small>Pending</small></span>').join('')+'</section>').join('');
+ const status=id=>directory.find(r=>r.id===id);
+ const canOpen=r=>status(r.id).navigable;
+ const nav=['Portal','Employee','Orders & purchasing','Store tools','Administration','Resources'].map(group=>'<section><h2>'+escape(group==='Portal'?'Workspace':group)+'</h2>'+routes.filter(r=>r.group===group).map(r=>canOpen(r)?'<a href="'+link(r.path)+'"'+(r.id===route.id?' aria-current="page"':'')+'>'+escape(r.label)+'</a>':'<span class="nav-pending" aria-disabled="true">'+escape(r.label)+'<small>Pending</small></span>').join('')+'</section>').join('');
  const metric=(m)=>'<article class="metric" data-state="'+escape(m.status)+'"><h3>'+escape(m.label)+'</h3><strong>'+escape(m.value)+'</strong><p>'+escape(m.detail)+'</p></article>';
  const glance=id=>{const m=metrics.find(x=>x.id===id);return row(m.label,m.detail,m.value);};
  const panel=(title,body,cls='')=>'<section class="panel '+cls+'"><h2>'+escape(title)+'</h2><div class="panel-body">'+body+'</div></section>';
@@ -61,7 +64,7 @@ function renderPage(config,route,search='',mounted={},interactive={},metrics=das
  panel('Special Orders at a Glance',glance('needs-ordering')+glance('on-the-way')+glance('held')+glance('preorders'))+
  panel('Recent Activity',row('Purchase order updated','Fictional supplier order','10:24 AM')+row('Special order status changed','Fictional order marked ordered','9:57 AM')+row('Preorder campaign updated','Fictional campaign','9:15 AM'))+
  panel('Priority Review',row('Aging Special Orders','Example follow-up','3')+row('Bugs / Errors','Example integration issue','1')+row('Ordering Exceptions','Example supplier confirmation','1')+row('Data / Attention Needed','Example supplier mapping','1'),'alert')+
- '</div><section><h2>Store tools</h2><div class="cards">'+routes.filter(r=>['Store tools','Orders & purchasing'].includes(r.group)).map(r=>'<article class="card"><h3>'+(r.status==='fixture'?'<a href="'+link(r.path)+'">'+escape(r.label)+'</a>':escape(r.label))+'</h3><p class="pending">'+(r.status==='fixture'?'Fictional preview available':'Owner integration pending')+'</p></article>').join('')+'</div></section></div>';
+ '</div><section><h2>Store tools</h2><div class="cards">'+routes.filter(r=>['Store tools','Orders & purchasing'].includes(r.group)).map(r=>'<article class="card"><h3>'+(canOpen(r)?'<a href="'+link(r.path)+'">'+escape(r.label)+'</a>':escape(r.label))+'</h3><p class="pending">'+(status(r.id).state==='interactive-preview'?'Interactive preview available':canOpen(r)?'Shell preview available':'Owner integration pending')+'</p></article>').join('')+'</div></section></div>';
  const employee=()=>'<div class="employee-content"><p class="intro">Your personal work information. Sign-in will connect your own records only; no employee record is currently connected.</p><div class="employee-cards">'+[
  ['My Timeclock','Review your recorded shifts and report a correction.','/timeclock/','Open Timeclock'],
  ['My Schedule','View assigned shifts and available shift pickups.','','Future employee feature'],
@@ -78,6 +81,7 @@ export function createPortalServer(options) {
  const mounted=validateFixtureMounts(options.fixtureMounts||[],routes);
  const metrics=dashboardPresentation(options.dashboardFixture);
  const interactive=validateInteractiveMounts(options.interactiveMounts||[],routes);
+ const directory=routeDirectory(routes,interactive,config.basePath,config.publicOrigin);
  // Validate offline fixture metadata but never disclose it before Security integration.
  validateDownloadHistory(options.downloadHistory??(options.downloadPreview?[options.downloadPreview]:[]));
  return http.createServer((req,res)=>{
@@ -94,16 +98,19 @@ export function createPortalServer(options) {
   if(path===config.basePath&&config.basePath) return send(308,'Portal home','text/plain; charset=utf-8',{Location:publicUrl(config.basePath,'/')+parsed.search});
   if(routePath==='/store-operations'||routePath==='/store-operations/') return send(308,'Portal home','text/plain; charset=utf-8',{Location:publicUrl(config.basePath,'/')+parsed.search});
   if(routePath==='/portal-assets/portal.css') return send(200,stylesheet,'text/css; charset=utf-8');
-  const asset=/^\/portal-assets\/([a-z]+)\/frame\.html$/.exec(routePath);
+  const asset=/^\/portal-assets\/([a-z-]+)\/frame\.html$/.exec(routePath);
   if(asset){const m=interactive[asset[1]];if(!m)return send(404,'Not found');return send(200,m.html,'text/html; charset=utf-8',{'Content-Security-Policy':m.csp});}
+  if(routePath==='/portal-api/v1/routes') return send(200,JSON.stringify({schemaVersion:1,mode:'fictional-only',routes:directory}),'application/json; charset=utf-8');
+  const summary=/^\/portal-api\/v1\/dashboard\/summary\/([a-z-]+)$/.exec(routePath);
+  if(summary){const s=summaryEndpoint(summary[1],metrics,options.dashboardFixture!==undefined);return s?send(s.status,JSON.stringify(s.body),'application/json; charset=utf-8'):send(404,'Unknown summary source');}
   if(routePath==='/health') return send(200,'fictional-preview-only');
   if(['/login','/login/','/logout','/logout/'].includes(routePath)||routePath==='/api/hc/v1'||routePath.startsWith('/api/hc/v1/')) return send(503,'Shared Security or Core API not connected');
   if(routePath.startsWith('/downloads/chrome-addon/')) return send(503,'No approved package or download authority connected');
   const route=routes.find(r=>r.path===routePath||r.path===routePath+'/');
   if(!route) return send(404,'Not found');
   if(route.path!==routePath) return send(308,'Canonical route','text/plain; charset=utf-8',{Location:publicUrl(config.basePath,route.path)+parsed.search});
-  if(route.status!=='fixture') return send(503,'Owner integration pending; no operational page available');
-  return send(200,renderPage(config,route,(parsed.searchParams.get('q')||'').slice(0,80),mounted,interactive,metrics),'text/html; charset=utf-8');
+  if(!directory.find(x=>x.id===route.id).navigable) return send(503,'Owner integration pending; no operational page available');
+  return send(200,renderPage(config,route,(parsed.searchParams.get('q')||'').slice(0,80),mounted,interactive,metrics,directory),'text/html; charset=utf-8');
  });
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

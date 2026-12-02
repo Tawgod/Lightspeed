@@ -1,12 +1,12 @@
 // Isolated preview composition only; owner-supplied source copied byte-for-byte at reviewed pin.
 import {pathToFileURL} from 'node:url';
 import {createPortalServer} from './portal.mjs';
-import {createTimeclockInteractiveMounts} from './fixtures/timeclock/web-prototype-artifacts.mjs';
+import {createTimeclockInteractiveMounts} from './fixtures/timeclock-v5/build.mjs';
 
-export const timeclockSourceRevision='8d9c56e328d847d0ea890ed72d0a4a000a51a10d';
+export const timeclockSourceRevision='4c4f69f1336f66370b3670ba57852228f987f07c';
 const expected=Object.freeze({
- timeclock:Object.freeze({sha256:'b5877f9b3977dbdf1d53b04dbca9ee2b8e7a5373166ae788e5c846f07a068d5f',script:'VjpAuSmJeewzhnQcylQrDacB3MpXP5s8rBsd3Jrd8Dk=',bytes:33348}),
- attendance:Object.freeze({sha256:'a2d003750e3142253973df9e43694a83b93daf2b67c85bb1991061df51136549',script:'/QQI9KpvdqR1Gqxs0/ctdEQS7wxftQ5psYpj5JN0r9Q=',bytes:33349})
+ timeclock:Object.freeze({sha256:'2fe93ee21056b913d8e51bac560bc04c6e4f379721a29ca8b2fb05c1319f903d',script:'ypmAc5/vnqjEM2jjLPOS4TcmhzsB0LR8qEUYxZSwT0s=',bytes:100232}),
+ attendance:Object.freeze({sha256:'770aafcd7216a1664542465cf98d5a293a9cb74db770c82cae76c8230884b959',script:'I9lV5mFkiVMk9TmYvFAT35Fd5eOOyOL2Q0wpB9jFMH8=',bytes:100233})
 });
 export function reviewedTimeclockMounts(){
  const mounts=createTimeclockInteractiveMounts(timeclockSourceRevision);

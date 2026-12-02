@@ -164,3 +164,18 @@ for(const basePath of ['/HobbyCorner','']){
   assert.match(html,/Example metrics below are fictional/);
  });
 }
+
+for(const basePath of ['/HobbyCorner','']){
+ test('route directory and summary slots, reviewed pending owner mount auto-enables navigation '+(basePath||'/'),async t=>{
+  const order={...interactive,routeId:'orders',owner:'Unified Orders'};
+  const server=createPortalServer({publicOrigin:'https://example.invalid',basePath,fixtureOnly:true,interactiveMounts:[order],dashboardFixture:{open:{status:'example',count:0}}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const get=(path,options)=>fetch('http://127.0.0.1:'+server.address().port+basePath+path,options);
+  const res=await get('/portal-api/v1/routes');assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');
+  const d=await res.json();const o=d.routes.find(x=>x.id==='orders');assert.equal(o.state,'interactive-preview');assert.equal(o.navigable,true);assert.equal(o.previewUrl,'https://example.invalid'+basePath+'/tools/special-orders/');assert.equal(o.intendedProductionUrl,'https://timcorp-projects.com/HobbyCorner/tools/special-orders/');assert.equal(o.productionActivated,false);
+  assert.equal(d.routes.find(x=>x.id==='preorders').navigable,false);assert.match(await(await get('/')).text(),new RegExp('href="'+basePath+'/tools/special-orders/"'));
+  assert.equal((await get('/tools/special-orders/')).status,200);assert.equal((await get('/portal-assets/orders/frame.html')).status,200);assert.equal((await get('/tools/preorders/')).status,503);
+  const sum=await get('/portal-api/v1/dashboard/summary/special-orders');assert.equal(sum.status,200);const s=await sum.json();assert.equal(s.mode,'fictional-only');assert.equal(s.metrics.find(x=>x.id==='open').count,0);assert.equal(s.metrics.find(x=>x.id==='held').count,null);
+  assert.equal((await get('/portal-api/v1/dashboard/summary/preorders')).status,503);assert.equal((await get('/portal-api/v1/dashboard/summary/unknown')).status,404);assert.equal((await get('/portal-api/v1/dashboard/summary/special-orders',{method:'POST'})).status,405);
+ });
+}
