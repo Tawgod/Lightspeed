@@ -37,3 +37,9 @@ test('missing or malformed reviewed search fields never establish complete absen
 test('deterministic ranking, bounded result, same-name variants and inactive candidates; no identity change',()=>{
  const records=[row('b','Kit'),row('a','Kit',[],{variantId:'V',active:false}),row('a','Kit')];const l=build(records),r=search(l,'Kit',{limit:2});assert.equal(r.status,'INCOMPLETE');assert.deepEqual(r.candidates,search(build([...records].reverse()),'Kit',{limit:2}).candidates);assert.equal(l.verifySelection({...scope,productId:'a',variantId:'V'}).candidates[0].active,false);assert.throws(()=>l.searchName({...scope,revision:'old',name:'Kit',limit:5}));
 });
+test('legacy partial or normalized code hints are opt-in candidates only, never exact identity',()=>{
+ const records=[row('a','Kit',[code('SKU','AB-0012')]),row('b','Other',[code('CUSTOM','AB0012')]),row('c','Third',[code('SUPPLIER_SKU','X-AB0012',{supplierId:'S1'})])];
+ const l=build(records);assert.equal(l.resolve({...scope,value:'ab0012'}).status,'NO_MATCH');assert.equal(l.resolve({...scope,value:'AB0012'}).candidates[0].productId,'b');assert.equal(search(l,'ab0012').status,'NO_MATCH');
+ const r=search(l,'ab0012',{matchFields:['name','identifier']});assert.equal(r.status,'CANDIDATES');assert.deepEqual(ids(r),['a','b','c']);assert.equal(search(l,'0012',{matchFields:['name','identifier']}).status,'CANDIDATES');
+ assert.equal(search(build(records,{SKU:true,NAME:true}),'ab0012',{matchFields:['name','identifier']}).status,'INCOMPLETE');assert.equal(validateCatalogMatchText({identifier:['not a metadata field']}),false);
+});
