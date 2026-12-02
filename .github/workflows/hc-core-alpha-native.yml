@@ -2,7 +2,7 @@ name: Core alpha native focused
 on:
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125]
-    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js','services/lightspeed/alphaReadReceipt.js','tests/alpha-catalog-lifecycle.test.mjs','tests/alpha-special-orders-owner.test.mjs','tests/alpha-special-orders-scope.test.mjs','tests/alpha-reference-receipt.test.mjs']
+    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js','services/lightspeed/alphaReadReceipt.js','tests/alpha-catalog-lifecycle.test.mjs','tests/alpha-special-orders-owner.test.mjs','tests/alpha-special-orders-scope.test.mjs','tests/alpha-reference-receipt.test.mjs','services/lightspeed/alphaPrivateHost.mjs','tests/alpha-private-host.test.mjs','services/lightspeed/alphaReleaseScope.mjs','tests/alpha-release-scope.test.mjs']
 permissions:
   contents: read
 jobs:
@@ -45,17 +45,18 @@ jobs:
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaRefresh.js)" = ed769b8b7658ddf49bb120ceda3db99762be54b3
       - uses: actions/checkout@v4
         with:
-          ref: cf037ce25e2cdb3b0c922f4b2f5317f89eedf102
+          ref: 4544c29b13321782c1729b3001be4165f851fbc1
           path: .security-source
           persist-credentials: false
       - name: Verify Security exact dependency blobs
         run: |
-          test "$(git -C .security-source rev-parse HEAD)" = cf037ce25e2cdb3b0c922f4b2f5317f89eedf102
-          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = 28f345b5ce8a78800147ed5980fd84ec5e2fb3e2
+          test "$(git -C .security-source rev-parse HEAD)" = 4544c29b13321782c1729b3001be4165f851fbc1
+          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = e4141073322bc08543c4a093169861fea8eceb1b
           test "$(git -C .security-source hash-object services/security/hcSpecialOrdersSearchScope.mjs)" = bd018cabee46af0ae8bb2d59e580a8b7ec304224
           test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 23ed143524f10d41caee6bd00f4700608aa5fe7e
           test "$(git -C .security-source hash-object services/security/hcContinuousSessionSqlite.mjs)" = 15eed7ca2c92ba35d490b61e32f92e3b2baa16f4
           test "$(git -C .security-source hash-object services/security/hcToolPolicySnapshot.mjs)" = ff3557bd9e67ea438812eac469f9cd8fc8501ef0
+          test "$(git -C .security-source hash-object services/security/hcEssentialReadScope.mjs)" = e9cf45a576a1a655ac7daf9468aa897fdb93d22a
       - uses: actions/checkout@v4
         with:
           ref: 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
@@ -85,4 +86,4 @@ jobs:
           test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = 68a28f16f641e97f9167dfcce49065e6998ce615
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
       - name: Focused Special Orders parity and continuous session regression
-        run: node --test tests/alpha-special-orders-scope.test.mjs tests/alpha-reference-receipt.test.mjs tests/alpha-special-orders-owner.test.mjs tests/alpha-catalog-lifecycle.test.mjs tests/alpha-domain-owner-read.test.mjs tests/alpha-protected-read.test.mjs
+        run: node --test tests/alpha-private-host.test.mjs tests/alpha-release-scope.test.mjs tests/alpha-special-orders-scope.test.mjs tests/alpha-reference-receipt.test.mjs tests/alpha-special-orders-owner.test.mjs tests/alpha-catalog-lifecycle.test.mjs tests/alpha-domain-owner-read.test.mjs tests/alpha-protected-read.test.mjs
