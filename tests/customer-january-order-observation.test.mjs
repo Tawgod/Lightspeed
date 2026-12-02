@@ -62,3 +62,28 @@ test('C5 current independent proof withdrawal/revision change/expiry rejects fin
 test('C5 exact customer detail is explicit selection, separate grant and mapping',async()=>{const f=c5Setup({detail:'0002',rows:[c5Rows[1]]}),m=await f.domain.mappings['customer.read']({operation:'customer.read',canonicalId:'0002',authority:f.auth});assert.equal(m.providerId,'C2');const r=await f.run();assert.deepEqual(r.data,{customerId:'0002',name:'Sam Example'});assert.equal(await f.fence(r),true);await assert.rejects(c5Setup({detail:'0002',rows:[c5Rows[0]]}).run());await assert.rejects(c5Setup({detail:'0002',rows:[c5Rows[1]],allow:false}).run())});
 test('C5 whole projection authorization refusal and final altered candidate denied',async()=>{const d=c5Setup({allow:false});await assert.rejects(d.run());assert.equal(d.calls(),1);const f=c5Setup(),r=await f.run();assert.equal(await f.fence({...r,data:[{customerId:'0002',name:'Other'}]}),false);assert.equal(f.calls(),1)});
 test('C5 closed domain cannot be reused across requests',async()=>{const f=c5Setup();f.domain.close();await assert.rejects(f.run());const g=c5Setup(),r=await g.run();assert.equal(await g.fence(r),true);await assert.rejects(g.run())});
+
+const {createJanuaryCustomerSourceProof}=await import('../services/lightspeed/januaryOrderEvidence.js');
+test('C5 reviewed source proof joins independent record to actual retrieval only',async()=>{
+ const input={q:'Sam Ex',limit:20},operation='customer.search',searchField='name',binding='c5-independent',rawDigest=hash(c5Rows);
+ const retrieval={operation,input,scope,binding,rawDigest,providerInput:input,attemptedPathDigests:['path-fixture'],retrievedAt:observedAt};
+ const source={verified:true,operation,input,scope,searchField,rawDigest,providerInput:input,sourceRevision:'source-v1',observedAt,complete:true};
+ let current=source,reads=[];
+ const read=createJanuaryCustomerSourceProof({fingerprint:hash,readCurrent:async q=>{reads.push(q);return current},readRetrievalReceipt:async()=>retrieval});
+ const q={operation,input,scope,binding,searchField,rawDigest,retrievalDigest:hash(retrieval)};
+ const proof=await read(q);assert.equal(proof.verified,true);assert.equal(proof.sourceRevision,'source-v1');
+ assert.deepEqual(reads,[{operation,input,scope,searchField}]);
+ for(const patch of [{rawDigest:'wrong'},{providerInput:{q:'other',limit:20}},{scope:{...scope,revision:'old'}},{verified:false},{input:{q:'other',limit:20}},{searchField:'phone'}]){current={...source,...patch};assert.equal(await read(q),null)}
+ current=null;assert.equal(await read(q),null);current=source;assert.equal(await read({...q,binding:'other'}),null);assert.equal(await read({...q,retrievalDigest:'wrong'}),null);
+});
+test('C5 final guard rechecks reviewed source reader and closes after withdrawal',async()=>{
+ const input={q:'Sam Ex',limit:20},operation='customer.search',searchField='name',binding='c5-reviewed',authority={binding,scope},raw=c5Rows,rawDigest=hash(raw);
+ const retrieval={operation,input,scope,binding,rawDigest,providerInput:input,attemptedPathDigests:['fixture-path'],retrievedAt:observedAt};
+ let current={verified:true,operation,input,scope,searchField,rawDigest,providerInput:input,sourceRevision:'source-v1',observedAt,complete:true},reads=0,authCalls=0;
+ const readRetrievalReceipt=async()=>retrieval;
+ const readSourceProof=createJanuaryCustomerSourceProof({fingerprint:hash,readRetrievalReceipt,readCurrent:async()=>{reads++;return current}});
+ const domain=createJanuaryCustomerSearchDomain({fingerprint:hash,readRetrievalReceipt,readSourceProof,clock:()=>now,readMapping:async q=>({verified:true,scope,canonicalId:q.canonicalId,providerId:q.canonicalId==='0001'?'C1':'C2'}),resolveCanonical:async q=>({verified:true,scope,type:'customer',providerId:q.providerId,canonicalId:q.providerId==='C1'?'0001':'0002'}),authorizeProjection:async()=>{authCalls++;return true}});
+ const {verified,...projection}=await domain.admissions[operation]({operation,input,authority,raw});assert.equal(verified,true);current=null;
+ assert.equal(await domain.confirmDisclosure({operation,input,authority,projection}),false);assert.equal(reads,2);assert.equal(authCalls,1);
+ assert.equal(await domain.confirmDisclosure({operation,input,authority,projection}),false);
+});
