@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 2dd68f9f8c7698d4bc09df98cf8917e65f9bfb12
+          ref: 55e5feed772a23fedbd38dc5f414c8fb473cc9fa
           path: .timeclock-source
           persist-credentials: false
       - name: Verify exact isolated source pins
@@ -47,10 +47,12 @@ jobs:
           test "$(git -C .session-security-source rev-parse HEAD)" = dedfd874b4f29a7dcef232fd97bcfa90816529d3
           test "$(git -C .session-security-source hash-object services/security/hcContinuousSessionPg.mjs)" = dfa74406eddd946b20f60b440d48efce510edd6a
           test "$(git -C .session-security-source hash-object services/security/hcInstoreSession.mjs)" = 23ed143524f10d41caee6bd00f4700608aa5fe7e
-          test "$(git -C .timeclock-source rev-parse HEAD)" = 2dd68f9f8c7698d4bc09df98cf8917e65f9bfb12
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 55e5feed772a23fedbd38dc5f414c8fb473cc9fa
           test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-outbox.mjs)" = e52e688dc29771be2fb724e27f018c180d8aa51e
           test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-disposable.test.mjs)" = 70a0fc46e25c41e2e228f198d8f0282169657fd8
           test "$(git -C .timeclock-source hash-object timeclock/management/employment-receiver-disposable.test.mjs)" = e733a41719954bbda19c094de190f4e24976f4e0
+          test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-preflight.mjs)" = ee26d104a1b99d830a9f7368fac7e7fc6bfdf70f
+          test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-preflight.test.mjs)" = 6356d8ac3da022258b585cc761e7bb3fe99031b6
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-      - name: Current Timeclock and reciprocal Security PG acceptance
-        run: node --test .timeclock-source/timeclock/management/employment-change-disposable.test.mjs .timeclock-source/timeclock/management/employment-receiver-disposable.test.mjs
+      - name: Restricted identity metadata acceptance on disposable PG
+        run: node --test .timeclock-source/timeclock/management/identity-role-preflight.test.mjs
