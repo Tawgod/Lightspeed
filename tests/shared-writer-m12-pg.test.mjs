@@ -234,3 +234,57 @@ test('operational original admission is immutable and profile-separated even whe
  assert.ok(auth.some(q=>q.stage==='read-disclose'&&q.derivationProfile==='hc.catalog.operational/1'&&/^[a-f0-9]{64}$/.test(q.sourceDigest)));
  assert.equal((await f.pool.query('SELECT count(*)::int AS n FROM '+f.schema+'.catalog_originals')).rows[0].n,3);
 }));
+
+import {createAuthorizationM8} from '../services/lightspeed/authorizationM8.js';
+import {createOperationalCatalogDomainAdapterM12} from '../.restoration-catalog-source/services/lightspeed/productCatalogAdapterM12.js';
+test('M8-bound acknowledgement rejects different command at identical target/key/event and wrong approval',()=>withOperationalLedger(async f=>{
+ const e=evidence(update.snapshot),derive=(name)=>deriveOperationalCatalogIntentM12({tenant,actor,request:request(target(),{name},a),evidence:e});
+ async function binding(d){
+  const digest=hash(d.execution),approval={reference:'review-fixture',executionDigest:digest,reviewerId:'91002',expiresAt:2100000};
+  const auth=createAuthorizationM8({security:hcSharedWriterDecisionContract,clock:()=>now,decide:()=>({allowed:false}),readPolicyVersion:()=>null,deriveScope:()=>d.facts});
+  const bound=await auth.bindScope({command:d.execution,digest,approval,reads:d.readEffects,inspects:d.inspectEffects});
+  return {command:d.execution,digest,persistenceDigest:bound.persistenceDigest,approvalDigest:hash(approval)};
+ }
+ const right=await binding(derive('Renamed')),wrong=await binding(derive('Different')),eventId=randomUUID(),planDigest='c'.repeat(64);
+ const meta={tenant,key:a,digest:right.persistenceDigest,approvalDigest:right.approvalDigest,keys:right.command.reservationKeys};
+ assert.equal((await f.store.reserve(meta)).state,'claimed');await f.store.beginDispatch({...meta,eventId});
+ assert.deepEqual(await f.store.readBoundAcknowledgement({...right,eventId}),{state:'absent'});
+ assert.equal(await f.store.recordBoundAcknowledgement({...wrong,eventId,providerId:P1,planDigest}),false);
+ assert.equal(await f.store.recordBoundAcknowledgement({...right,eventId,providerId:P1,planDigest,approvalDigest:'b'.repeat(64)}),false);
+ assert.deepEqual(await f.store.readBoundAcknowledgement({...right,eventId}),{state:'absent'});
+ const ack={...right,eventId,providerId:P1,planDigest};
+ assert.equal(await f.store.recordBoundAcknowledgement(ack),true);assert.equal(await f.store.recordBoundAcknowledgement(ack),true);
+ assert.equal(await f.store.recordBoundAcknowledgement({...ack,planDigest:'d'.repeat(64)}),false);
+ assert.equal(await f.store.readBoundAcknowledgement({...wrong,eventId}),null);
+ assert.equal((await f.store.readBoundAcknowledgement({...right,eventId})).acknowledgement.providerId,P1);
+}));
+
+test('exact operational Catalog and current Security writer bind individual edit to durable original and M8 acknowledgement',()=>withOperationalLedger(async f=>{
+ const clock=()=>now,requestContext={},scope={tenant,environment:'test',site:'store-fixture',device:'desk',audience:'tools',generation:'g1'};
+ const records=new Map(),events=new Map();let sends=0,gets=0,pins=0,loads=0,admitted=true,allowPrice=true;
+ const row={id:P1,name:'Kit',sku:'0007',price_excluding_tax:10,version:'v1'};
+ const req=request(target(),{retail:'12.50'},a),e=evidence(update.snapshot),d=deriveOperationalCatalogIntentM12({tenant,actor,request:req,evidence:e});
+ const original={request:req,evidence:e,actor,approval:{reference:'review-fixture',executionDigest:hash(d.execution),reviewerId:'91002',expiresAt:2100000}};
+ const port=createOperationalPostgresCatalogOriginals({pool:f.pool,schema:f.schema,tenant,clock,deriveIntent:deriveOperationalCatalogIntentM12,authorize:q=>q.actor.id===actor.id});
+ assert.equal((await port.stage({context,actor,original})).state,'verified');
+ const operations=[...new Set([...d.facts.executionEffects,...d.facts.readEffects,...d.facts.inspectEffects].map(x=>x.operation))];
+ const policy={revision:'v1',tools:['products'],operations,policy:{toolPolicies:{products:{operations,policy:{}}}}};
+ const session=createHcInstoreSession({enabled:true,identity:{verifyPin:()=>{pins++;return {status:'VERIFIED',employee:{id:actor.id,active:true,employeeNumber:null}}},checkActive:()=>{throw Error('routine identity forbidden')}},store:{insert:r=>{records.set(r.key,structuredClone(r));return true},get:k=>structuredClone(records.get(k)??null),revoke:()=>true,touch:()=>false},verifyContext:()=>admitted?scope:null,admitLogin:()=>true,now:clock,requestMaxMs:5000,continuousSession:{readState:()=>({employeeId:actor.id,status:'ACTIVE',employmentGeneration:'e1',permissionRevision:'v1'}),loadPermissions:()=>{loads++;return policy}}});
+ const login=await session.login(requestContext,{employeeId:actor.id,pin:'1234'});assert.equal(login.status,'AUTHENTICATED');
+ const invoke=createAuthorizedCatalogWriter({enabled:true,tenant,session,resolveTool:()=> 'products',bindHcSharedWriterAuthority,deriveIntent:deriveOperationalCatalogIntentM12,createCatalogAdapter:createOperationalCatalogDomainAdapterM12,createCatalogRestorationReaderM12,readOriginal:port.readOriginal,readFresh:()=>evidence(existing(target(),{name:row.name,sku:row.sku,retail:Number(row.price_excluding_tax).toFixed(2)},row.version)),readReviewedUsage:()=>({usage:'individual',batchId:null,originalRequestId:null}),readBatch:()=>null,verifyEvidence:()=>true,readGrant:(q,p)=>({...q,revision:p.revision,allowed:allowPrice||q.effect?.operation!=='catalog.product.price.modify',restricted:false}),confirmProviderBinding:()=>true,store:f.store,clock,vendor:{securityContract:hcSharedWriterDecisionContract,
+ connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
+  assert.equal(new URL(url).pathname,o.method==='GET'?'/api/2.0/products/'+P1:'/api/2026-07/products/'+P1);
+  if(o.method==='GET'){gets++;return new Response(JSON.stringify({data:row}))}
+  sends++;const body=JSON.parse(o.body),prior=row.version;Object.assign(row,body.common,body.details,{version:'vendor-rev-1'});
+  events.set(o.headers['X-Request-ID'],{prior,after:structuredClone(row)});return new Response(JSON.stringify({data:{id:P1}}));
+ }},
+ readDispatchTarget:({command,digest})=>({verified:true,digest,tenant,target:command.target,predecessor:command.predecessor,providerId:P1,standalone:true,priceBasis:'excluding_tax'}),
+ readInspectionTarget:({command,digest,eventId})=>events.has(eventId)?{verified:true,digest,eventId,tenant,target:command.target,providerId:P1}:null,
+ verifyObservation:({command,digest,eventId,target:binding,raw})=>{const event=events.get(eventId);if(!event||hash(event.after)!==hash(raw.data)||event.prior!==command.predecessor||raw.data.id!==binding.providerId||raw.data.price_excluding_tax!==12.5)return null;return {complete:true,eventId,digest,predecessor:event.prior,revision:raw.data.version,target:command.target,values:{retail:'12.50'}}}
+ }});
+ const call=()=>invoke({request:requestContext,token:login.token,invocation:{mode:'execute',requestId:a,batchId:null,originalRequestId:null}});
+ allowPrice=false;assert.equal((await call()).state,'undisclosed');assert.equal(sends,0);assert.equal((await f.counts()).commands,0);
+ allowPrice=true;const result=await call();assert.equal(result.state,'verified',JSON.stringify(result));assert.equal(sends,1);assert.equal(gets,1);
+ const durable=(await f.pool.query('SELECT * FROM '+f.schema+'.commands WHERE key=$1',[a])).rows[0];assert.equal(durable.state,'verified');assert.notEqual(durable.digest,hash(d.execution));assert.equal(durable.acknowledgement.executionDigest,hash(d.execution));assert.equal(durable.acknowledgement.providerId,P1);
+ assert.equal((await call()).state,'verified');assert.equal(sends,1);assert.equal(gets,1);admitted=false;assert.equal((await call()).state,'undisclosed');assert.equal(sends,1);assert.equal(pins,1);assert.equal(loads,1);
+}));
