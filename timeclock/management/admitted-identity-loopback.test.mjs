@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {X509Certificate} from 'node:crypto';
 import {startAdmittedIdentityLoopback} from './admitted-identity-loopback.mjs';
-import {createHcInstoreTimeclockClient} from '../../.security-source/services/security/hcInstoreTimeclockClient.mjs';
+import {createHcInstoreTimeclockClient} from '../../../.session-security-source/services/security/hcInstoreTimeclockClient.mjs';
 
 test('admitted owner loopback fails closed before opening pool or listener; existing mTLS and readiness withdrawal',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'tc-admitted-'));
