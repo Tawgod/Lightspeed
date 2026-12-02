@@ -10,5 +10,7 @@ COPY --chown=node:node shared-web/fixtures/product-manager/ shared-web/fixtures/
 COPY --chown=node:node shared-web/fixtures/unified-orders/ shared-web/fixtures/unified-orders/
 COPY --chown=node:node shared-web/preview-entry.mjs shared-web/accepted-preview-entry.mjs shared-web/
 COPY --chown=node:node shared-web/fixtures/timeclock-v5/ shared-web/fixtures/timeclock-v5/
+COPY --chown=node:node shared-web/count-preview-entry.mjs shared-web/count-preview-entry.mjs
+COPY --chown=node:node shared-web/fixtures/inventory-counting/ shared-web/fixtures/inventory-counting/
 USER node
 CMD ["node","shared-web/accepted-preview-entry.mjs"]

@@ -10,7 +10,7 @@ export function reviewedCountMount(){
  const sha256=createHash('sha256').update(html).digest('hex');
  const scriptHashes=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>createHash('sha256').update(m[1]).digest('base64'));
  const bytes=Buffer.from(html,'utf8');const blob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
- if(blob!=='434aae7f35d210d1ea7266dcbcc9a03e70167e25'||scriptHashes.length!==1)throw Error('Count owner artifact pin mismatch');
+ if(blob!=='434aae7f35d210d1ea7266dcbcc9a03e70167e25'||bytes.length!==68852||sha256!=='58da8e73ae89b194271c1d48c494f817fa07e3555ae3d44003c824fa0e8ece70'||scriptHashes.length!==1||scriptHashes[0]!=='pENVWqNYKEl6Oi+P2gPxQ1X6rBIhVYniIwFUh+honAY=')throw Error('Count owner artifact pin mismatch');
  console.log('COUNT_ARTIFACT '+JSON.stringify({bytes:bytes.length,sha256,scriptHashes,blob}));
  return {routeId:'inventory',owner:'Count',sourceRevision:'bb15e4222ed447a2ccf8ad84d7b898e5b515a582',mode:'fictional-only',html,sha256,scriptHashes};
 }

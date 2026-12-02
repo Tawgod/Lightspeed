@@ -8,7 +8,7 @@ def run(browser,prefix):
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     origin=f'http://127.0.0.1:{port}'
     env=dict(os.environ,HC_WEB_FIXTURE_ONLY='1',HC_PUBLIC_BASE_PATH=prefix,HC_PUBLIC_ORIGIN='https://preview.invalid',PORT=str(port),HOST='127.0.0.1')
-    proc=subprocess.Popen(['node','shared-web/count-preview-entry.mjs'],cwd=ROOT,env=env)
+    proc=subprocess.Popen(['node','shared-web/accepted-preview-entry.mjs'],cwd=ROOT,env=env)
     try:
         for _ in range(100):
             try:
