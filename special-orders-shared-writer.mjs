@@ -24,7 +24,7 @@ export function createOrdersSharedWriterConsumer({writer,readAdmittedStage,confi
   if(result.state!=='verified')return {state:result.state,retryAllowed:false};
   // Owner result is an authorized shared projection, not a guessed receipt.
   if(!Object.hasOwn(result,'result'))return unknown();
-  return {state:'verified',retryAllowed:false,result:structuredClone(result.result)};
+  try{return {state:'verified',retryAllowed:false,result:structuredClone(result.result)}}catch{return unknown()}
  };
  return Object.freeze({execute:input=>invoke('execute',input),reconcile:input=>invoke('reconcile',input)});
 }
