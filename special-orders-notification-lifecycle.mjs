@@ -5,7 +5,7 @@ const snowflake=v=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v);
 const failure=(status,error)=>({status,body:{error,retryAllowed:false}});
 export async function completeReadyDiscordReport({pool,notificationId,success,externalId,error}={}){
  if(!id(notificationId)||typeof success!=='boolean'||(success&&!snowflake(externalId)))return failure(400,'Invalid Discord completion report.');
- let client,commitAttempted=false;
+ let client,commitAttempted=false,discard=false;
  try{
   client=await pool.connect();await client.query('BEGIN');
   // Lock the order item before changing its notification, matching ready-review order.
@@ -26,7 +26,8 @@ export async function completeReadyDiscordReport({pool,notificationId,success,ex
   commitAttempted=true;await client.query('COMMIT');
   return {status:200,body:reported.rows[0]};
  }catch{
-  if(client&&!commitAttempted){try{await client.query('ROLLBACK')}catch{}}
+  if(client&&!commitAttempted){try{await client.query('ROLLBACK')}catch{discard=true}}
+  if(commitAttempted)discard=true;
   return failure(409,'Discord completion outcome requires inspection. Do not retry automatically.');
- }finally{if(client)client.release();}
+ }finally{if(client)client.release(discard);}
 }
