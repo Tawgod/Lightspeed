@@ -217,3 +217,26 @@ export function createJanuaryCustomerSearchDomain({fingerprint,readRetrievalRece
     },close
   });
 }
+
+// Bridge independent reviewed source records to the request-local Core receipt.
+// readCurrent is an owner-maintained source reader, not a provider callback or
+// a proof factory that copies the requested digest. No persistent PII is logged.
+export function createJanuaryCustomerSourceProof({fingerprint,readCurrent,readRetrievalReceipt}={}){
+  if(![fingerprint,readCurrent,readRetrievalReceipt].every(f=>typeof f==='function'))throw TypeError('Independent reviewed source reader required');
+  const same=(a,b)=>fingerprint(a)===fingerprint(b),snap=x=>freeze(copy(x));
+  return async q=>{
+    try{
+      const {operation,input,scope,binding,searchField,rawDigest,retrievalDigest}=snap(q);
+      require(['customer.search','customer.read'].includes(operation)&&sameScope(scope,scope)&&scope.environment==='test'&&text(binding)&&text(rawDigest)&&text(retrievalDigest));
+      require(operation==='customer.search'?searchField===classifyJanuaryCustomerQuery(input.q):searchField===null&&id(input.id));
+      // Independent source selection receives the exact query/scope, not the
+      // retrieved digest, binding or proof requested by the consumer.
+      const source=snap(await readCurrent({operation,input,scope,searchField}));
+      require(source?.verified===true&&source.operation===operation&&same(source.input,input)&&sameScope(source.scope,scope)&&source.searchField===searchField&&text(source.sourceRevision)&&utc(source.observedAt)&&typeof source.complete==='boolean'&&source.rawDigest===rawDigest);
+      const retrieval=snap(await readRetrievalReceipt({operation,input,scope,rawDigest}));
+      require(retrieval&&retrieval.binding===binding&&fingerprint(retrieval)===retrievalDigest&&same(retrieval.providerInput,source.providerInput)&&source.rawDigest===retrieval.rawDigest&&Date.parse(source.observedAt)<=Date.parse(retrieval.retrievedAt));
+      // Same current record is independently read again at final disclosure.
+      return snap({verified:true,operation,input,scope,binding,searchField,rawDigest,retrievalDigest,sourceRevision:source.sourceRevision,observedAt:source.observedAt,complete:source.complete});
+    }catch{return null}
+  };
+}
