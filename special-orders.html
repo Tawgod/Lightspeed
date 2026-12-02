@@ -296,6 +296,20 @@
   </div>
   <div id="productResults"></div><div id="supplierResults"></div><div id="departmentResults"></div>
 </div>
+<!-- Host-mounted receiving preview. No automatic scripts or effects. -->
+<section id="specialOrderReceivingReview" class="panel" hidden>
+  <div class="section-heading"><div><h2>Receiving review</h2><p class="form-note">Purchase order and delivery evidence only. Allocation and stock changes are unavailable.</p></div></div>
+  <div class="toolbar">
+    <label>Purchase order ID <input id="receivingPoId" type="text" autocomplete="off" spellcheck="false"></label>
+    <button id="receivingLoad" type="button">Load receipt evidence</button>
+    <button id="receivingClear" type="button">Clear</button>
+  </div>
+  <p id="receivingNotice" role="status"></p>
+  <h3>Purchase order — cumulative line quantities</h3>
+  <div id="receivingDetail" style="overflow:auto"></div>
+  <h3>Delivery records — separate source representation</h3>
+  <div id="receivingDeliveries" style="overflow:auto"></div>
+</section>
 <!-- Host-mounted fictional preview; no automatic script or legacy action. -->
 <section id="specialOrderReviewPreview" class="panel" hidden>
   <div class="section-heading"><div><h2>Order aging review</h2><p class="form-note">Fictional preview only. Changes to thresholds and snoozes are not saved.</p></div></div>
