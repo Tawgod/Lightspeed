@@ -125,3 +125,95 @@ export function createJanuaryOrderEvidenceForRequest({requestAuthority,...depend
   const authorize=requestAuthority.authorizeProjection.bind(requestAuthority);
   return createJanuaryOrderEvidence({...dependencies,authorizeProjection:({authority,operation,input,projection})=>authorize({authority,operation,input,...projection})});
 }
+
+// C5 customer search/detail only. Existing Core transport, Security callback,
+// and independently maintained source/mapping readers are supplied by the host.
+// No new route, credentials, customer enrichment or writes.
+const c5Normalize=s=>typeof s==='string'?s.trim().replace(/\s+/g,' ').toLowerCase():null;
+const c5Phone=s=>typeof s==='string'&&/^[+()\d\s.-]+$/.test(s)?s.replace(/\D/g,''):null;
+export function classifyJanuaryCustomerQuery(q){
+  require(text(q));const v=q.trim();
+  if(v.includes('@')){require(/^[^\s@]+@[^\s@]+$/.test(v));return 'email'}
+  if(/^[+()\d\s.-]{7,}$/.test(v)){require(c5Phone(v).length>=7);return 'phone'}
+  return 'name';
+}
+function c5Name(row){
+  const parts=[row.first_name,row.last_name].filter(x=>x!==undefined&&x!==null&&x!=='');
+  require(parts.every(text));const combined=parts.join(' ').trim();
+  if(Object.hasOwn(row,'name')&&row.name!==null&&row.name!==''){
+    require(text(row.name)&&(!combined||c5Normalize(row.name)===c5Normalize(combined)));return row.name.trim();
+  }
+  require(text(combined));return combined;
+}
+function c5Match(row,q,field,name){
+  const v=c5Normalize(q);
+  if(field==='email')return text(row.email)&&c5Normalize(row.email)===v;
+  if(field==='phone')return [row.phone,row.mobile].some(x=>c5Phone(x)===c5Phone(q));
+  const [first,...last]=v.split(' '),parts=c5Normalize(name).split(' ');
+  const given=c5Normalize(row.first_name)??parts[0],family=c5Normalize(row.last_name)??parts.slice(1).join(' ');
+  return given.startsWith(first)&&(!last.length||family.startsWith(last.join(' ')));
+}
+export function createJanuaryCustomerSearchDomain({fingerprint,readRetrievalReceipt,readSourceProof,readMapping,resolveCanonical,authorizeProjection,clock=Date.now,maxAgeMs=300000}={}){
+  if(![fingerprint,readRetrievalReceipt,readSourceProof,readMapping,resolveCanonical,authorizeProjection,clock].every(f=>typeof f==='function')||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<1||maxAgeMs>3600000)throw TypeError('Explicit current customer evidence dependencies required');
+  const snap=x=>freeze(copy(x)),same=(a,b)=>fingerprint(a)===fingerprint(b);
+  let pinned=null,closed=false,started=false;
+  const close=()=>{closed=true;pinned=null};
+  const current=()=>{require(!closed);const now=clock();require(Number.isSafeInteger(now));return now};
+  function authorityOK(a){return exact(a,['binding','scope'])&&text(a.binding)&&a.scope.environment==='test'&&sameScope(a.scope,a.scope)}
+  async function mapped(canonicalId,authority){
+    current();require(id(canonicalId)&&authorityOK(authority));
+    const scope=authority.scope,m=snap(await readMapping({operation:'customer.read',canonicalId,scope}));
+    require(m?.verified===true&&sameScope(m.scope,scope)&&m.canonicalId===canonicalId&&id(m.providerId));
+    return m.providerId;
+  }
+  async function candidate(row,authority){
+    require(obj(row)&&id(row.id));const scope=authority.scope;
+    const m=snap(await resolveCanonical({type:'customer',providerId:row.id,scope}));
+    require(m?.verified===true&&m.type==='customer'&&m.providerId===row.id&&id(m.canonicalId)&&sameScope(m.scope,scope));
+    require(await mapped(m.canonicalId,authority)===row.id);
+    return {customerId:m.canonicalId,name:c5Name(row)};
+  }
+  async function observe({operation,input,authority,raw}){
+    const now=current();require(authorityOK(authority));
+    const searching=operation==='customer.search';require(searching||operation==='customer.read');
+    require(searching?exact(input,['q','limit'])&&Number.isInteger(input.limit)&&input.limit>=1&&input.limit<=100:exact(input,['id'])&&id(input.id));
+    const searchField=searching?classifyJanuaryCustomerQuery(input.q):null,scope=authority.scope,rawDigest=fingerprint(raw);
+    const retrieval=snap(await readRetrievalReceipt({operation,input,scope,rawDigest}));
+    require(retrieval&&retrieval.operation===operation&&same(retrieval.input,input)&&sameScope(retrieval.scope,scope)&&retrieval.binding===authority.binding&&retrieval.rawDigest===rawDigest&&utc(retrieval.retrievedAt)&&Date.parse(retrieval.retrievedAt)<=now&&now-Date.parse(retrieval.retrievedAt)<=maxAgeMs&&Array.isArray(retrieval.attemptedPathDigests)&&retrieval.attemptedPathDigests.length>=1&&retrieval.attemptedPathDigests.length<=60&&retrieval.attemptedPathDigests.every(text));
+    const providerInput=searching?input:{id:await mapped(input.id,authority)};
+    require(same(retrieval.providerInput,providerInput));
+    const retrievalDigest=fingerprint(retrieval);
+    // Must resolve a separate current source record, not mint proof from this query.
+    const proof=snap(await readSourceProof({operation,input,scope,binding:authority.binding,searchField,rawDigest,retrievalDigest}));
+    require(proof?.verified===true&&proof.operation===operation&&same(proof.input,input)&&sameScope(proof.scope,scope)&&proof.binding===authority.binding&&proof.searchField===searchField&&proof.rawDigest===rawDigest&&proof.retrievalDigest===retrievalDigest&&text(proof.sourceRevision)&&utc(proof.observedAt)&&Date.parse(proof.observedAt)<=Date.parse(retrieval.retrievedAt)&&now-Date.parse(proof.observedAt)<=maxAgeMs&&typeof proof.complete==='boolean');
+    let data,complete=proof.complete;
+    if(searching){
+      require(unique(raw,'id'));const rows=[];
+      for(const row of raw){const c=await candidate(row,authority);require(c5Match(row,input.q,searchField,c.name));rows.push(c)}
+      require(unique(rows,'customerId'));complete=complete&&rows.length<=input.limit;data=rows.slice(0,input.limit);
+    }else{
+      const row=rawObject(raw);data=await candidate(row,authority);require(data.customerId===input.id&&row.id===providerInput.id);
+      // An explicit selection is a detail read of that exact canonical ID,
+      // not a unique result inferred from a search or a lookup-time write.
+    }
+    current();return snap({proofDigest:fingerprint(proof),retrievalDigest,projection:{revision:scope.revision,complete,observedAt:proof.observedAt,data}});
+  }
+  async function admit(q){
+    try{
+      current();require(!started);started=true;const request=snap(q),first=await observe(request);
+      require(await authorizeProjection({authority:request.authority,operation:request.operation,input:request.input,verified:true,...first.projection})===true);
+      current();pinned={request,first};return snap({verified:true,...first.projection});
+    }catch{close();fail()}
+  }
+  return Object.freeze({
+    admissions:Object.freeze(Object.fromEntries(['customer.search','customer.read'].map(op=>[op,q=>{require(q.operation===op);return admit(q)}]))),
+    mappings:Object.freeze({'customer.read':async q=>{require(q.operation==='customer.read');return {verified:true,canonicalId:q.canonicalId,providerId:await mapped(q.canonicalId,q.authority),revision:q.authority.scope.revision}}}),
+    async confirmDisclosure(q){
+      try{
+        current();require(pinned&&q.operation===pinned.request.operation&&same(q.input,pinned.request.input)&&same(q.authority,pinned.request.authority)&&same(q.projection,pinned.first.projection));
+        const latest=await observe(pinned.request);
+        require(same(latest,pinned.first));return true;
+      }catch{return false}finally{close()}
+    },close
+  });
+}
