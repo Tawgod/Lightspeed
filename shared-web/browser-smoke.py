@@ -146,7 +146,7 @@ def run_timeclock(browser, prefix, public_origin):
             assert page.goto(origin+prefix+'/timeclock/').status==200
             frame=page.frame_locator('iframe')
             try:
-                frame.get_by_role('heading',name='My Timeclock',exact=True).wait_for(state='visible',timeout=15000)
+                frame.get_by_role('heading',name='Your recorded time',exact=True).wait_for(state='visible',timeout=15000)
             except Exception:
                 print('TIMEclock mount diagnostic', {'errors':errors,'external':external,'frames':[(f.url, f.locator('body').inner_text(timeout=2000)[:400]) for f in page.frames], 'assetStatus':page.request.get(origin+prefix+'/portal-assets/timeclock/frame.html').status},flush=True)
                 raise
@@ -164,7 +164,7 @@ def run_timeclock(browser, prefix, public_origin):
             frame.locator('[data-tab=notifications]').click()
             assert frame.get_by_role('heading',name='My notifications').is_visible()
             page.reload()
-            frame.get_by_role('heading',name='My Timeclock',exact=True).wait_for(state='visible',timeout=15000)
+            frame.get_by_role('heading',name='Your recorded time',exact=True).wait_for(state='visible',timeout=15000)
             page.get_by_role('navigation').get_by_role('link',name='Timeclock Administration',exact=True).click()
             frame=page.frame_locator('iframe')
             assert frame.get_by_role('heading',name='Attendance records',exact=True).is_visible()

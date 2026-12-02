@@ -27,6 +27,7 @@ jobs:
           node --version
           node --test shared-web/portal.test.mjs shared-web/settings-entry.test.mjs shared-web/tool-preview-entry.test.mjs
       - name: Install pinned isolated browser tooling
+        id: browser_setup
         run: |
           python3 -m venv /tmp/hc-web-browser
           /tmp/hc-web-browser/bin/pip install playwright==1.51.0
@@ -34,8 +35,10 @@ jobs:
       - name: Independent Settings v2 owner browser acceptance
         run: /tmp/hc-web-browser/bin/python shared-web/settings-browser-smoke.py
       - name: First PM and Orders reciprocal browser acceptance
+        if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
         run: /tmp/hc-web-browser/bin/python shared-web/tool-browser-smoke.py
       - name: Dual-mount shell and Timeclock v5 owner browser smoke
+        if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
         env:
           HC_WEB_TEST_TIMECLOCK_OWNER: '1'
         run: /tmp/hc-web-browser/bin/python shared-web/browser-smoke.py
