@@ -63,3 +63,7 @@ jobs:
           HC_WEB_R1_BROWSER: '1'
           HC_WEB_R1_PYTHON: /tmp/hc-r1-browser/bin/python
         run: node --test shared-web/private-development.test.mjs
+      - name: Exact isolated Docker acceptance build and network-none native test
+        run: |
+          docker build -f shared-web/Dockerfile.private-development -t hc-r1-acceptance:local .
+          docker run --rm --network none hc-r1-acceptance:local

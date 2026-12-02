@@ -67,3 +67,13 @@ if(process.env.HC_WEB_R1_BROWSER==='1'){
   assert.equal(f.metrics().permissionLoads,1);
  });
 }
+
+test('Security reciprocal host withdrawal invalidates already-bound context and preserves route-derived scope',async()=>{
+ const {createAlphaPrivateBindings}=await import('../.core-source/services/lightspeed/alphaPrivateHost.mjs');
+ let admitted=true;
+ const b=createAlphaPrivateBindings({origin:'https://private.example.invalid',basePath:'/HobbyCorner',tenant:'hc-development-fixture',audience:'hc-dev-fixture',admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null});
+ const req={url:'/HobbyCorner/tools/product-manager/api/hc/v1/catalog/lookup?value=0001',headers:{host:'private.example.invalid','x-tool':'scanner'}};
+ assert.ok(await b.bind(req));assert.equal(b.resolveTool(req),'products');
+ req.url='/api/hc/v1/catalog/lookup?value=0001';assert.ok(await b.verifyContext(req));assert.equal(b.resolveTool(req),'products');
+ admitted=false;assert.equal(await b.verifyContext(req),null);assert.equal(await b.verifyHostAdmission(req),false);b.release(req);assert.equal(b.resolveTool(req),null);
+});

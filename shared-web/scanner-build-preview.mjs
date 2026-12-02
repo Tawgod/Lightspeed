@@ -14,5 +14,5 @@ const sha256=createHash('sha256').update(html).digest('hex');
 const scriptHashes=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>createHash('sha256').update(m[1]).digest('base64'));
 if(scriptHashes.length!==1||!html.includes('FICTIONAL REHEARSAL'))throw Error('Unexpected Scanner artifact');
 console.log('SCANNER_ARTIFACT '+JSON.stringify({revision,bytes:Buffer.byteLength(html),sha256,scriptHashes}));
-const server=createPortalServer({publicOrigin:'https://preview.invalid',basePath:process.env.HC_PUBLIC_BASE_PATH??'/HobbyCorner',fixtureOnly:true,interactiveMounts:[reviewedSettingsMount(),...reviewedToolMounts(),{routeId:'scanner',owner:'Product Scanner',sourceRevision:revision,mode:'fictional-only',html,sha256,scriptHashes}]});
+const server=createPortalServer({publicOrigin:'https://preview.invalid',basePath:process.env.HC_PUBLIC_BASE_PATH??'/HobbyCorner',fixtureOnly:true,interactiveMounts:[reviewedSettingsMount(),...reviewedToolMounts(),{routeId:'scanner',owner:'Scanner',sourceRevision:revision,mode:'fictional-only',html,sha256,scriptHashes}]});
 server.listen(Number(process.env.PORT??8080),'127.0.0.1');
