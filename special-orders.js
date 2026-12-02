@@ -178,6 +178,7 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
     productSearch:{method:'GET',service:'productSearch'},
     productLookup:{method:'GET',service:'productLookup'},
     productSelection:{method:'GET',service:'productSelection'},
+    productDetail:{method:'GET',service:'productDetail'},
     productInventory:{method:'GET',service:'productInventory'},
     supplierList:{method:'GET',service:'supplierList'},
     orderList:{method:'GET',service:'orderList'},
@@ -309,9 +310,11 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
   const unique=(rows,key)=>Array.isArray(rows)&&rows.every(x=>id(x?.[key]))&&new Set(rows.map(x=>x[key])).size===rows.length;
   const exact=(v,key,target)=>v&&v[key]===target;
   const kinds=new Set(['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN']);
+  const matchFields=new Set(['name','description','supplierDescription','brand','manufacturer','identifier']);
+  const fieldsOk=v=>v===undefined||Array.isArray(v)&&v.includes('name')&&v.length<=matchFields.size&&new Set(v).size===v.length&&v.every(x=>matchFields.has(x));
   const catalogResult=(v,complete)=>{
-    if(!v||v.complete!==complete||!Array.isArray(v.candidates)||!['EXACT_UNIQUE','VERIFIED_SELECTION','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v.status)||v.candidates.some(x=>!id(x?.productId)||!(x.variantId===null||id(x.variantId))||typeof x.name!=='string')||new Set(v.candidates.map(x=>JSON.stringify([x.productId,x.variantId]))).size!==v.candidates.length)return null;
-    if(['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(v.status)&&(!complete||v.candidates.length!==1)||v.status==='NO_MATCH'&&(!complete||v.candidates.length!==0)||v.status==='AMBIGUOUS'&&v.candidates.length<2||['INCOMPLETE','UNAVAILABLE'].includes(v.status)&&complete)return null;
+    if(!v||v.complete!==complete||!Array.isArray(v.candidates)||!['EXACT_UNIQUE','VERIFIED_SELECTION','CANDIDATES','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v.status)||v.candidates.some(x=>!id(x?.productId)||!(x.variantId===null||id(x.variantId))||typeof x.name!=='string')||new Set(v.candidates.map(x=>JSON.stringify([x.productId,x.variantId]))).size!==v.candidates.length)return null;
+    if(v.status==='CANDIDATES'&&(!complete||!v.candidates.length)||['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(v.status)&&(!complete||v.candidates.length!==1)||v.status==='NO_MATCH'&&(!complete||v.candidates.length!==0)||v.status==='AMBIGUOUS'&&v.candidates.length<2||['INCOMPLETE','UNAVAILABLE'].includes(v.status)&&complete)return null;
     return v;
   };
   const invalidInput=()=>({status:'INVALID_REQUEST'});
@@ -326,12 +329,15 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
       // predecessor producer labels the observed amount VERIFIED.
       return !complete&&v.balanceStatus==='VERIFIED'?{...v,balanceStatus:'UNKNOWN',balance:null}:v;
     }):unavailable(),
-    productSearch:(ctx,i)=>q(i.input.q)?call(ctx,i,'/catalog/search',{q:i.input.q,limit:20},(v,complete)=>v&&v.complete===complete&&Array.isArray(v.candidates)&&['CANDIDATES','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v.status)?v:null):unavailable(),
-    productLookup:(ctx,i)=>q(i.input.value)&&(i.input.kind===undefined||kinds.has(i.input.kind))?call(ctx,i,'/catalog/lookup',{value:i.input.value,...(i.input.kind===undefined?{}:{kind:i.input.kind})},(v,complete)=>v?.status!=='VERIFIED_SELECTION'?catalogResult(v,complete):null):invalidInput(),
+    productSearch:(ctx,i)=>q(i.input.q)&&fieldsOk(i.input.matchFields)?call(ctx,i,'/catalog/search',{q:i.input.q,limit:20,...(i.input.matchFields===undefined?{}:{matchFields:i.input.matchFields.join(',')})},(v,complete)=>{
+      return ['CANDIDATES','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v?.status)?catalogResult(v,complete):null;
+    }):invalidInput(),
+    productLookup:(ctx,i)=>q(i.input.value)&&(i.input.kind===undefined||kinds.has(i.input.kind))&&(i.input.supplierId===undefined||i.input.kind==='SUPPLIER_SKU'&&id(i.input.supplierId))&&(i.input.manufacturerId===undefined||i.input.kind==='MANUFACTURER_PART'&&id(i.input.manufacturerId))?call(ctx,i,'/catalog/lookup',{value:i.input.value,...(i.input.kind===undefined?{}:{kind:i.input.kind}),...(i.input.supplierId===undefined?{}:{supplierId:i.input.supplierId}),...(i.input.manufacturerId===undefined?{}:{manufacturerId:i.input.manufacturerId})},(v,complete)=>['EXACT_UNIQUE','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(v?.status)?catalogResult(v,complete):null):invalidInput(),
     productSelection:(ctx,i)=>id(i.input.productId)&&(i.input.variantId===null||id(i.input.variantId))?call(ctx,i,'/catalog/selection',{productId:i.input.productId,variantId:i.input.variantId??''},(v,complete)=>{
-      const data=catalogResult(v,complete);if(!data||data.status==='AMBIGUOUS')return null;
+      const data=catalogResult(v,complete);if(!data||!['EXACT_UNIQUE','VERIFIED_SELECTION','NO_MATCH','INCOMPLETE','UNAVAILABLE'].includes(data.status))return null;
       if(data.candidates.some(x=>x.productId!==i.input.productId||x.variantId!==i.input.variantId))return null;return data;
     }):invalidInput(),
+    productDetail:(ctx,i)=>id(i.input.productId)&&(i.input.variantId===null||id(i.input.variantId))?call(ctx,i,'/products/'+i.input.productId,{variantId:i.input.variantId??''},(v)=>exact(v,'productId',i.input.productId)&&v.variantId===i.input.variantId?v:null):invalidInput(),
     productInventory:(ctx,i)=>id(i.input.id)&&(i.input.variantId===null||id(i.input.variantId))?call(ctx,i,'/inventory/products/'+i.input.id,{variantId:i.input.variantId??''},(data,complete,observedAt)=>projectUnifiedOrdersReceivingRead({operation:'productInventory',input:i.input,data,complete,observedAt})):invalidInput(),
     supplierList:(ctx,i)=>call(ctx,i,'/suppliers',{},v=>unique(v,'id')?v:null),
     poReceipt:(ctx,i)=>id(i.input.id)?call(ctx,i,'/purchase-orders/'+i.input.id,{},(data,complete,observedAt)=>projectUnifiedOrdersReceivingRead({operation:'poReceipt',input:i.input,data,complete,observedAt})):invalidInput(),
