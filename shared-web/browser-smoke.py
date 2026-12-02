@@ -141,10 +141,15 @@ def run_timeclock(browser, prefix, public_origin):
             page=browser.new_page(viewport={'width':width,'height':800})
             errors,external=[],[]
             page.on('pageerror',lambda err:errors.append(str(err)))
+            page.on('console',lambda msg:errors.append(msg.text) if msg.type=='error' else None)
             page.on('request',lambda req:external.append(req.url) if not req.url.startswith(origin+'/') else None)
             assert page.goto(origin+prefix+'/timeclock/').status==200
             frame=page.frame_locator('iframe')
-            frame.get_by_role('heading',name='My Timeclock',exact=True).wait_for(state='visible',timeout=15000)
+            try:
+                frame.get_by_role('heading',name='My Timeclock',exact=True).wait_for(state='visible',timeout=15000)
+            except Exception:
+                print('TIMEclock mount diagnostic', {'errors':errors,'external':external,'frames':[(f.url, f.locator('body').inner_text(timeout=2000)[:400]) for f in page.frames], 'assetStatus':page.request.get(origin+prefix+'/portal-assets/timeclock/frame.html').status},flush=True)
+                raise
             assert frame.get_by_text('Clocked in',exact=True).is_visible()
             frame.get_by_role('button',name='Report',exact=True).first.click()
             frame.get_by_label('What needs correction?').fill('Fictional browser correction')

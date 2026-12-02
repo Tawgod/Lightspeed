@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/january-portal-preview-https.yml'
       - 'tests/shared-web-preview-https.py'
+      - 'shared-web/settings-browser-smoke.py'
 permissions:
   contents: read
 jobs:
@@ -24,3 +25,8 @@ jobs:
           /tmp/hc-web-https/bin/python -m playwright install --with-deps chromium
       - name: Read-only preview HTTPS and browser acceptance
         run: /tmp/hc-web-https/bin/python tests/shared-web-preview-https.py
+
+      - name: Deployed Settings v2 reciprocal HTTPS acceptance
+        env:
+          HC_WEB_DEPLOYED_SETTINGS: '1'
+        run: /tmp/hc-web-https/bin/python shared-web/settings-browser-smoke.py
