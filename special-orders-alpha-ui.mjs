@@ -107,6 +107,7 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
  const el=Object.fromEntries(names.map(n=>[n,root.querySelector('#'+n)]));
  if(names.some(n=>!el[n]))throw Error('Order form contract unavailable');
  const draft=createSpecialOrdersDraft({dispatch,scopeRevision}),doc=root.ownerDocument;
+ const legacyQuickAdd=root.querySelector('#legacyQuickAddPanel');if(legacyQuickAdd)legacyQuickAdd.style.display='none';
  let disposed=false,renderGeneration=0;
  const controls=Array.from(root.querySelectorAll('button,input,select,textarea'));
  for(const node of [root,...root.querySelectorAll('*')])for(const a of Array.from(node.attributes||[]))if(/^on/i.test(a.name))node.removeAttribute(a.name);
@@ -140,7 +141,7 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
  const open=()=>{if(!draft.state().customer)return message('Choose a customer first.');el.itemEditor.style.display='block';el.newProductSearch.focus();};
  const clear=()=>{renderGeneration++;draft.clear();for(const n of ['customerSearch','newProductSearch','orderNotes','newNotes'])el[n].value='';el.orderQty.value='1';el.alphaLookupKind.value='AUTO';el.alphaRelationshipId.value='';syncMode();el.customerResults.replaceChildren();el.newProductResults.replaceChildren();el.itemEditor.style.display='none';render();};
  bind(el.alphaLookupKind,'change',syncMode);
- bind(el.alphaProductDetail,'click',async()=>{const k=++renderGeneration;try{const result=await draft.loadProductDetail();if(!disposed&&k===renderGeneration){render();if(result?.status==='INCOMPLETE')message('Product detail incomplete.');}}catch(e){if(!disposed&&k===renderGeneration){message(e.message);if(e.status===401)dispose();}}});
+ bind(el.alphaProductDetail,'click',async()=>{const k=++renderGeneration;try{const pending=draft.loadProductDetail();render();const result=await pending;if(!disposed&&k===renderGeneration){render();if(result?.status==='INCOMPLETE')message('Product detail incomplete.');}}catch(e){if(!disposed&&k===renderGeneration){message(e.message);if(e.status===401)dispose();}}});
  bind(el.alphaFindCustomer,'click',customerSearch);bind(el.alphaFindProduct,'click',productSearch);
  bind(el.customerSearch,'keydown',e=>{if(e.key==='Enter'){e.preventDefault();return customerSearch()}});bind(el.newProductSearch,'keydown',e=>{if(e.key==='Enter'){e.preventDefault();return productSearch()}});
  bind(el.alphaOpenItem,'click',open);bind(el.alphaAddMore,'click',open);bind(el.alphaClearOrder,'click',clear);
