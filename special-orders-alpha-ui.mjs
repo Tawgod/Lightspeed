@@ -99,7 +99,7 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision}={}){
 // form are removed before activation. Host owns page selection and sign-out.
 export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>{}}={}){
  if(!root||typeof root.querySelector!=='function'||typeof root.querySelectorAll!=='function')throw TypeError('Isolated order form required');
- const names=['customerSearch','customerResults','selectedCustomer','newProductSearch','newProductResults','selectedProduct','itemEditor','orderQty','newNotes','stagedItems','orderNotes','customerProfile','customerSummary','alphaFindCustomer','alphaFindProduct','alphaOpenItem','addItemButton','alphaClearOrder','alphaSaveOrder','alphaAddMore','manualItemName','alphaLookupKind','alphaLookupMode','alphaRelationshipId','alphaProductDetail','alphaProductDetailResult'];
+ const names=['customerSearch','customerResults','selectedCustomer','newProductSearch','newProductResults','selectedProduct','itemEditor','orderQty','newNotes','stagedItems','orderNotes','customerProfile','customerSummary','alphaFindCustomer','alphaFindProduct','alphaOpenItem','addItemButton','alphaClearOrder','alphaSaveOrder','alphaAddMore','manualItemName','alphaLookupKind','alphaLookupMode','alphaRelationshipId','alphaRelationshipLabel','alphaDetailPanel','alphaProductDetail','alphaProductDetailResult'];
  const el=Object.fromEntries(names.map(n=>[n,root.querySelector('#'+n)]));
  if(names.some(n=>!el[n]))throw Error('Order form contract unavailable');
  const draft=createSpecialOrdersDraft({dispatch,scopeRevision}),doc=root.ownerDocument;
@@ -110,6 +110,8 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
  for(const n of ['customerSearch','alphaFindCustomer','newProductSearch','alphaFindProduct','alphaOpenItem','alphaAddMore','orderQty','newNotes','addItemButton','alphaClearOrder','orderNotes','alphaLookupKind','alphaRelationshipId','alphaProductDetail'])el[n].disabled=false;
  el.customerSearch.placeholder='Customer name, phone, or email';el.newProductSearch.placeholder='SKU, UPC, custom barcode or product name';el.alphaLookupMode.hidden=false;el.alphaLookupKind.value='AUTO';el.alphaSaveOrder.disabled=true;
  el.alphaSaveOrder.title='Persistent shared order service not commissioned';
+ el.alphaDetailPanel.hidden=false;
+ function syncMode(){const scoped=['SUPPLIER_SKU','MANUFACTURER_PART'].includes(el.alphaLookupKind.value);el.alphaRelationshipLabel.hidden=!scoped;el.alphaRelationshipId.disabled=!scoped;if(!scoped)el.alphaRelationshipId.value='';}
  function message(s){if(!disposed)notify(s);}
  function make(tag,s){const n=doc.createElement(tag);if(s!==undefined)n.textContent=s;return n;}
  function render(){
@@ -131,7 +133,8 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
  const customerSearch=async()=>{const k=++renderGeneration;el.customerResults.replaceChildren();el.newProductResults.replaceChildren();try{const pending=draft.searchCustomer(el.customerSearch.value.trim());render();const r=await pending;if(!disposed&&k===renderGeneration)results(el.customerResults,r,x=>draft.chooseCustomer(x.customerId),x=>x.name+' — '+x.customerId)}catch(e){if(k===renderGeneration){if(e.status===401){message(e.message);dispose();}else message(e.message)}}};
  const productSearch=async()=>{const k=++renderGeneration;el.newProductResults.replaceChildren();try{const pending=draft.searchProduct(el.newProductSearch.value.trim(),el.alphaLookupKind.value,el.alphaRelationshipId.value.trim());render();const r=await pending;if(!disposed&&k===renderGeneration)results(el.newProductResults,r,x=>draft.chooseProduct(x.productId,x.variantId),x=>x.name+' — '+x.productId+(x.variantId===null?'':' / '+x.variantId))}catch(e){if(k===renderGeneration){if(e.status===401){message(e.message);dispose();}else message(e.message)}}};
  const open=()=>{if(!draft.state().customer)return message('Choose a customer first.');el.itemEditor.style.display='block';el.newProductSearch.focus();};
- const clear=()=>{renderGeneration++;draft.clear();for(const n of ['customerSearch','newProductSearch','orderNotes','newNotes'])el[n].value='';el.orderQty.value='1';el.alphaLookupKind.value='AUTO';el.alphaRelationshipId.value='';el.customerResults.replaceChildren();el.newProductResults.replaceChildren();el.itemEditor.style.display='none';render();};
+ const clear=()=>{renderGeneration++;draft.clear();for(const n of ['customerSearch','newProductSearch','orderNotes','newNotes'])el[n].value='';el.orderQty.value='1';el.alphaLookupKind.value='AUTO';el.alphaRelationshipId.value='';syncMode();el.customerResults.replaceChildren();el.newProductResults.replaceChildren();el.itemEditor.style.display='none';render();};
+ bind(el.alphaLookupKind,'change',syncMode);
  bind(el.alphaProductDetail,'click',async()=>{const k=++renderGeneration;try{const result=await draft.loadProductDetail();if(!disposed&&k===renderGeneration){render();if(result?.status==='INCOMPLETE')message('Product detail incomplete.');}}catch(e){if(!disposed&&k===renderGeneration){message(e.message);if(e.status===401)dispose();}}});
  bind(el.alphaFindCustomer,'click',customerSearch);bind(el.alphaFindProduct,'click',productSearch);
  bind(el.customerSearch,'keydown',e=>{if(e.key==='Enter'){e.preventDefault();return customerSearch()}});bind(el.newProductSearch,'keydown',e=>{if(e.key==='Enter'){e.preventDefault();return productSearch()}});
