@@ -42,7 +42,7 @@ export function createCatalogAlphaLookup({readCurrent,authorizeProjection}={}){
   const c=await current(authority.scope);if(!c)return null;
   try{
    const q={...input,...c.scope};
-   const result=operation==='catalog.lookup'?c.lookup.resolve(q):operation==='catalog.name'?c.lookup.searchName({...c.scope,name:input.q,limit:input.limit}):c.lookup.verifySelection(q);
+   const result=operation==='catalog.lookup'?c.lookup.resolve(q):operation==='catalog.name'?c.lookup.searchName({...c.scope,name:input.q,limit:input.limit,...(input.matchFields===undefined?{}:{matchFields:input.matchFields})}):c.lookup.verifySelection(q);
    if(!same(result.scope,raw?.scope)||!equal(result,raw))return null;
    const data={status:result.status,complete:result.complete,candidates:result.candidates};
    // Pass detached JSON-compatible values; no local permission or filtered fallback.
