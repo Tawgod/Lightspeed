@@ -23,8 +23,8 @@ with sync_playwright() as p:
             assert page.get_by_role("heading",name="Quick Actions",exact=True).is_visible()
             assert page.get_by_role("heading",name="Priority Review",exact=True).is_visible()
             page.get_by_role("navigation").get_by_role("link",name="Employee Home",exact=True).click()
-            assert page.url==BASE+"/employee/"
-            assert page.get_by_role("heading",name="Employee Home",exact=True).is_visible()
+            page.wait_for_url(BASE+"/employee/")
+            expect(page.get_by_role("heading",name="Employee Home",exact=True)).to_be_visible(timeout=15000)
             for label in ("My Timeclock","My Schedule","My PTO","My Pay History"):
                 assert page.get_by_role("main").get_by_role("heading",name=label,exact=True).is_visible()
             assert page.get_by_role("main").get_by_text("Priority Review",exact=True).count()==0
@@ -58,8 +58,8 @@ with sync_playwright() as p:
                 assert summary.status==503 and summary.json()["status"]=="unavailable"
             for name,path in [("Inventory Counting","/tools/inventory-counting/")]:
                 page.get_by_role("navigation").get_by_role("link",name=name,exact=True).click()
-                assert page.url==BASE+path
-                assert page.get_by_role("heading",name=name,exact=True).is_visible()
+                page.wait_for_url(BASE+path)
+                expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible(timeout=15000)
                 assert page.locator("tbody tr").count()==2
                 page.reload()
                 assert page.locator("tbody tr").count()==2
