@@ -10,7 +10,7 @@ export const productManagerRoute=Object.freeze({id:'products',owner:'Product Man
 // authorized browser/session contract. get must use current request-bound Core
 // authority. onSessionInvalidated must notify on logout, expiry/revocation or
 // scope/identity changes; the host remounts after independent admission.
-export function mountProductManager({root,get,onSessionInvalidated,buildLabelPrintRequest}={}){
+export function mountProductManager({root,get,onSessionInvalidated,buildLabelPrintRequest,renderLabelPdf}={}){
  if(!root||typeof root.querySelector!=='function'||typeof root.replaceChildren!=='function'||typeof get!=='function'||typeof onSessionInvalidated!=='function')throw Error('PROTECTED_HOST_REQUIRED');
  if(mountedRoots.has(root))throw Error('PRODUCT_MANAGER_ALREADY_MOUNTED');
  mountedRoots.add(root);
@@ -19,7 +19,7 @@ export function mountProductManager({root,get,onSessionInvalidated,buildLabelPri
  try{
   // Only reviewed static owner markup; never interpolate provider data as HTML.
   root.innerHTML=pageBody;
-  view=bindCoreAlphaView(root,createProductManagerReadConsumer({get:async path=>{if(closed)throw Error('SESSION_REQUIRED');const response=await get(path);if(closed)throw Error('SESSION_REQUIRED');return response;}}),{extended:true,workspace:createWorkspace({buildLabelPrintRequest})});
+  view=bindCoreAlphaView(root,createProductManagerReadConsumer({get:async path=>{if(closed)throw Error('SESSION_REQUIRED');const response=await get(path);if(closed)throw Error('SESSION_REQUIRED');return response;}}),{extended:true,workspace:createWorkspace({buildLabelPrintRequest}),renderLabelPdf:typeof renderLabelPdf==='function'?async request=>{if(closed)throw Error('SESSION_REQUIRED');const pdf=await renderLabelPdf(request);if(closed)throw Error('SESSION_REQUIRED');return pdf;}:undefined});
   unsubscribe=onSessionInvalidated(close);
   if(typeof unsubscribe!=='function')throw Error('SESSION_INVALIDATION_REQUIRED');
   if(closed)unsubscribe();
