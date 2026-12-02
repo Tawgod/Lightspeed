@@ -24,11 +24,12 @@ export function createEmploymentOutbox({pool,schema,tenant,environment,verifyPre
  async function stage(client,{before,after,fence}={}){
   if(typeof client?.query!=='function')throw TypeError('Existing transaction client required');
   if(!hasEmploymentChange(before,after))return null;
-  if(await verifyPreChangeFence({tenant,employeeId:after.id,fence})!==true)throw Error('Employment change fence unavailable');
+  fence=Object.freeze({...fence});
+  if(!exact(fence,['tenant','employeeId','changeVersion','fenceId'])||fence.tenant!==tenant||fence.employeeId!==after.id||!id(fence.changeVersion)||!uuid(fence.fenceId)||await verifyPreChangeFence({tenant,employeeId:after.id,fence})!==true)throw Error('Employment change fence unavailable');
   const eventId=randomUUID(),generation=randomUUID(),status=after.active?'ACTIVE':'INACTIVE';
   const q=await client.query(`WITH next AS (INSERT INTO ${t.state}(tenant,employee_id,change_version,generation,status) VALUES($1,$2::bigint,1,$3::uuid,$4) ON CONFLICT(tenant,employee_id) DO UPDATE SET change_version=${t.state}.change_version+1,generation=excluded.generation,status=excluded.status RETURNING tenant,employee_id,change_version,generation,status) INSERT INTO ${t.outbox}(event_id,tenant,employee_id,change_version,generation,status) SELECT $5::uuid,tenant,employee_id,change_version,generation,status FROM next RETURNING ${columns}`,[tenant,after.id,generation,status,eventId]);
   const e=q?.rows?.length===1?projection(q.rows[0]):null;
-  if(q?.rowCount!==1||!validEvent(e,tenant)||e.eventId!==eventId||e.employeeId!==after.id||e.employmentGeneration!==generation||e.status!==status)throw Error('Employment event staging unverified');return Object.freeze(e);
+  if(q?.rowCount!==1||!validEvent(e,tenant)||e.eventId!==eventId||e.employeeId!==after.id||e.employmentGeneration!==generation||e.status!==status||e.changeVersion!==fence.changeVersion)throw Error('Employment event staging unverified; caller must rollback');return Object.freeze(e);
  }
  // A committed event is read through a separate pool query. Only earliest unacknowledged
  // event per employee can be delivered. Duplicate sends possible; receiver must deduplicate.
