@@ -85,3 +85,31 @@ test('F06 actual committed acknowledgement loss reconciles original exact receip
  const r=await invoke(a,o);assert.deepEqual(r,{state:'verified',retryAllowed:false,replayed:true,result:{}});
  assert.equal((await f.counts()).commands,1);assert.equal((await f.typedCounts()).typed_domain,2);
 }));
+
+
+import {createInventoryJournalWriterAdapter,createInventoryJournalReadback} from '../services/lightspeed/inventoryJournalPorts.mjs';
+import {createSharedWriter} from '../services/lightspeed/sharedWriter.mjs';
+test('R4 two independently scoped workstations use one shared writer and committed journal reopen port',()=>withDisposableCorePg(async f=>{
+ const pc1={id:'e1'},pc2={id:'e2'},staged=new Map(),events=[],engines=new Map();
+ const authorize=q=>q.context===pc1||q.context===pc2;
+ const actor=q=>({type:'employee',realm:'employee',id:q.id,tenant,delegation:{kind:'none'}});
+ let canRead=true,withdrawAfter=false;
+ const adapter=createInventoryJournalWriterAdapter({tenant,resolveActor:actor,authorize,readStaged:q=>{const x=staged.get(q.requestId);return x?.actorId===q.actor.id?x.request:null},createJournalForRequest:q=>engines.get(q.requestId)});
+ const writer=createSharedWriter({enabled:true,adapters:{inventory:adapter},authorize});
+ const stage=(o,prior,state)=>{staged.set(o.request.command.requestId,o);engines.set(o.request.command.requestId,engine(f,o,prior,state));};
+ const execute=(o,context)=>writer.execute({context,domain:'inventory',requestId:o.request.command.requestId});
+ // Staged keys have the writer's existing >=8 character constraint.
+ const create=original(req('create-session','create',{}),null,'e1'),p=planInitialInventoryJournal({original:create,headRow:null,state:null});stage(create,null,null);
+ assert.equal((await execute(create,pc1)).state,'verified');events.push(journalEventTarget(tenant,outletId,sessionId,create.request.command.requestId));
+ let committed=(await read(f,[headTarget]))[0];
+ const x=add('scan-pc1',committed,'e1'),px=planInitialInventoryJournal({original:x,headRow:committed,state:p.next});stage(x,committed,p.next);assert.equal((await execute(x,pc1)).state,'verified');events.push(journalEventTarget(tenant,outletId,sessionId,x.request.command.requestId));
+ committed=(await read(f,[headTarget]))[0];const y=add('scan-pc2',committed,'e2'),py=planInitialInventoryJournal({original:y,headRow:committed,state:px.next});stage(y,committed,px.next);
+ assert.equal((await execute(y,pc2)).state,'verified');events.push(journalEventTarget(tenant,outletId,sessionId,y.request.command.requestId));
+ const readPort=()=>createInventoryJournalReadback({tenant,resolveActor:actor,authorize:q=>authorize(q)&&canRead,readCommitted:async q=>{
+  const [headRow,...rows]=await read(f,[headTarget,...events]);return {verified:true,complete:rows.every(Boolean),target:q.target,headRow,events:rows.map(r=>r.record),checkpoint:null};
+ },readCurrentHead:async()=>withdrawAfter?{revision:999,record:{}}:(await read(f,[headTarget]))[0],journalHeadTarget,restoreInitialInventoryJournal,restoreInitialInventoryCheckpointParts,project:({state})=>({entries:state.entries.map(e=>e.entryId),state:state.state})});
+ const q={context:pc2,outletId,sessionId};const reopened=await readPort()(q);assert.equal(reopened.state,'verified');assert.equal(reopened.revision,py.head.revision);assert.equal(reopened.result.entries.length,2);
+ assert.deepEqual(await readPort()({...q,context:pc1}),reopened); // fresh reader, same durable head
+ canRead=false;assert.equal((await readPort()(q)).state,'undisclosed');canRead=true;withdrawAfter=true;assert.equal((await readPort()(q)).state,'undisclosed');
+ assert.equal((await f.counts()).commands,3);
+}));
