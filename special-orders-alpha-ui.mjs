@@ -61,9 +61,13 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision}={}){
       if(!current())return {status:'STALE'};
       v=valid(b,true);
     }
-    if(b.coverage!=='COMPLETE'||['INCOMPLETE','UNAVAILABLE'].includes(v.status))return {status:'INCOMPLETE'};
+    // Truncated ranked suggestions are not proof of absence or uniqueness.
+    // They can be shown as partial candidates, but only the independent
+    // exact selection read can make a chosen target stageable.
+    const partial=(combined||ranked)&&search&&v.status==='INCOMPLETE'&&b.coverage==='INCOMPLETE';
+    if(!partial&&(b.coverage!=='COMPLETE'||['INCOMPLETE','UNAVAILABLE'].includes(v.status)))return {status:'INCOMPLETE'};
     products=v.candidates.filter(x=>x.active===true).map(x=>({productId:x.productId,variantId:x.variantId,name:x.name}));
-    return {status:products.length?'RESULTS':'NO_MATCH',rows:copy(products)};
+    return partial?(products.length?{status:'PARTIAL_RESULTS',rows:copy(products)}:{status:'INCOMPLETE'}):{status:products.length?'RESULTS':'NO_MATCH',rows:copy(products)};
   }catch(e){if(!current())return {status:'STALE'};if(e.status===401)clear();throw e;}
  }
  async function chooseProduct(productId,variantId){
@@ -126,7 +130,8 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
  }
  function results(box,r,choose,describe){
   box.replaceChildren();if(r.status==='STALE')return;
-  if(r.status!=='RESULTS'){box.append(make('p',r.status==='INCOMPLETE'?'Incomplete results; no selection permitted.':'No selectable matches.'));return;}
+  if(r.status!=='RESULTS'&&r.status!=='PARTIAL_RESULTS'){box.append(make('p',r.status==='INCOMPLETE'?'Incomplete results; no selection permitted.':'No selectable matches.'));return;}
+  if(r.status==='PARTIAL_RESULTS')box.append(make('p','Partial ranked suggestions — choose a candidate for independent verification, or refine the search.'));
   for(const x of r.rows){const b=make('button',describe(x));b.type='button';b.onclick=async()=>{if(disposed)return;const k=++renderGeneration;box.replaceChildren();try{const pending=choose(x);render();await pending;if(!disposed&&k===renderGeneration)render()}catch(e){if(!disposed&&k===renderGeneration){message(e.message);if(e.status===401)dispose();}}};box.append(b)}
  }
  const bind=(node,type,fn)=>{node.addEventListener(type,fn);listeners.push([node,type,fn]);};const listeners=[];
