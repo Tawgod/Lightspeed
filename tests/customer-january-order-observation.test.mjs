@@ -26,3 +26,39 @@ test('sale search checks raw exact invoice, customer and state',async()=>{const 
 test('sale lines require independent exact receipt proof and retain variants',async()=>{const r=await setup()('sale.read',{id:'0009'},sale);assert.deepEqual(r.data.lines.map(x=>x.variantId),['V1','V2']);for(const linePatch of [{rawDigest:'wrong'},{sourceRevision:'wrong'},{providerSaleId:'wrong'},{verified:false}])await assert.rejects(setup({linePatch})('sale.read',{id:'0009'},sale));const a=await setup({linePatch:{complete:false}})('sale.read',{id:'0009'},sale);assert.equal(a.complete,false)});
 test('fulfillment single page remains incomplete, no inferred pickup',async()=>{const raw=[{id:'F1',saleId:'S1',state:'COMPLETE',raw:{id:'F1',sale_id:'S1',status:'COMPLETE',picked_up:'3'}}];const r=await setup()('fulfillment.read',{id:'0009'},raw);assert.equal(r.complete,false);assert.equal(r.data[0].pickedUpQuantity,null);await assert.rejects(setup()('fulfillment.read',{id:'0009'},[{...raw[0],raw:{id:'F1',status:'COMPLETE'}}]))});
 test('whole projection authority still required',async()=>{await assert.rejects(setup({allow:false})('customer.read',{id:'0001'},customer))});
+
+// C5: independently populated synthetic source/retrieval records. Never use
+// real customer information or a query echo as the fixture's proof issuer.
+const {classifyJanuaryCustomerQuery,createJanuaryCustomerSearchDomain}=await import('../services/lightspeed/januaryOrderEvidence.js');
+const c5Rows=[
+ {id:'C1',first_name:'Sam',last_name:'Example',email:'one@example.invalid',mobile:'(319) 555-0101',notes:'private'},
+ {id:'C2',first_name:'Sam',last_name:'Example',email:'two@example.invalid',phone:'319-555-0102'}
+];
+function c5Setup({query='Sam Ex',limit=20,field='name',rows=c5Rows,complete=true,detail=null,patch={},receiptPatch={},allow=true}={}){
+ const auth={binding:'c5-request',scope},operation=detail?'customer.read':'customer.search',input=detail?{id:detail}:{q:query,limit},raw=detail?{data:rows[0]}:rows;
+ const canonical={C1:'0001',C2:'0002'},provider={ '0001':'C1','0002':'C2' };
+ const retrieval={operation,input,providerInput:detail?{id:provider[detail]}:input,scope,binding:auth.binding,rawDigest:hash(raw),attemptedPathDigests:['fictional-path-digest'],retrievedAt:observedAt,...receiptPatch};
+ let proof={verified:true,operation,input,scope,binding:auth.binding,searchField:detail?null:field,rawDigest:hash(raw),retrievalDigest:hash(retrieval),sourceRevision:'fixture-source-v1',observedAt,complete,...patch};
+ let mapping={...provider},time=now,calls=0;
+ const domain=createJanuaryCustomerSearchDomain({fingerprint:hash,clock:()=>time,
+ readRetrievalReceipt:async()=>retrieval,
+ readSourceProof:async()=>proof,
+ readMapping:async q=>({verified:true,scope,canonicalId:q.canonicalId,providerId:mapping[q.canonicalId]}),
+ resolveCanonical:async q=>({verified:true,scope,type:'customer',providerId:q.providerId,canonicalId:canonical[q.providerId]}),
+ authorizeProjection:async q=>{calls++;assert.equal(q.operation,operation);assert.equal(q.verified,true);return allow}});
+ const run=()=>domain.admissions[operation]({operation,input,authority:auth,raw});
+ const fence=r=>{const {verified,...projection}=r;return domain.confirmDisclosure({operation,input,authority:auth,projection})};
+ return {domain,run,fence,proof:p=>{proof=p===null?null:{...proof,...p}},mapping:(id,v)=>{mapping[id]=v},advance:()=>{time+=300001},calls:()=>calls,auth,input,operation};
+}
+test('C5 routing matches legacy name phone email classification',()=>{assert.equal(classifyJanuaryCustomerQuery('Sam Ex'),'name');assert.equal(classifyJanuaryCustomerQuery('(319) 555-0101'),'phone');assert.equal(classifyJanuaryCustomerQuery('one@example.invalid'),'email');assert.throws(()=>classifyJanuaryCustomerQuery('a@'));assert.throws(()=>classifyJanuaryCustomerQuery('-------'))});
+test('C5 same-name candidates retain distinct canonical IDs and no private fields',async()=>{const f=c5Setup(),r=await f.run();assert.deepEqual(r.data,[{customerId:'0001',name:'Sam Example'},{customerId:'0002',name:'Sam Example'}]);assert.equal(await f.fence(r),true);assert.equal(f.calls(),1);assert.equal(await f.fence(r),false)});
+test('C5 phone match literal digits with formatting only, no PII disclosure',async()=>{const f=c5Setup({query:'319-555-0101',field:'phone',rows:[c5Rows[0]]}),r=await f.run();assert.deepEqual(r.data,[{customerId:'0001',name:'Sam Example'}]);assert.equal(await f.fence(r),true);await assert.rejects(c5Setup({query:'319-555-0101',field:'phone',rows:[c5Rows[1]]}).run())});
+test('C5 email search exact folded value, never raw email',async()=>{const f=c5Setup({query:'TWO@example.invalid',field:'email',rows:[c5Rows[1]]}),r=await f.run();assert.deepEqual(r.data,[{customerId:'0002',name:'Sam Example'}]);assert.equal(await f.fence(r),true);await assert.rejects(c5Setup({query:'two@example.invalid',field:'email',rows:[c5Rows[0]]}).run())});
+test('C5 wrong name and conflicting display name fail closed',async()=>{await assert.rejects(c5Setup({query:'Other'}).run());await assert.rejects(c5Setup({rows:[{...c5Rows[0],name:'Different Person'}]}).run())});
+test('C5 no-match only complete on independent coverage, limit truncation incomplete',async()=>{for(const complete of [true,false]){const f=c5Setup({rows:[],complete}),r=await f.run();assert.deepEqual(r.data,[]);assert.equal(r.complete,complete);assert.equal(await f.fence(r),true)}const f=c5Setup({limit:1}),r=await f.run();assert.equal(r.complete,false);assert.equal(r.data.length,1);assert.equal(await f.fence(r),true)});
+test('C5 independent evidence bound to query, field, binding, retrieval and current scope',async()=>{for(const patch of [{verified:false},{searchField:'phone'},{binding:'other'},{input:{q:'Different',limit:20}},{rawDigest:'wrong'},{retrievalDigest:'wrong'},{scope:{...scope,revision:'old'}},{observedAt:new Date(now-300001).toISOString()},{sourceRevision:null}])await assert.rejects(c5Setup({patch}).run());for(const receiptPatch of [{binding:'other'},{providerInput:{q:'Different',limit:20}},{attemptedPathDigests:[]}])await assert.rejects(c5Setup({receiptPatch}).run())});
+test('C5 duplicate rows or changed mapping cannot disclose',async()=>{await assert.rejects(c5Setup({rows:[c5Rows[0],c5Rows[0]]}).run());const f=c5Setup();f.mapping('0001','C2');await assert.rejects(f.run())});
+test('C5 current independent proof withdrawal/revision change/expiry rejects final disclosure',async()=>{for(const change of [f=>f.proof(null),f=>f.proof({sourceRevision:'v2'}),f=>f.mapping('0001','C2'),f=>f.advance()]){const f=c5Setup(),r=await f.run();change(f);assert.equal(await f.fence(r),false);assert.equal(f.calls(),1)}});
+test('C5 exact customer detail is explicit selection, separate grant and mapping',async()=>{const f=c5Setup({detail:'0002',rows:[c5Rows[1]]}),m=await f.domain.mappings['customer.read']({operation:'customer.read',canonicalId:'0002',authority:f.auth});assert.equal(m.providerId,'C2');const r=await f.run();assert.deepEqual(r.data,{customerId:'0002',name:'Sam Example'});assert.equal(await f.fence(r),true);await assert.rejects(c5Setup({detail:'0002',rows:[c5Rows[0]]}).run());await assert.rejects(c5Setup({detail:'0002',rows:[c5Rows[1]],allow:false}).run())});
+test('C5 whole projection authorization refusal and final altered candidate denied',async()=>{const d=c5Setup({allow:false});await assert.rejects(d.run());assert.equal(d.calls(),1);const f=c5Setup(),r=await f.run();assert.equal(await f.fence({...r,data:[{customerId:'0002',name:'Other'}]}),false);assert.equal(f.calls(),1)});
+test('C5 closed domain cannot be reused across requests',async()=>{const f=c5Setup();f.domain.close();await assert.rejects(f.run());const g=c5Setup(),r=await g.run();assert.equal(await g.fence(r),true);await assert.rejects(g.run())});
