@@ -45,3 +45,25 @@ export function createEmploymentOutbox({pool,schema,tenant,environment,verifyPre
  }
  return Object.freeze({stage,deliverNext});
 }
+
+// Timeclock-owned committed-source proof for Security's existing receiver.
+// Host supplies independently admitted caller/currentness; pool must be a separate
+// trusted committed-read connection, never the writer's uncommitted transaction.
+// Test-only until restricted role, authenticated transport and continuity are accepted.
+export function createCommittedEmploymentProof({enabled=false,pool,schema,tenant,environment,verifyReadAuthority}={}){
+ if(enabled!==true||environment!=='test')return null;
+ if(!label(tenant)||typeof pool?.query!=='function'||typeof verifyReadAuthority!=='function')throw TypeError('Explicit committed-read pool and authority required');
+ const t=tables(schema);
+ return async function verifyCommittedEvent(input){
+  try{
+   if(!input||Object.getPrototypeOf(input)!==Object.prototype||!validEvent(input,tenant))return false;
+   const event=Object.freeze(structuredClone(input));
+   if(!validEvent(event,tenant)||await verifyReadAuthority({event,phase:'before-read'})!==true)return false;
+   const r=await pool.query(`SELECT ${columns} FROM ${t.outbox} WHERE event_id=$1::uuid AND tenant=$2 AND employee_id=$3::bigint AND change_version=$4::bigint`,[event.eventId,tenant,event.employeeId,event.changeVersion]);
+   if(r?.rowCount!==1||r.rows?.length!==1)return false;
+   const committed=projection(r.rows[0]);
+   if(!validEvent(committed,tenant)||!Object.keys(event).every(k=>committed[k]===event[k]))return false;
+   return await verifyReadAuthority({event,phase:'before-confirm'})===true;
+  }catch{return false;}
+ };
+}
