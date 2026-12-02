@@ -46,3 +46,24 @@ test('R1 default closed; exact owner login, cookie, protected Core HTTP, revocat
  assert.equal((await f.request('/session/status',{cookie:bc})).status,401);
  t.diagnostic('R1 sanitized metrics '+JSON.stringify(f.metrics()));
 });
+
+if(process.env.HC_WEB_R1_BROWSER==='1'){
+ for(const width of [1280,390])test('R1 actual Chromium private PM and central withdrawal '+width,async t=>{
+  const f=await setup(t);
+  const {spawn}=await import('node:child_process');
+  await new Promise((resolve,reject)=>{
+   const child=spawn(process.env.HC_WEB_R1_PYTHON||'python3',['shared-web/private-development-browser.py'],{stdio:['pipe','pipe','pipe']});
+   let lines='',output='',failed=false;
+   const timer=setTimeout(()=>{failed=true;child.kill();reject(Error('Private browser timeout'))},45000);
+   child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{
+    lines+=chunk;let i;while((i=lines.indexOf('\n'))!==-1){const line=lines.slice(0,i);lines=lines.slice(i+1);if(line==='REVOKE_NOW'){if(!f.withdrawEmployee('91001')){failed=true;child.kill();reject(Error('Fixture withdrawal failed'));}}else if(line.startsWith('PASS R1 '))output+=line;else if(line.startsWith('FAIL_STAGE '))output+=line;}
+   });
+   child.stderr.resume(); // Never reproduce a browser trace containing test PIN input.
+   child.on('error',()=>{clearTimeout(timer);reject(Error('Private browser unavailable'))});
+   child.on('close',code=>{clearTimeout(timer);if(failed)return;if(code===0&&output.startsWith('PASS R1 ')){t.diagnostic(output);resolve()}else reject(Error('Private browser failed: '+output))});
+   child.stdin.end(JSON.stringify({origin:f.origin,width,pin:f.fixturePin('91001')}));
+  });
+  assert.equal(f.metrics().statusReads,0);
+  assert.equal(f.metrics().permissionLoads,1);
+ });
+}
