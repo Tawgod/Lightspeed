@@ -44,7 +44,7 @@ export function mountScannerLookup(root,operations){
   }
  };
  const clear=()=>{epoch++;lookup.reset();results.replaceChildren();status.textContent='Ready to scan.';};
- const onSubmit=async e=>{e.preventDefault();const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=publicMode?await lookup.search(input.value,{mode:searchMode?.value==='name'?'name':'identifier'}):await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
+ const onSubmit=async e=>{e.preventDefault();const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=publicMode?await lookup.search(input.value,{mode:['name','ranked'].includes(searchMode?.value)?'name':'identifier',...(searchMode?.value==='ranked'?{matchFields:['name','description','supplierDescription','brand','manufacturer','identifier']}:{})}):await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
  const onKey=e=>{if(e.key==='Escape'){e.preventDefault();input.value='';clear();input.focus();}};
  searchMode?.addEventListener('change',clear);
  form.addEventListener('submit',onSubmit);input.addEventListener('input',clear);input.addEventListener('keydown',onKey);
