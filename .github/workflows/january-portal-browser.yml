@@ -25,7 +25,7 @@ jobs:
         run: |
           git rev-parse HEAD
           node --version
-          node --test shared-web/portal.test.mjs shared-web/settings-entry.test.mjs shared-web/tool-preview-entry.test.mjs
+          node --test shared-web/portal.test.mjs shared-web/settings-entry.test.mjs shared-web/tool-preview-entry.test.mjs shared-web/accepted-preview-entry.test.mjs
       - name: Install pinned isolated browser tooling
         id: browser_setup
         run: |

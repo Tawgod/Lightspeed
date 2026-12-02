@@ -23,6 +23,8 @@ jobs:
           ref: a16004edc3035275013247bcb598bb960534cfbd
           path: .scanner-source
           persist-credentials: false
+      - name: Install owner PDF acquisition runtime
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Owner native read and PDF regressions
         run: node --test .scanner-source/tests/scanner-public-lookup.test.mjs .scanner-source/tests/scanner-pdf-extraction.test.mjs
       - name: Install isolated Chromium
