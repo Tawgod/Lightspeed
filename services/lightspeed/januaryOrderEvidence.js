@@ -318,24 +318,29 @@ function customersHas(index,c){return id(c)&&index.customers.has(c)}
 // Account verification preparation: proof is issued by approved Security /
 // customer verification or staff-assisted verification, never by typed handle,
 // form values, member names or a caller-supplied verified boolean.
-export function createJanuaryDiscordLinkProposal({readCurrent,readVerification,authorize,clock=Date.now,maxAgeMs=300000}={}){
-  if(![readCurrent,readVerification,authorize,clock].every(f=>typeof f==='function')||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<1||maxAgeMs>3600000)throw TypeError('Trusted link dependencies required');
+export function createJanuaryDiscordLinkProposal({readCurrent,readVerification,authorize,fingerprint,clock=Date.now,maxAgeMs=300000}={}){
+  if(![readCurrent,readVerification,authorize,fingerprint,clock].every(f=>typeof f==='function')||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<1||maxAgeMs>3600000)throw TypeError('Trusted link dependencies required');
   return async ({context,request}={})=>{
     try{
       require(exact(request,['proofRef'])&&linkId(request.proofRef));
-      const a=freeze(copy(await authorize({context,request,phase:'before'})));
+      const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
       require(a?.verified===true&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test');
-      const proof=freeze(copy(await readVerification({proofRef:request.proofRef,authority:a})));
-      const now=clock();
-      require(proof?.verified===true&&proof.proofRef===request.proofRef&&proof.binding===a.binding&&sameScope(proof.scope,a.scope)&&['self','staff-order'].includes(proof.method)&&id(proof.customerId)&&discordId(proof.discordUserId)&&utc(proof.expiresAt)&&Date.parse(proof.expiresAt)>now&&linkId(proof.evidenceId));
-      const s=freeze(copy(await readCurrent({scope:a.scope}))),i=discordSnapshot(s,a.scope,now,maxAgeMs);
-      require(i.customers.has(proof.customerId));
-      const existing=currentDiscordLink(i,proof.customerId);
-      if(i.linkRows.has(proof.customerId)||i.byDiscord.has(proof.discordUserId))require(existing?.recipient===proof.discordUserId);
-      // Output is an immutable intent proposal, not a verified link or a grant.
-      const proposal=freeze({customerId:proof.customerId,discordUserId:proof.discordUserId,evidenceId:proof.evidenceId,method:proof.method,sourceRevision:s.sourceRevision,state:existing?'preserve':'proposed',applyAllowed:false});
-      require(await authorize({context,request,phase:'proposal',authority:a,proposal})===true);
-      return proposal;
+      async function inspect(){
+        const proof=freeze(copy(await readVerification({proofRef:q.proofRef,authority:a}))),now=clock();
+        require(proof?.verified===true&&proof.proofRef===q.proofRef&&proof.binding===a.binding&&sameScope(proof.scope,a.scope)&&['self','staff-order'].includes(proof.method)&&id(proof.customerId)&&discordId(proof.discordUserId)&&utc(proof.expiresAt)&&Date.parse(proof.expiresAt)>now&&linkId(proof.evidenceId));
+        require(proof.method==='self'?proof.orderId===null:linkId(proof.orderId));
+        const s=freeze(copy(await readCurrent({scope:a.scope,customerId:proof.customerId,discordUserId:proof.discordUserId}))),i=discordSnapshot(s,a.scope,now,maxAgeMs);
+        require(i.customers.has(proof.customerId));
+        const existing=currentDiscordLink(i,proof.customerId);
+        if(i.linkRows.has(proof.customerId)||i.byDiscord.has(proof.discordUserId))require(existing?.recipient===proof.discordUserId);
+        // Immutable intent proposal only: actual proof consumption, CAS,
+        // uniqueness and audit must be atomic in the existing durable writer.
+        return freeze({proofRef:proof.proofRef,customerId:proof.customerId,discordUserId:proof.discordUserId,evidenceId:proof.evidenceId,method:proof.method,orderId:proof.orderId,expiresAt:proof.expiresAt,sourceRevision:s.sourceRevision,observedAt:s.observedAt,state:existing?'preserve':'proposed',applyAllowed:false});
+      }
+      const first=await inspect();
+      require(await authorize({context,request:q,phase:'proposal',authority:a,proposal:first})===true);
+      require(fingerprint(first)===fingerprint(await inspect()));
+      return first;
     }catch{return freeze({state:'review',applyAllowed:false})}
   };
 }
@@ -350,7 +355,7 @@ export function createJanuaryDiscordRecipientResolver({readCurrent,authorize,fin
       const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
       require(a?.verified===true&&a.audience==='notification-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test');
       async function resolve(){
-        const s=freeze(copy(await readCurrent({scope:a.scope}))),i=discordSnapshot(s,a.scope,clock(),maxAgeMs),link=currentDiscordLink(i,q.customerId);
+        const s=freeze(copy(await readCurrent({scope:a.scope,customerId:q.customerId,orderId:q.orderId,eventId:q.eventId,purpose:q.purpose}))),i=discordSnapshot(s,a.scope,clock(),maxAgeMs),link=currentDiscordLink(i,q.customerId);
         require(link);
         const consents=s.consents.filter(c=>c.customerId===q.customerId&&c.purpose===q.purpose);
         require(consents.length>0&&consents.every(c=>c.status==='opt-in'));
