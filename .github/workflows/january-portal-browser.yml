@@ -25,12 +25,14 @@ jobs:
         run: |
           git rev-parse HEAD
           node --version
-          node --test shared-web/portal.test.mjs
+          node --test shared-web/portal.test.mjs shared-web/settings-entry.test.mjs
       - name: Install pinned isolated browser tooling
         run: |
           python3 -m venv /tmp/hc-web-browser
           /tmp/hc-web-browser/bin/pip install playwright==1.51.0
           /tmp/hc-web-browser/bin/python -m playwright install --with-deps chromium
+      - name: Independent Settings v2 owner browser acceptance
+        run: /tmp/hc-web-browser/bin/python shared-web/settings-browser-smoke.py
       - name: Dual-mount shell and Timeclock v5 owner browser smoke
         env:
           HC_WEB_TEST_TIMECLOCK_OWNER: '1'
