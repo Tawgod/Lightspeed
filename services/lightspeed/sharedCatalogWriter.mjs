@@ -1,0 +1,73 @@
+// First supported product vendor dispatch adapter for the shared M12 engine.
+// Actual access requires independently commissioned source/authority and durable
+// acknowledgement/inspection callbacks. No public mount or credentials discovery.
+import {createLightspeedTransport} from './client.js';
+import {fingerprintLightspeedPayload as hash} from './idempotency.js';
+import {createCatalogDomainAdapterM12} from './productCatalogAdapterM12.js';
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+const text=x=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x);
+const money=x=>typeof x==='string'&&/^(0|[1-9]\d{0,9})(\.\d{1,6})?$/.test(x)&&Number.isFinite(Number(x));
+const exact=(o,k)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
+const same=(a,b)=>hash(a)===hash(b);
+function copy(x){hash(x);return structuredClone(x)}
+// Only supported master fields for the pinned 2026-07 contract. Do not replace
+// any code collection, implicitly mutate a variant family, or infer tax basis.
+export function planCatalogVendorWrite({command,digest,target}={}){
+ if(command?.version!=='core.remote.v7'||command.environment!=='test'||hash(command)!==digest||!exact(target,['verified','digest','tenant','target','predecessor','providerId','standalone','priceBasis'])||target.verified!==true||target.digest!==digest||target.tenant!==command.tenant||!same(target.target,command.target)||target.predecessor!==command.predecessor||target.standalone!==true||command.target.variantId!==null||!id(command.target.productId))throw Error('Target not admitted');
+ const create=command.predecessor===null;
+ if(create?target.providerId!==null:!uuid(target.providerId))throw Error('Provider identity not admitted');
+ const v=command.values;if(!v||Object.getPrototypeOf(v)!==Object.prototype||!Object.keys(v).length||Object.keys(v).some(k=>!['name','sku','retail'].includes(k)))throw Error('Unsupported product effect');
+ const common={},details={};
+ if(Object.hasOwn(v,'name')){if(!text(v.name))throw Error('Name invalid');common.name=v.name}
+ if(Object.hasOwn(v,'sku')){if(!text(v.sku))throw Error('SKU invalid');details.sku=v.sku}
+ if(Object.hasOwn(v,'retail')){
+  if(!money(v.retail)||!['excluding_tax','including_tax'].includes(target.priceBasis))throw Error('Price basis invalid');
+  details['price_'+target.priceBasis]=Number(v.retail);
+ }
+ if(create&&(!Object.hasOwn(v,'name')||!Object.hasOwn(v,'sku')))throw Error('Create fields absent');
+ return create?{method:'POST',path:'/api/2026-07/products',body:{...common,...details}}:{method:'PUT',path:'/api/2026-07/products/'+target.providerId,body:{...(Object.keys(common).length?{common}:{}),...(Object.keys(details).length?{details}:{})}};
+}
+export function createCatalogVendorCallbacks({enabled=false,environment='test',connection,readDispatchTarget,confirmDispatch,recordAcknowledgement,readInspectionTarget,confirmInspection,verifyObservation}={}){
+ if(environment!=='test'||enabled!==true)throw TypeError('Explicit isolated writer enablement required');
+ if(!connection||typeof connection.fetchImpl!=='function'||![readDispatchTarget,confirmDispatch,recordAcknowledgement,readInspectionTarget,confirmInspection,verifyObservation].every(f=>typeof f==='function'))throw TypeError('Trusted vendor and independent evidence callbacks required');
+ // One shared connection configuration; separate read-only and write-capable
+ // transport objects enforce the existing client's mutation boundary.
+ const transport=createLightspeedTransport({...connection,mutationsAllowed:true,readRetries:0});
+ const readTransport=createLightspeedTransport({...connection,mutationsAllowed:false,readRetries:0});
+ return Object.freeze({
+  async dispatch({command,digest,eventId}){
+   const q={command:copy(command),digest,eventId};if(!uuid(eventId))throw Error('Invalid event');
+   const target=copy(await readDispatchTarget(q)),plan=planCatalogVendorWrite({...q,target});
+   if(await confirmDispatch({...q,target:copy(target),planDigest:hash(plan)})!==true)throw Error('Dispatch unavailable');
+   const response=await transport.request(plan.path,{method:plan.method,body:plan.body,correlationId:eventId});
+   // Acknowledgement is NOT readback or causal proof. Store only exact ID and
+   // command correlation through the reviewed durable receipt writer.
+   const providerId=response?.data?.id??response?.id;
+   if(!uuid(providerId)||plan.method==='PUT'&&providerId!==target.providerId)throw Error('Uncertain acknowledgement');
+   if(await recordAcknowledgement({...q,providerId,planDigest:hash(plan)})!==true)throw Error('Acknowledgement not durably recorded');
+  },
+  async observe({command,digest,eventId}){
+   try{
+    const q={command:copy(command),digest,eventId};
+    const target=copy(await readInspectionTarget(q));
+    if(!exact(target,['verified','digest','eventId','tenant','target','providerId'])||target.verified!==true||target.digest!==digest||target.eventId!==eventId||target.tenant!==command.tenant||!same(target.target,command.target)||!uuid(target.providerId)||!uuid(eventId)||hash(command)!==digest)return null;
+    if(await confirmInspection({...q,target:copy(target)})!==true)return null;
+    const raw=await readTransport.request('/api/2.0/products/'+target.providerId,{correlationId:eventId});
+    const row=raw?.data??raw;if(row?.id!==target.providerId)return null;
+    // Independently verified observation must establish cause, original predecessor,
+    // new revision and exact values, not merely echo expected values or HTTP 200.
+    const proof=await verifyObservation({...q,target:copy(target),raw:copy(raw)});
+    if(!proof||proof.complete!==true||proof.eventId!==eventId||proof.digest!==digest||proof.predecessor!==command.predecessor||!text(proof.revision)||proof.revision===command.predecessor||!same(proof.target,command.target)||!same(proof.values,command.values))return null;
+    if(!same(target,await readInspectionTarget(q))||await confirmInspection({...q,target:copy(target)})!==true)return null;
+    return copy(proof);
+   }catch{return null}
+  }
+ });
+}
+// Compose the existing catalog-owned M12 adapter, not another mutation engine.
+// No automatic actual mode, and no supplied dispatch/observe override.
+export function createSharedCatalogWriter({vendor,m12}={}){
+ if(!m12||Object.hasOwn(m12,'dispatch')||Object.hasOwn(m12,'observe'))throw TypeError('Existing M12 dependencies required');
+ return createCatalogDomainAdapterM12({...m12,...createCatalogVendorCallbacks(vendor)});
+}
