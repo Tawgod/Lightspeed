@@ -9,7 +9,7 @@ import {createAlphaDomainDispatch,createAlphaProtectedReadHandler} from '../serv
 import {fingerprintLightspeedPayload as fingerprint} from '../services/lightspeed/idempotency.js';
 import {createJanuaryOrderEvidence,createJanuaryOrderEvidenceForRequest} from '../.customer-source/services/lightspeed/januaryOrderEvidence.js';
 import {createJanuaryOrderObservation} from '../.customer-source/services/lightspeed/januaryOrderObservation.js';
-import {createPurchaseOrderReceiptEvidence} from '../.purchasing-source/services/lightspeed/purchaseOrderReceiptEvidence.js';
+import {createPurchaseOrderReceiptEvidence,createPurchaseOrderReceiptEvidenceForRequest} from '../.purchasing-source/services/lightspeed/purchaseOrderReceiptEvidence.js';
 const scope={tenant:'T',environment:'test',location:'O',sourceRef:'ACCOUNT-REF',revision:'SCOPE-R1'},authority={binding:'fixture-request',scope};
 const f=JSON.parse(readFileSync(new URL('../.purchasing-source/tests/fixtures/purchase-order-receipt-evidence.json',import.meta.url),'utf8'));
 const customerRow={id:'REMOTE-C',name:'Fictional Customer',private:'canary'};
@@ -73,10 +73,10 @@ test('F07/F08 retrieval-only receipt bound to canonical input, provider target, 
 });
 
 test('F07/F08 latest request-local owner factories use captured retrieval and independent receipt; missing proof cannot disclose',async()=>{
- const listRaw=[{id:'VENDOR-01',private:'canary'},{id:'VENDOR-02'}],observedAt=f.po.observedAt,providerScope={tenant:'T',environment:'test',providerAccount:'A',outletId:'O'};
- const independent={customer:{rawDigest:fingerprint(customerRaw),sourceRevision:'CUSTOMER-R1',observedAt,complete:true},list:{rawDigest:fingerprint(listRaw),observation:{available:true,complete:true,scope:providerScope,sourceRef:scope.sourceRef,sourceRevision:'LIST-R1',observedAt,evidenceRef:'LIST-PROOF',rows:listRaw.map((r,i)=>({providerId:r.id,poId:'000'+(i+1),supplierId:'0002',outletId:'O',scope:providerScope,status:i?'CANCELLED':'OPEN',sourceRevision:'PO-R'+(i+1),observedAt,evidenceRef:'ROW-'+i,mappingVerified:true}))}}};
- let number=0,deny=false,missing=false;const readers=[],paths=[],projectionCalls=[];
- const security={bindRequest(req){const a={binding:'fixture-'+(++number),scope};let projected=null;return {authorize:async(r,q)=>r!==req||deny&&q.phase==='disclose'?null:q.phase==='disclose'&&q.operation==='customer.read'&&!projected?null:a,authorizeProjection:async q=>{projectionCalls.push(q);projected=q;return q.authority.binding===a.binding&&q.verified===true&&q.data.customerId==='C'},getFailure:()=>deny?'DENIED':null}}};
+ const listRaw=[{id:'VENDOR-01',private:'canary'},{id:'VENDOR-02'}],observedAt=new Date().toISOString(),providerScope={tenant:'T',environment:'test',providerAccount:'A',outletId:'O'};
+ const independent={customer:{rawDigest:fingerprint(customerRaw),sourceRevision:'CUSTOMER-R1',observedAt:f.po.observedAt,complete:true},list:{rawDigest:fingerprint(listRaw),observation:{available:true,complete:true,scope:providerScope,sourceRef:scope.sourceRef,sourceRevision:'LIST-R1',observedAt,evidenceRef:'LIST-PROOF',rows:listRaw.map((r,i)=>({providerId:r.id,poId:'000'+(i+1),supplierId:'0002',outletId:'O',scope:providerScope,status:i?'CANCELLED':'OPEN',sourceRevision:'PO-R'+(i+1),observedAt,evidenceRef:'ROW-'+i,mappingVerified:true}))}}};
+ let number=0,deny=false,missing=false,withdraw=false,withdrawn=false,closed=0,guardCalls=0;const readers=[],paths=[],projectionCalls=[];
+ const security={bindRequest(req){const a={binding:'fixture-'+(++number),scope};let projected=null;return {authorize:async(r,q)=>{if(r!==req||deny&&q.phase==='disclose')return null;if(q.phase==='disclose'&&!projected)return null;if(q.phase==='disclose'&&withdraw)withdrawn=true;return a},authorizeProjection:async q=>{projectionCalls.push(q);projected=q;return q.authority.binding===a.binding&&q.verified===true&&(q.operation==='customer.read'?q.data.customerId==='C':q.operation==='purchaseOrder.list'?q.data.every(p=>p.outletId==='O'):q.data.poId==='0001')},getFailure:()=>deny?'DENIED':null}}};
  const requestDomains={createAdapters({authorizeProjection,readRetrievalReceipt}){
   readers.push(readRetrievalReceipt);
   const observation=createJanuaryOrderObservation({fingerprint,clock,maxAgeMs:120000,readReceipt:async q=>{
@@ -86,21 +86,30 @@ test('F07/F08 latest request-local owner factories use captured retrieval and in
     return {verified:true,operation:'customer.read',input:{id:'C'},scope,...expected};
   },resolveCanonical:async q=>q.type==='customer'&&q.providerId==='REMOTE-C'?{verified:true,type:'customer',providerId:'REMOTE-C',canonicalId:'C',scope}:null,readSaleLines:async()=>null});
   const customer=createJanuaryOrderEvidenceForRequest({requestAuthority:{authorizeProjection},fingerprint,readObservation:observation,readMapping:async q=>q.canonicalId==='C'?{verified:true,scope,canonicalId:'C',providerId:'REMOTE-C'}:null});
-  const purchase=createPurchaseOrderReceiptEvidence({fingerprint,clock,maxObservationAgeMs:120000,readMapping:async()=>null,readObservation:async()=>null,readListObservation:async q=>{
-    if(missing)return null;const expected=independent.list;const receipt=readRetrievalReceipt({operation:q.operation,input:q.input,scope:q.authority.scope,rawDigest:expected.rawDigest});
-    if(!receipt||receipt.binding!==q.authority.binding||receipt.attemptedPathDigests.length!==1)return null;
-    return {verified:true,operation:q.operation,input:{},binding:receipt.binding,scope,...expected};
+  const purchase=createPurchaseOrderReceiptEvidenceForRequest({authorizeProjection,readRetrievalReceipt,fingerprint,clock:Date.now,maxObservationAgeMs:120000,readMapping:async q=>q.canonicalId==='0001'?{verified:true,operation:q.operation,canonicalId:'0001',providerId:'VENDOR-PO',providerAccount:'A',supplierId:'0002',sourceRevision:'R1',evidenceRef:'MAP',scope,revision:scope.revision}:null,readObservation:async q=>{
+    if(missing||withdrawn)return null;
+    const detail=q.operation==='purchaseOrder.read',v=structuredClone(detail?f.po:f.deliveries);
+    v.observedAt=observedAt;
+    const rawDigest=fingerprint(detail?poRaw:receiptRaw);
+    return {verified:true,operation:q.operation,canonicalId:'0001',providerId:'VENDOR-PO',rawDigest,binding:q.authority.binding,scope,mappingEvidenceRef:'MAP',observation:v};
+  },readListObservation:async q=>{
+    if(missing||withdrawn)return null;const expected=independent.list;
+    return {verified:true,operation:q.operation,input:{},binding:q.authority.binding,scope,...expected};
   }});
-  return {admissions:{...customer.admissions,...purchase.admissions},mappings:{...customer.mappings,...purchase.mappings}};
+  return {admissions:{...customer.admissions,...purchase.admissions},mappings:{...customer.mappings,...purchase.mappings},confirmDisclosure:async q=>{if(q.operation.startsWith('purchaseOrder.')){guardCalls++;return purchase.confirmDisclosure(q)}return q.operation==='customer.read'},close:()=>{closed++;purchase.close()}};
  }};
- const handler=createAlphaProtectedReadHandler({enabled:true,authority:security,readSessionToken:()=>null,requestDomains,composition:{createCatalogAlphaLookup:()=>({getLookup:async()=>null,admit:async()=>null}),createCatalogAlphaTargetMapping:()=>async()=>null,readCurrent:async()=>null,readMapping:async()=>null,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection:()=>async()=>null,readObservation:async()=>null},provider:{domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{assert.equal(opts.method,'GET');const p=url.split('.app')[1];paths.push(p);if(p==='/api/2.0/customers/REMOTE-C')return new Response(JSON.stringify(customerRaw));if(p.includes('/purchase_orders'))return new Response(JSON.stringify({data:listRaw}));throw Error('Unexpected path')}}}});
+ const handler=createAlphaProtectedReadHandler({enabled:true,authority:security,readSessionToken:()=>null,requestDomains,composition:{createCatalogAlphaLookup:()=>({getLookup:async()=>null,admit:async()=>null}),createCatalogAlphaTargetMapping:()=>async()=>null,readCurrent:async()=>null,readMapping:async()=>null,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection:()=>async()=>null,readObservation:async()=>null},provider:{domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{assert.equal(opts.method,'GET');const p=url.split('.app')[1];paths.push(p);if(p==='/api/2.0/customers/REMOTE-C')return new Response(JSON.stringify(customerRaw));if(p==='/api/2026-04/purchase_orders/VENDOR-PO')return new Response(JSON.stringify({data:poHeader}));if(p.includes('/purchase_orders/VENDOR-PO/line_items'))return new Response(JSON.stringify({data:poLines}));if(p.includes('/deliveries/D01/line_items'))return new Response(JSON.stringify({data:deliveries[0].lines}));if(p.includes('/deliveries?'))return new Response(JSON.stringify({data:deliveries.map(d=>d.raw)}));if(p.includes('/purchase_orders'))return new Response(JSON.stringify({data:listRaw}));throw Error('Unexpected path')}}}});
  const server=createServer(handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  try{
   const base='http://127.0.0.1:'+server.address().port+'/api/hc/v1';
   let r=await fetch(base+'/customers/C');assert.equal(r.status,200);assert.equal((await r.json()).data.customerId,'C');assert.equal(projectionCalls.length,1);
   r=await fetch(base+'/purchase-orders');assert.equal(r.status,200);const list=await r.json();assert.deepEqual(list.data.map(x=>x.poId),['0001','0002']);assert.doesNotMatch(JSON.stringify(list),/VENDOR|canary|LIST-PROOF/);
+  r=await fetch(base+'/purchase-orders/0001');assert.equal(r.status,200);assert.equal((await r.json()).data.lines[0].received,'2');
+  r=await fetch(base+'/purchase-orders/0001/receipts');assert.equal(r.status,200);assert.equal((await r.json()).data.deliveries[0].lines[0].poLineId,'L01');
+  assert.equal(guardCalls,3);
+  withdraw=true;r=await fetch(base+'/purchase-orders/0001');assert.equal(r.status,503);assert.equal((await r.json()).data,undefined);assert.equal(guardCalls,4);withdraw=false;withdrawn=false;
   missing=true;r=await fetch(base+'/customers/C');assert.equal(r.status,503);r=await fetch(base+'/purchase-orders');assert.equal(r.status,503);
   missing=false;deny=true;r=await fetch(base+'/purchase-orders');assert.equal(r.status,403);
-  assert.ok(readers.every(read=>read({operation:'customer.read',input:{id:'C'},scope,rawDigest:independent.customer.rawDigest})===null));
+  assert.equal(closed,number);assert.ok(readers.every(read=>read({operation:'customer.read',input:{id:'C'},scope,rawDigest:independent.customer.rawDigest})===null));
  }finally{await new Promise(resolve=>server.close(resolve))}
 });

@@ -76,7 +76,7 @@ export function createAlphaProtectedReadHandler({enabled=false,environment='test
  if(requestDomains!==undefined&&(typeof requestDomains?.createAdapters!=='function'||Object.keys(composition.domainAdapters?.admissions??{}).length||Object.keys(composition.domainAdapters?.mappings??{}).length))throw TypeError('Exclusive request-local domain registration required');
  const deps=Object.freeze({...composition});
  return async(req,res)=>{
-  let handler,evidence,retrieval;
+  let handler,evidence,retrieval,domain;
   try{
    try{
    const token=await readSessionToken(req);
@@ -91,10 +91,12 @@ export function createAlphaProtectedReadHandler({enabled=false,environment='test
    if(catalogProofIndex&&(!guard||typeof guard.readObservation!=='function'||typeof guard.confirmDisclosure!=='function'))return unavailable(res);
    if(classifyActivity&&typeof bound.completeActivity!=='function')return unavailable(res);
    if(requestDomains)retrieval=createAlphaReadReceipt();
-   const domainAdapters=requestDomains?requestDomains.createAdapters({authorizeProjection:bound.authorizeProjection,readRetrievalReceipt:retrieval.read}):deps.domainAdapters;
-   handler=createAlphaReadComposition({...deps,domainAdapters,...(retrieval?{captureRetrieval:retrieval.capture}:{}),...(evidence?{inventoryProjection:{...deps.inventoryProjection,readObservation:evidence.readObservation}}:{}),...(classifyActivity?{completeActivity:async q=>{const legitimate=await classifyActivity(req,{operation:q.operation,input:q.input});if(legitimate===false)return true;if(legitimate!==true)return false;return bound.completeActivity()}}:{}),...(guard?{catalogProduct:{...deps.catalogProduct,readObservation:guard.readObservation}}:{}),...((guard||evidence)?{confirmDisclosure:q=>q.operation==='product.read'&&guard?guard.confirmDisclosure(q):q.operation==='inventory.read'&&evidence?evidence.confirmDisclosure(q):true}:{}),environment,authorize:bound.authorize,authorizeProjection:bound.authorizeProjection,authorityFailure:bound.getFailure});
+   domain=requestDomains?requestDomains.createAdapters({authorizeProjection:bound.authorizeProjection,readRetrievalReceipt:retrieval.read}):null;
+   if(requestDomains&&(!domain||typeof domain.confirmDisclosure!=='function'||typeof domain.close!=='function'))return unavailable(res);
+   const domainAdapters=domain?{admissions:domain.admissions,mappings:domain.mappings}:deps.domainAdapters;
+   handler=createAlphaReadComposition({...deps,domainAdapters,...(retrieval?{captureRetrieval:retrieval.capture}:{}),...(evidence?{inventoryProjection:{...deps.inventoryProjection,readObservation:evidence.readObservation}}:{}),...(classifyActivity?{completeActivity:async q=>{const legitimate=await classifyActivity(req,{operation:q.operation,input:q.input});if(legitimate===false)return true;if(legitimate!==true)return false;return bound.completeActivity()}}:{}),...(guard?{catalogProduct:{...deps.catalogProduct,readObservation:guard.readObservation}}:{}),...((guard||evidence||domain)?{confirmDisclosure:q=>q.operation==='product.read'&&guard?guard.confirmDisclosure(q):q.operation==='inventory.read'&&evidence?evidence.confirmDisclosure(q):domain&&Object.hasOwn(domainAdapters.admissions,q.operation)?domain.confirmDisclosure(q):true}:{}),environment,authorize:bound.authorize,authorizeProjection:bound.authorizeProjection,authorityFailure:bound.getFailure});
    }catch{return unavailable(res)}
    return await handler(req,res);
-  }finally{retrieval?.close();evidence?.close?.()}
+  }finally{try{domain?.close?.()}finally{try{retrieval?.close()}finally{evidence?.close?.()}}}
  };
 }

@@ -71,7 +71,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 9784255cbdc78a10d0a404f6c975299d3ed922cd
+          ref: 62c156cadc5911f4f73d408afa3125cb343f42f8
           path: .purchasing-source
           persist-credentials: false
       - name: Verify exact Customer and Purchasing source blobs
@@ -79,8 +79,8 @@ jobs:
           test "$(git -C .customer-source rev-parse HEAD)" = 6214583fa7453848839a4a2c711922f71c8ab962
           test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderEvidence.js)" = ffb1f011f4614fe2f6155f9929859f703b91d528
           test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderObservation.js)" = 1a656fbc0ff9bff7eb59985640ad936b94947ed4
-          test "$(git -C .purchasing-source rev-parse HEAD)" = 9784255cbdc78a10d0a404f6c975299d3ed922cd
-          test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = 4fef51ce4790d61022793110b4f706ff3eb2ea9e
+          test "$(git -C .purchasing-source rev-parse HEAD)" = 62c156cadc5911f4f73d408afa3125cb343f42f8
+          test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = 68a28f16f641e97f9167dfcce49065e6998ce615
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
-      - name: Focused Catalog lifecycle and manifest pointer
-        run: node --test tests/alpha-catalog-lifecycle.test.mjs
+      - name: Focused request-bound domain owner bridge
+        run: node --test tests/alpha-domain-owner-read.test.mjs
