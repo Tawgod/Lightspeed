@@ -31,6 +31,21 @@ export function createPostgresRemoteWriterStore({pool,schema='hc_shared_writer'}
  const tx=async fn=>{const c=await pool.connect();try{await c.query('BEGIN');const r=await fn(c);await c.query('COMMIT');return r}catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}};
  const audit=(c,m,stage,detail={})=>c.query('INSERT INTO '+t('audit')+'(record) VALUES($1::jsonb)',[JSON.stringify({tenant:m.tenant,key:m.key,digest:m.digest,stage,...detail})]);
  const no=()=>Object.assign(Error('Reservation conflict'),{code:'HC_WRITER_CONFLICT'});
+ // Only the trusted caller derives the M8 persistence/approval digests from the
+ // immutable original; verify the exact locked ledger row atomically with the ack.
+ async function recordAck({command,digest:executionDigest,eventId,providerId,planDigest,persistenceDigest,approvalDigest}={},bound){
+  if(!literal(command?.tenant)||!key(command.key)||!digest(executionDigest)||!digest(planDigest)||!uuid(eventId)||!uuid(providerId)||hash(command)!==executionDigest||bound&&(!digest(persistenceDigest)||!digest(approvalDigest)))return false;
+  const a={executionDigest,eventId,providerId,planDigest};
+  return tx(async c=>{
+   const params=[command.tenant,command.key,eventId];
+   const current=(await c.query('SELECT * FROM '+t('commands')+" WHERE tenant=$1 AND key=$2 AND event_id=$3::uuid AND state IN ('dispatching','unknown') FOR UPDATE",params)).rows[0];
+   if(!current||bound&&(current.digest!==persistenceDigest||current.approval_digest!==approvalDigest)||current.target_identity!==tuple(['target',command.target.productId,command.target.variantId])||current.predecessor!==command.predecessor)return false;
+   if(current.acknowledgement)return exact(current.acknowledgement,Object.keys(a))&&Object.keys(a).every(k=>current.acknowledgement[k]===a[k]);
+   const r=await c.query('UPDATE '+t('commands')+' SET acknowledgement=$4::jsonb WHERE tenant=$1 AND key=$2 AND event_id=$3::uuid',[...params,JSON.stringify(a)]);
+   if(r.rowCount!==1)throw Error('Acknowledgement not stored');
+   await audit(c,{tenant:command.tenant,key:command.key,digest:current.digest},'acknowledged',{eventId});return true;
+  });
+ }
  return Object.freeze({
  async reserve(m){
   const params=meta(m),k=parseKeys(m.keys);
@@ -77,19 +92,17 @@ export function createPostgresRemoteWriterStore({pool,schema='hc_shared_writer'}
   });
  },
  appendAudit:m=>{meta(m);if(!literal(m.stage))throw TypeError('Invalid audit stage');return audit(pool,m,m.stage)},
- // The acknowledgement stores only the vendor-assigned ID and execution
- // correlation; it is NOT independent proof or a permission to disclose.
- async recordAcknowledgement({command,digest:executionDigest,eventId,providerId,planDigest}={}){
-  if(!literal(command?.tenant)||!key(command.key)||!digest(executionDigest)||!digest(planDigest)||!uuid(eventId)||!uuid(providerId)||hash(command)!==executionDigest)return false;
-  const a={executionDigest,eventId,providerId,planDigest};
-  return tx(async c=>{
-   const current=(await c.query('SELECT * FROM '+t('commands')+" WHERE tenant=$1 AND key=$2 AND event_id=$3::uuid AND state IN ('dispatching','unknown') FOR UPDATE",[command.tenant,command.key,eventId])).rows[0];
-   if(!current||current.target_identity!==tuple(['target',command.target.productId,command.target.variantId])||current.predecessor!==command.predecessor)return false;
-   if(current.acknowledgement)return Object.keys(a).every(k=>current.acknowledgement[k]===a[k]);
-   const r=await c.query('UPDATE '+t('commands')+' SET acknowledgement=$4::jsonb WHERE tenant=$1 AND key=$2 AND event_id=$3::uuid',[command.tenant,command.key,eventId,JSON.stringify(a)]);
-   if(r.rowCount!==1)throw Error('Acknowledgement not stored');
-   await audit(c,{tenant:command.tenant,key:command.key,digest:current.digest},'acknowledged',{eventId});return true;
-  });
+ // Legacy fixture acknowledgement retained for accepted isolated regression.
+ // Actual authorized Catalog writer uses the bound methods exclusively.
+ async recordAcknowledgement(q={}){return recordAck(q,false)},
+ async recordBoundAcknowledgement(q={}){return recordAck(q,true)},
+ async readBoundAcknowledgement({command,digest:executionDigest,eventId,persistenceDigest,approvalDigest}={}){
+  if(!literal(command?.tenant)||!key(command.key)||!digest(executionDigest)||!digest(persistenceDigest)||!digest(approvalDigest)||!uuid(eventId)||hash(command)!==executionDigest)return null;
+  const r=(await pool.query('SELECT acknowledgement,target_identity,predecessor FROM '+t('commands')+" WHERE tenant=$1 AND key=$2 AND event_id=$3::uuid AND digest=$4 AND approval_digest=$5 AND state IN ('dispatching','unknown')",[command.tenant,command.key,eventId,persistenceDigest,approvalDigest])).rows[0];
+  if(!r||r.target_identity!==tuple(['target',command.target.productId,command.target.variantId])||r.predecessor!==command.predecessor)return null;
+  const a=r.acknowledgement;
+  if(a===null)return {state:'absent'};
+  return exact(a,['executionDigest','eventId','providerId','planDigest'])&&a.executionDigest===executionDigest&&a.eventId===eventId&&uuid(a.providerId)&&digest(a.planDigest)?{state:'acknowledged',acknowledgement:{...a}}:null;
  },
  async readAcknowledgement({command,digest:executionDigest,eventId}={}){
   if(!literal(command?.tenant)||!key(command.key)||!digest(executionDigest)||!uuid(eventId)||hash(command)!==executionDigest)return null;
