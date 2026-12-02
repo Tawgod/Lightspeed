@@ -206,3 +206,31 @@ test('R3 actual server authority composition denies current legacy inspection/ef
  assert.equal(calls,0);assert.equal((await f.counts()).commands,0);assert.equal(pins,1);assert.equal(loads,1);
  assert.equal((await createAuthorizedCatalogWriter()()).state,'undisclosed');
 }));
+
+import {createOperationalPostgresCatalogOriginals} from '../services/lightspeed/postgresCatalogOriginals.mjs';
+import {deriveOperationalCatalogIntentM12} from '../.restoration-catalog-source/services/lightspeed/productCatalogAdapterM12.js';
+test('operational original admission is immutable and profile-separated even when raw name-only digest matches legacy',()=>withOperationalLedger(async f=>{
+ const auth=[];const options={pool:f.pool,schema:f.schema,tenant,clock:()=>now,authorize:q=>{auth.push(q);return q.actor.id===actor.id}};
+ const legacy=createPostgresCatalogOriginals(options);
+ const operational=()=>createOperationalPostgresCatalogOriginals({...options,deriveIntent:deriveOperationalCatalogIntentM12});
+ function make(key,desired){
+  const req=request(target(),desired,key),e=evidence(update.snapshot),d=deriveOperationalCatalogIntentM12({tenant,actor,request:req,evidence:e});
+  return {request:req,evidence:e,actor,approval:{reference:'review-fixture',executionDigest:hash(d.execution),reviewerId:'91002',expiresAt:2100000}};
+ }
+ const old=make(a,{name:'Renamed'});
+ assert.equal(hash(deriveCatalogIntentM12({tenant,actor,request:old.request,evidence:old.evidence}).execution),old.approval.executionDigest);
+ assert.equal((await legacy.stage({context,actor,original:old})).state,'verified');
+ assert.equal(await operational().readOriginal({tenant,key:a,actor}),null);
+ assert.equal((await operational().stage({context,actor,original:old})).state,'conflict');
+ const next=make(b,{name:'Renamed'});assert.equal((await operational().stage({context,actor,original:next})).state,'verified');
+ assert.equal((await operational().stage({context,actor,original:next})).state,'verified');
+ assert.deepEqual(await operational().readOriginal({tenant,key:b,actor}),next);
+ assert.equal(await legacy.readOriginal({tenant,key:b,actor}),null);
+ assert.equal((await legacy.stage({context,actor,original:next})).state,'conflict');
+ const price=make('request-004',{retail:'12.50'});assert.equal((await operational().stage({context,actor,original:price})).state,'verified');
+ assert.deepEqual(await operational().readOriginal({tenant,key:'request-004',actor}),price);
+ const forged=createOperationalPostgresCatalogOriginals({...options,deriveIntent:deriveCatalogIntentM12});
+ assert.equal((await forged.stage({context,actor,original:old})).state,'undisclosed');
+ assert.ok(auth.some(q=>q.stage==='read-disclose'&&q.derivationProfile==='hc.catalog.operational/1'&&/^[a-f0-9]{64}$/.test(q.sourceDigest)));
+ assert.equal((await f.pool.query('SELECT count(*)::int AS n FROM '+f.schema+'.catalog_originals')).rows[0].n,3);
+}));
