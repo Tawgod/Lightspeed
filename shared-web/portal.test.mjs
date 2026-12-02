@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPortalServer,portalConfig,routes} from './portal.mjs';
 import http from 'node:http';
+// Exact fixed shell script may appear once, never user/owner supplied markup.
+const verifyShellScript=async response=>{const html=await response.text();const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.equal(scripts.length,1);assert.ok(response.headers.get('content-security-policy').includes("'sha256-"+createHash('sha256').update(scripts[0][1]).digest('base64')+"'"));return {html,script:scripts[0][1],withoutScript:html.replace(scripts[0][0],'')};};
 
 test('explicit fixture mode and origin/base validation',()=>{
  assert.throws(()=>portalConfig({publicOrigin:'https://example.invalid'}));
@@ -38,7 +40,7 @@ for(const [basePath,publicOrigin] of [['/HobbyCorner','https://timcorp-preview.i
   });
   await t.test('sample filtering and safe output',async()=>{
    const filtered=await(await get(basePath+'/tools/product-manager/?q=000123')).text();assert.match(filtered,/000123/);assert.doesNotMatch(filtered,/000124/);
-   const escaped=await(await get(basePath+'/tools/product-manager/?q=%3Cscript%3E')).text();assert.match(escaped,/&lt;script&gt;/);assert.doesNotMatch(escaped,/<script>/);
+   const escaped=await verifyShellScript(await get(basePath+'/tools/product-manager/?q=%3Cscript%3E'));const clean=await verifyShellScript(await get(basePath+'/tools/product-manager/'));assert.equal(escaped.script,clean.script);assert.match(escaped.html,/&lt;script&gt;/);assert.doesNotMatch(escaped.withoutScript,/<script>/);
    const response=await get(basePath+'/');assert.equal(response.headers.get('cache-control'),'no-store');assert.match(response.headers.get('content-security-policy'),/default-src 'none'/);
   });
  });
@@ -58,8 +60,8 @@ for(const basePath of ['/HobbyCorner','']){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const get=(path,options)=>fetch('http://127.0.0.1:'+server.address().port+basePath+path,options);
-  const product=await(await get('/tools/product-manager/')).text();
-  assert.match(product,/000099/);assert.match(product,/&lt;script&gt;/);assert.doesNotMatch(product,/<script>|changed after mount|Demo paint/);
+  const {html:product,script:productScript,withoutScript}=await verifyShellScript(await get('/tools/product-manager/'));const home=await verifyShellScript(await get('/'));assert.equal(productScript,home.script);
+  assert.match(product,/000099/);assert.match(product,/&lt;script&gt;/);assert.doesNotMatch(withoutScript,/<script>|changed after mount|Demo paint/);
   const response=await get('/downloads/');assert.equal(response.status,200);
   const html=await response.text();assert.match(html,/Download Chrome Addon/);assert.match(html,/<button disabled>Download Chrome Addon/);assert.match(html,/No approved installation package/);
   for(const method of ['GET','HEAD','POST']){
