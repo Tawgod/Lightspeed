@@ -1,6 +1,7 @@
 // Durable implementation of the existing M7/M8 remote store port. No migration on import.
 // Verified successor reservation transfer is restricted to the same exact target and
 // receipt revision. Unknown/blocked/dispatching commands never release their keys.
+import {fingerprintLightspeedPayload as hash} from './idempotency.js';
 const literal=x=>typeof x==='string'&&x.length>0&&x.length<=512&&x.trim()===x&&!/[\x00-\x1f\x7f]/.test(x);
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -79,7 +80,7 @@ export function createPostgresRemoteWriterStore({pool,schema='hc_shared_writer'}
  // The acknowledgement stores only the vendor-assigned ID and execution
  // correlation; it is NOT independent proof or a permission to disclose.
  async recordAcknowledgement({command,digest:executionDigest,eventId,providerId,planDigest}={}){
-  if(!literal(command?.tenant)||!key(command.key)||!digest(executionDigest)||!digest(planDigest)||!uuid(eventId)||!uuid(providerId))return false;
+  if(!literal(command?.tenant)||!key(command.key)||!digest(executionDigest)||!digest(planDigest)||!uuid(eventId)||!uuid(providerId)||hash(command)!==executionDigest)return false;
   const a={executionDigest,eventId,providerId,planDigest};
   return tx(async c=>{
    const current=(await c.query('SELECT * FROM '+t('commands')+" WHERE tenant=$1 AND key=$2 AND event_id=$3::uuid AND state IN ('dispatching','unknown') FOR UPDATE",[command.tenant,command.key,eventId])).rows[0];
@@ -91,7 +92,7 @@ export function createPostgresRemoteWriterStore({pool,schema='hc_shared_writer'}
   });
  },
  async readAcknowledgement({command,digest:executionDigest,eventId}={}){
-  if(!literal(command?.tenant)||!key(command.key)||!digest(executionDigest)||!uuid(eventId))return null;
+  if(!literal(command?.tenant)||!key(command.key)||!digest(executionDigest)||!uuid(eventId)||hash(command)!==executionDigest)return null;
   const r=(await pool.query('SELECT acknowledgement,target_identity,predecessor FROM '+t('commands')+' WHERE tenant=$1 AND key=$2 AND event_id=$3::uuid',[command.tenant,command.key,eventId])).rows[0];
   const a=r?.acknowledgement;return a&&r.target_identity===tuple(['target',command.target.productId,command.target.variantId])&&r.predecessor===command.predecessor&&a.executionDigest===executionDigest&&a.eventId===eventId?{...a}:null;
  }
