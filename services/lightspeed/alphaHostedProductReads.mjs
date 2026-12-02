@@ -30,7 +30,7 @@ export async function startCoreHostedProductReads({enabled=false,environment='te
   const handler=createAlphaPrivateHost({enabled:true,environment:'test',bindings,session:owner.session,browserSession:owner.browserSession,protectedRead,admitTool,renderTool});
   if(await verifyCommissioning(facts)!==true)throw Error('Commissioning withdrawn');
   server=createServer(async(req,res)=>{
-   if(req.url==='/healthz'&&req.method==='GET')return reply(res,ready?200:503,ready?'ready':'unavailable');
+   if(req.url==='/healthz'&&req.method==='GET'){let current=false;try{current=ready&&await verifyCommissioning(facts)===true}catch{}return reply(res,current?200:503,current?'ready':'unavailable');}
    if(!ready)return reply(res,503,'unavailable');
    return handler(req,res);
   });
