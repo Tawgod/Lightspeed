@@ -82,3 +82,38 @@ test('R1/R2 private shared PIN login and real protected product/reference HTTP, 
 });
 
 test('Hosted release is disabled by default, rejects wrong project and unreviewed startup before session construction',async()=>{assert.equal(await startCoreHostedProductReads(),null);await assert.rejects(startCoreHostedProductReads({enabled:true,environment:'production'}));await assert.rejects(startCoreHostedProductReads({enabled:true,deployment:{projectId:'wrong'}}));});
+
+test('exact static Web presentation: root and prefix, passive lease and withdrawal',async()=>{
+ const {createAlphaPrivateHost,createAlphaPrivateBindings}=await import('../services/lightspeed/alphaPrivateHost.mjs');
+ for(const basePath of ['', '/HobbyCorner']){
+  let admitted=true,leaseCurrent=true,renderCount=0,reads=0,activity=0,permitted=true,withdraw=null;
+  const bindings=createAlphaPrivateBindings({origin:'https://private.invalid',basePath,tenant:'fixture',audience:'tools',admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null});
+  const session={beginRequest:()=>({status:'AUTHENTICATED',checkCurrent:()=>leaseCurrent?'CURRENT':'NOT_VERIFIED',completeActivity:()=>{activity++;return true}})};
+  const browserSession={login:()=>{},status:()=>{},logout:()=>{},listProfiles:()=>{},readSessionToken:req=>req.headers.cookie?'fixture':null};
+  const dependencies={enabled:true,bindings,session,browserSession,protectedRead:()=>{reads++},admitTool:({tool})=>permitted&&tool==='products',renderTool:()=>{}};
+  const paths=['/','/private.css','/login.js','/tools/product-manager/mount.js','/tools/product-manager/assets/operational/page.css','/tools/product-scanner/mount.js'];
+  const presentation={paths,render:({path,tool})=>{renderCount++;assert.equal(tool,path.startsWith('/tools/')?'products':null);if(withdraw==='host')admitted=false;if(withdraw==='lease')leaseCurrent=false;return 'static '+path}};
+  const host=createAlphaPrivateHost({...dependencies,presentation});
+  const call=async(path,{cookie,method='GET',origin}={})=>{
+   const req={url:basePath+path,method,headers:{host:'private.invalid',...(cookie?{cookie}:{}),...(origin?{origin}:{})}};
+   let status,body,headers;const res={writeHead(s,h){status=s;headers=h;this.headersSent=true},end(b){body=b}};
+   await host(req,res);assert.equal(req.url,basePath+path);return {status,body,headers};
+  };
+  assert.equal((await call('/')).status,200);
+  assert.equal((await call('/private.css')).headers['Content-Type'],'text/css; charset=utf-8');
+  assert.equal((await call('/login.js',{method:'POST'})).status,405);
+  assert.equal((await call('/tools/product-manager/mount.js')).status,401);
+  assert.equal((await call('/tools/product-manager/mount.js',{cookie:'fixture'})).status,200);
+  assert.equal((await call('/tools/product-manager/assets/operational/page.css',{cookie:'fixture'})).status,200);
+  assert.equal((await call('/tools/product-scanner/mount.js',{cookie:'fixture'})).status,403);
+  permitted=false;assert.equal((await call('/tools/product-manager/mount.js',{cookie:'fixture'})).status,403);permitted=true;
+  const before=renderCount;
+  for(const p of ['/tools/product-manager/assets/unlisted.js','/login.js?x=1','/tools/product-manager/assets/../mount.js','/tools/product-manager/assets/%2e%2e/mount.js'])assert.ok([403,404].includes((await call(p,{cookie:'fixture'})).status),p);
+  assert.equal((await call('/',{origin:'https://other.invalid'})).status,403);assert.equal(renderCount,before);
+  withdraw='lease';assert.equal((await call('/tools/product-manager/mount.js',{cookie:'fixture'})).status,503);leaseCurrent=true;
+  withdraw='host';assert.equal((await call('/')).status,503);assert.equal((await call('/')).status,403);
+  assert.equal(activity,0);assert.equal(reads,0);
+  assert.throws(()=>createAlphaPrivateHost({...dependencies,presentation:{paths:['/tools/product-manager/api/hc/v1/products/P'],render:()=>''}}));
+  assert.throws(()=>createAlphaPrivateHost({...dependencies,presentation:{paths:['/','/'],render:()=>''}}));
+ }
+});
