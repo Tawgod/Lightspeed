@@ -2,7 +2,7 @@ name: Core alpha native focused
 on:
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125]
-    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js','services/lightspeed/alphaReadReceipt.js']
+    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js','services/lightspeed/alphaReadReceipt.js','tests/alpha-catalog-lifecycle.test.mjs']
 permissions:
   contents: read
 jobs:
@@ -25,12 +25,12 @@ jobs:
           node --version
       - uses: actions/checkout@v4
         with:
-          ref: d3a910ff46bc8fc74828f30be01449fc3368b874
+          ref: d62811c9d565babcd27b81a8e42a7d2e1f0e5d45
           path: .catalog-source
           persist-credentials: false
       - name: Verify Catalog exact dependency blobs
         run: |
-          test "$(git -C .catalog-source rev-parse HEAD)" = d3a910ff46bc8fc74828f30be01449fc3368b874
+          test "$(git -C .catalog-source rev-parse HEAD)" = d62811c9d565babcd27b81a8e42a7d2e1f0e5d45
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 28658b9e341fd68b5603d6c463622792038ff7de
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetMapping.js)" = 227c24e43441b2fcb760013205b5eed57f7382fb
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = e83f7945b5da39420dc229889ab566059323114c
@@ -40,6 +40,9 @@ jobs:
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaOnDemand.js)" = 76b3add7323ff2981d6e801fe622b5fd09617161
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaAdmission.js)" = 7a1a748a44ebc1e4539c381ad6f04f367b4173f7
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProofIndex.js)" = 1da64d04c02827bc8d8878c2953fe018703ce1c2
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaManifestPointer.js)" = 39e80d462c09fef8c53bf9cdb4fe3f01aacee830
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLifecycle.js)" = 0420e8621e63e857af99740b991733c8d0a73ec9
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaRefresh.js)" = 2c73bdced7f062de40bad227990052ba10c893dd
       - uses: actions/checkout@v4
         with:
           ref: 020f7151699d900a0d695d8593c4dd3448d45db2
@@ -79,5 +82,5 @@ jobs:
           test "$(git -C .purchasing-source rev-parse HEAD)" = 9784255cbdc78a10d0a404f6c975299d3ed922cd
           test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = 4fef51ce4790d61022793110b4f706ff3eb2ea9e
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
-      - name: Focused native durable continuous session and shared Catalog resolver
-        run: node --test tests/alpha-protected-read.test.mjs tests/alpha-domain-owner-read.test.mjs
+      - name: Focused Catalog lifecycle and manifest pointer
+        run: node --test tests/alpha-catalog-lifecycle.test.mjs

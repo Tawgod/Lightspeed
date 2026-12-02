@@ -33,7 +33,7 @@ jobs:
           node-version: 22
       - uses: actions/checkout@v4
         with:
-          ref: 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
+          ref: 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
           path: .inventory-source
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -44,11 +44,12 @@ jobs:
       - name: Verify exact owner modules and frozen transaction dependencies
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git -C .inventory-source rev-parse HEAD)" = 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
+          test "$(git -C .inventory-source rev-parse HEAD)" = 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
           test "$(git -C .journal-security-source rev-parse HEAD)" = ee4e417fcfc1ae4358b0e256ccd8a8dee9073ecd
           test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryJournal.js)" = 18b3f3c7030914e2a8122e88459200544d7be5c4
           test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryCheckpoint.js)" = be9857ee367b110f306854caf1e9287befe924cc
           test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryCount.js)" = c0804db913288fc8712d0d6165ed86265ac4a80e
+          test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryCheckpointParts.js)" = 4f7a428a1fbecbfe7377b4ac6d9f8616de457e52
           for f in domainAdapterM10.js authorizationM8.js localTransactionM7.js localTransactionM8Internal.js idempotency.js; do
             test "$(git hash-object services/lightspeed/$f)" = "$(git -C .inventory-source hash-object services/lightspeed/$f)"
           done
