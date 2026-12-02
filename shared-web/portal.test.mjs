@@ -111,3 +111,22 @@ test('three version retention model sorts numerically, generates versioned filen
  assert.ok(Object.isFrozen(rows)&&Object.isFrozen(rows[0]));
  for(const entries of [[release,release],[release,{...older,version:'0.0.3.0'}],[release,{...older,sha256:release.sha256}],[{...release,version:'../1'}],[{...release,version:'0.0.65536'}],[release,older,oldest,release]])assert.throws(()=>validateDownloadHistory(entries));
 });
+
+import {createPreviewServer,reviewedTimeclockMounts,timeclockSourceRevision} from './preview-entry.mjs';
+test('owner Timeclock fixture composition pins both exact artifacts and rejects live mode',()=>{
+ const mounts=reviewedTimeclockMounts();assert.deepEqual(mounts.map(x=>x.routeId),['timeclock','attendance']);assert.ok(mounts.every(x=>x.sourceRevision===timeclockSourceRevision));
+ assert.throws(()=>createPreviewServer({fixtureOnly:false}));
+});
+for(const basePath of ['/HobbyCorner','']){
+ test('Timeclock owner artifacts mount on '+(basePath||'/'),async t=>{
+  const server=createPreviewServer({publicOrigin:'https://example.invalid',basePath,fixtureOnly:true});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const get=path=>fetch('http://127.0.0.1:'+server.address().port+basePath+path);
+  for(const m of reviewedTimeclockMounts()){
+   const route=m.routeId==='timeclock'?'/timeclock/':'/admin/timeclock/';
+   const page=await get(route);assert.equal(page.status,200);assert.match(await page.text(),/sandbox="allow-scripts"/);
+   const artifact=await get('/portal-assets/'+m.routeId+'/frame.html');assert.equal(artifact.status,200);assert.equal(createHash('sha256').update(await artifact.text()).digest('hex'),m.sha256);assert.match(artifact.headers.get('content-security-policy'),/sandbox allow-scripts/);
+  }
+  assert.match(await(await get('/downloads/')).text(),/Employee PIN sign-in required/);
+ });
+}

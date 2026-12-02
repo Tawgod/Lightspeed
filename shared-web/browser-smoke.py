@@ -106,6 +106,57 @@ createPortalServer({publicOrigin:process.env.HC_PUBLIC_ORIGIN,basePath:process.e
     finally:
         proc.terminate();proc.wait(timeout=5)
 
+def run_timeclock(browser, prefix, public_origin):
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
+    origin=f'http://127.0.0.1:{port}'
+    env=dict(os.environ,HC_WEB_FIXTURE_ONLY='1',HC_PUBLIC_BASE_PATH=prefix,HC_PUBLIC_ORIGIN=public_origin,PORT=str(port),HOST='127.0.0.1')
+    proc=subprocess.Popen(['node','shared-web/preview-entry.mjs'],cwd=ROOT,env=env)
+    try:
+        for _ in range(100):
+            try:
+                with urllib.request.urlopen(origin+prefix+'/health',timeout=1) as res:
+                    assert res.read()==b'fictional-preview-only'
+                break
+            except OSError: time.sleep(.05)
+        else: raise RuntimeError('Timeclock composition failed to start')
+        for width in (1280,390):
+            page=browser.new_page(viewport={'width':width,'height':800})
+            errors,external=[],[]
+            page.on('pageerror',lambda err:errors.append(str(err)))
+            page.on('request',lambda req:external.append(req.url) if not req.url.startswith(origin+'/') else None)
+            assert page.goto(origin+prefix+'/timeclock/').status==200
+            frame=page.frame_locator('iframe')
+            assert frame.get_by_role('heading',name='My Timeclock',exact=True).is_visible()
+            assert frame.get_by_text('Clocked in',exact=True).is_visible()
+            frame.get_by_role('button',name='Report',exact=True).first.click()
+            frame.get_by_label('What needs to be corrected?').fill('Fictional browser correction')
+            frame.get_by_role('button',name='Send demo request').click()
+            assert frame.get_by_text('Demo request submitted for review.').is_visible()
+            assert frame.get_by_text('Fictional browser correction',exact=True).is_visible()
+            page.reload()
+            assert frame.get_by_text('Fictional browser correction',exact=True).count()==0
+            page.get_by_role('navigation').get_by_role('link',name='Timeclock Administration',exact=True).click()
+            frame=page.frame_locator('iframe')
+            assert frame.get_by_role('heading',name='Attendance records',exact=True).is_visible()
+            frame.get_by_role('button',name='Export CSV').click()
+            assert frame.get_by_text('CSV ready to copy. Downloads are disabled in the isolated portal frame.').is_visible()
+            assert 'employee_id,period_start' in frame.get_by_label('CSV text (select and copy)').input_value()
+            assert frame.get_by_role('button',name='Finalize payroll (not available)').is_disabled()
+            frame.get_by_role('button',name='+ Add entry').click()
+            frame.get_by_label('Reason (required)').fill('Fictional browser added entry')
+            frame.get_by_role('button',name='Review entry',exact=True).click()
+            assert frame.get_by_role('button',name='Save demo entry').is_enabled()
+            frame.get_by_role('button',name='Save demo entry').click()
+            assert frame.get_by_text('Saved to fictional demo memory only.').is_visible()
+            assert frame.get_by_text('Fictional browser added entry',exact=True).is_visible()
+            assert page.locator('iframe').get_attribute('sandbox')=='allow-scripts'
+            assert not page.context.cookies() and not errors and not external,(errors,external)
+            page.close()
+            print(f'PASS {prefix or "root"} Timeclock owner artifacts Chromium {width}px: history, request, reset, admin review/save, audit, CSV copy and isolation')
+    finally:
+        proc.terminate();proc.wait(timeout=5)
+
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None,args=['--no-sandbox'])
     try:
@@ -113,5 +164,7 @@ with sync_playwright() as p:
         run(browser,'','https://hobbycorner-preview.invalid')
         run_interactive(browser,'/HobbyCorner','https://timcorp-preview.invalid')
         run_interactive(browser,'','https://hobbycorner-preview.invalid')
+        run_timeclock(browser,'/HobbyCorner','https://timcorp-preview.invalid')
+        run_timeclock(browser,'','https://hobbycorner-preview.invalid')
     finally:
         browser.close()
