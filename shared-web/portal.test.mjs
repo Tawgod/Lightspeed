@@ -69,3 +69,33 @@ for(const basePath of ['/HobbyCorner','']){
   assert.equal((await get('/portal-assets/example.zip')).status,404);
  });
 }
+
+import {createHash} from 'node:crypto';
+const script='document.getElementById("demo").onclick=()=>document.getElementById("result").textContent="Fictional selected";';
+const html='<!doctype html><html><body><h1>Offline fictional example</h1><button id="demo">Select example</button><p id="result"></p><script>'+script+'</script></body></html>';
+const interactive={routeId:'products',owner:'Product Manager',sourceRevision:'a'.repeat(40),mode:'fictional-only',html,sha256:createHash('sha256').update(html).digest('hex'),scriptHashes:[createHash('sha256').update(script).digest('base64')]};
+const release={mode:'fictional-only',releaseId:'example-1',version:'0.0.0-fixture',sourceRevision:'b'.repeat(40),sha256:'c'.repeat(64),sizeBytes:123,compatibility:'Example only',instructions:'<script>not an instruction</script>'};
+test('reviewed interactive bundle and metadata are bounded, exact and non-authorizing',()=>{
+ const config={publicOrigin:'https://example.invalid',fixtureOnly:true};
+ for(const bad of [{...interactive,sha256:'0'.repeat(64)},{...interactive,html:html+'x'},{...interactive,routeId:'downloads'},{...interactive,owner:'Count'},{...interactive,mode:'live'},{...interactive,scriptHashes:['invalid']},{...interactive,allowSameOrigin:true}])assert.throws(()=>createPortalServer({...config,interactiveMounts:[bad]}));
+ assert.throws(()=>createPortalServer({...config,interactiveMounts:[interactive,interactive]}));
+ for(const bad of [{...release,mode:'approved'},{...release,downloadUrl:'https://example.invalid'},{...release,sha256:'bad'},{...release,sizeBytes:0},{...release,releaseId:'../example'}])assert.throws(()=>createPortalServer({...config,downloadPreview:bad}));
+});
+for(const basePath of ['/HobbyCorner','']){
+ test((basePath||'root')+' interactive fixture assets and fictional release metadata',async t=>{
+  const server=createPortalServer({publicOrigin:'https://example.invalid',basePath,fixtureOnly:true,interactiveMounts:[interactive],downloadPreview:release});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const get=(path,options)=>fetch('http://127.0.0.1:'+server.address().port+basePath+path,options);
+  const page=await(await get('/tools/product-manager/')).text();
+  assert.ok(page.includes('sandbox="allow-scripts" src="'+basePath+'/portal-assets/products/frame.html"'));
+  assert.doesNotMatch(page,/allow-same-origin|Offline fictional example/);
+  const frame=await get('/portal-assets/products/frame.html');assert.equal(await frame.text(),html);
+  const csp=frame.headers.get('content-security-policy');assert.match(csp,/sandbox allow-scripts/);assert.match(csp,/connect-src 'none'/);assert.match(csp,/form-action 'none'/);assert.ok(csp.includes(interactive.scriptHashes[0]));assert.doesNotMatch(csp,/allow-same-origin|unsafe-eval/);
+  assert.equal((await get('/portal-assets/inventory/frame.html')).status,404);
+  assert.equal((await get('/portal-assets/products/other.js')).status,404);
+  assert.equal((await get('/portal-assets/products/frame.html',{method:'POST'})).status,405);
+  const downloads=await(await get('/downloads/')).text();assert.match(downloads,/Fictional release metadata/);assert.match(downloads,/0.0.0-fixture/);assert.match(downloads,/&lt;script&gt;not an instruction/);assert.match(downloads,/<button disabled>Download Chrome Addon/);
+  assert.equal((await get('/downloads/chrome-addon/example-1')).status,503);
+ });
+}
