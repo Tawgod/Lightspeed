@@ -1,6 +1,7 @@
 // Build isolated Web owner rehearsal from existing Scanner modules, not an operational mount.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {Script} from 'node:vm';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
 const strip=s=>s.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const intake=read('document-intake.html').match(/<main[^>]*>([\s\S]*?)<\/main>/)[1];
@@ -11,7 +12,10 @@ const fixture=`const a={productId:'fictional-1',variantId:null,name:'Fictional m
 const localJson=(source,button,area)=>source.replace(/const t=getTemplate\(\),url=URL\.createObjectURL[\s\S]*?status\('Template export prepared\.'\);/,"const t=getTemplate();document.getElementById('"+area+"').value=JSON.stringify(t,null,2);status('Copy template JSON.');").replace(/const t=current\(\),url=URL\.createObjectURL[\s\S]*?status\('Webpage template export prepared\.'\);/,"const t=current();document.getElementById('"+area+"').value=JSON.stringify(t,null,2);status('Copy webpage template JSON.');");
 const tabular=localJson(strip(read('document-intake-ui.mjs')),'export-template','tabular-json');
 const web=localJson(strip(read('webpage-template-ui.mjs')),'web-export','web-json');
-const script='{\n'+lookup+'\n'+fixture+'\n}\n{\n'+strip(read('document-intake.mjs'))+'\n'+tabular+'\n}\n{\n'+strip(read('webpage-template.mjs'))+'\n'+web+'\n}';
+const script='{\n'+lookup+'\n'+fixture+'\n}\n{\n'+strip(read('document-intake.mjs'))+'\n'+tabular+'\n}\n{\n'+strip(read('webpage-template.mjs'))+'\n{\n'+web+'\n}\n}';
 const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scanner rehearsal</title><style>'+css+'</style><main><p>FICTIONAL REHEARSAL — no live access. Use only fictional data.</p><section><h2>Product lookup</h2><p id="lookup-mode"></p><form id="identifier-lookup"><label>Search mode<select id="scan-search-mode"><option value="identifier">Barcode / identifier</option><option value="name">Product name</option><option value="ranked">Ranked search (fixture name simulation)</option></select></label><label>Search<input id="scan-identifier" maxlength="256" disabled></label><button type="button" disabled>Find product</button></form><p id="lookup-status" role="status"></p><div id="lookup-results"></div><p>Try 000123, SHARED, INACTIVE, or model.</p></section>'+body.replace('Export template JSON','Show template JSON').replace('Export webpage template','Show webpage template JSON').replace('<p>Templates are saved','<p>Templates are saved').replace('<label for="template-import">','<label>Copyable template JSON<textarea id="tabular-json" rows="5" readonly></textarea></label><label for="template-import">').replace('<label for="web-import">','<label>Copyable webpage template JSON<textarea id="web-json" rows="5" readonly></textarea></label><label for="web-import">')+'</main><script>'+script.replace(/<\/script/gi,'<\\/script')+'</script></html>';
+const embeddedScript=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+new Script(embeddedScript,{filename:'scanner-web-fixture.inline.js'});
+if(embeddedScript.includes('URL.createObjectURL'))throw Error('Sandbox download fallback missing');
 writeFileSync(new URL('scanner-web-fixture.html',import.meta.url),html);
-console.log(JSON.stringify({bytes:Buffer.byteLength(html),sha256:createHash('sha256').update(html).digest('hex'),scriptSha256:createHash('sha256').update(script).digest('base64')}));
+console.log(JSON.stringify({bytes:Buffer.byteLength(html),sha256:createHash('sha256').update(html).digest('hex'),scriptSha256:createHash('sha256').update(embeddedScript).digest('base64')}));
