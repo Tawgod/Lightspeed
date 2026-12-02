@@ -43,7 +43,7 @@ const a='request-001',b='request-002';
 const linked=(t,key,supplierId='S1',supplierSku='0009',sku='0007')=>({req:request(t,{cost:'13.00'},key),snapshot:existing(t,{name:'Old',sku,cost:'12.00',supplierId,supplierSku})});
 const create=(t,key,sku,upc)=>({req:request(t,{name:'New',sku,upc},key),snapshot:empty()});
 
-import {createSharedCatalogWriter} from '../services/lightspeed/sharedCatalogWriter.mjs';
+import {createSharedCatalogWriter,deriveCatalogRestoration} from '../services/lightspeed/sharedCatalogWriter.mjs';
 import {createSharedWriter} from '../services/lightspeed/sharedWriter.mjs';
 import {createPostgresRemoteWriterStore} from '../services/lightspeed/postgresRemoteWriterStore.mjs';
 import {randomUUID} from 'node:crypto';
@@ -113,11 +113,18 @@ async function withOperationalLedger(work){
  }finally{try{await pool.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE')}finally{await pool.end()}}
 }
 test('operational ledger candidate: verified successor restoration through M12, durable acknowledgement and immutable old receipt',()=>withOperationalLedger(async f=>{
- const restoration={req:request(target(),{retail:'10.00'},'request-003','vendor-rev-1'),snapshot:existing(target(),{name:'Kit',sku:'0007',retail:'12.50'},'vendor-rev-1'),providerId:P1};
+ const currentEvidence=evidence(existing(target(),{name:'Kit',sku:'0007',retail:'12.50'},'vendor-rev-1'));
+ const originalEvidence=evidence(update.snapshot),d=deriveCatalogIntentM12({tenant,actor,request:update.req,evidence:originalEvidence});
+ const original={request:update.req,evidence:originalEvidence,actor,approval:{executionDigest:hash(d.execution)}};
+ const receipt={eventId:randomUUID(),revision:'vendor-rev-1'},restorationPlan=deriveCatalogRestoration({tenant,actor,original,receipt,currentEvidence,requestId:'request-003'});
+ assert.deepEqual(restorationPlan.request.desired,{retail:'10.00'});assert.equal(restorationPlan.approvalRequired,true);
+ assert.throws(()=>deriveCatalogRestoration({tenant,actor,original,receipt:{...receipt,revision:'wrong'},currentEvidence,requestId:'request-003'}));
+ const restoration={req:restorationPlan.request,snapshot:currentEvidence.snapshot,providerId:P1};
  const h=rig(f,[update,restoration],{durable:true});const a1=await h.writer.execute(h.q(a));assert.equal(a1.state,'verified');
  const persisted=(await f.pool.query('SELECT * FROM '+f.schema+'.commands WHERE key=$1',[a])).rows[0];assert.equal(persisted.acknowledgement.providerId,P1);
  // Recreated store instance independently reads the same durable command receipt.
  const old=await f.make().lookup({tenant,key:a,digest:persisted.digest,approvalDigest:persisted.approval_digest});assert.equal(old.receipt.revision,'vendor-rev-1');
+ const exactPlan=deriveCatalogRestoration({tenant,actor,original,receipt:old.receipt,currentEvidence,requestId:'request-003'});assert.equal(exactPlan.executionDigest,restorationPlan.executionDigest);
  const restored=await h.writer.restore({...h.q('request-003'),originalRequestId:a});assert.equal(restored.state,'verified');assert.equal(h.rows.get(P1).price_excluding_tax,10);assert.deepEqual(h.counts(),{writes:2,gets:2});
  const replay=await h.writer.execute(h.q(a));assert.equal(replay.state,'verified');assert.equal(h.counts().writes,2);assert.equal((await f.make().lookup({tenant,key:a,digest:persisted.digest,approvalDigest:persisted.approval_digest})).receipt.revision,'vendor-rev-1');
  const current=(await f.pool.query('SELECT key FROM '+f.schema+'.reservations WHERE tenant=$1 AND identity=$2',[tenant,JSON.stringify(['target','P1',null])])).rows[0];assert.equal(current.key,'request-003');
