@@ -3,11 +3,12 @@
 // acknowledgement/inspection callbacks. No public mount or credentials discovery.
 import {createLightspeedTransport} from './client.js';
 import {fingerprintLightspeedPayload as hash} from './idempotency.js';
-import {createCatalogDomainAdapterM12} from './productCatalogAdapterM12.js';
+import {deriveCatalogIntentM12,createCatalogDomainAdapterM12} from './productCatalogAdapterM12.js';
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const text=x=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x);
-const money=x=>typeof x==='string'&&/^(0|[1-9]\d{0,9})(\.\d{1,6})?$/.test(x)&&Number.isFinite(Number(x));
+const canonical=x=>x.includes('.')?x.replace(/0+$/,'').replace(/\.$/,''):x;
+const money=x=>typeof x==='string'&&/^(0|[1-9]\d{0,9})(\.\d{1,6})?$/.test(x)&&Number.isFinite(Number(x))&&String(Number(x))===canonical(x);
 const exact=(o,k)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 const same=(a,b)=>hash(a)===hash(b);
 function copy(x){hash(x);return structuredClone(x)}
@@ -70,4 +71,19 @@ export function createCatalogVendorCallbacks({enabled=false,environment='test',c
 export function createSharedCatalogWriter({vendor,m12}={}){
  if(!m12||Object.hasOwn(m12,'dispatch')||Object.hasOwn(m12,'observe'))throw TypeError('Existing M12 dependencies required');
  return createCatalogDomainAdapterM12({...m12,...createCatalogVendorCallbacks(vendor)});
+}
+
+// Pure staging helper over already admitted immutable original intent + independently
+// verified receipt and current Catalog snapshot. It never issues approval or writes.
+// A creation is not reversible by deleting; use a separately approved cleanup effect.
+export function deriveCatalogRestoration({tenant,actor,original,receipt,currentEvidence,requestId}={}){
+ if(!exact(original,['request','evidence','approval','actor'])||!same(original.actor,actor)||!exact(receipt,['eventId','revision'])||!uuid(receipt.eventId)||!text(receipt.revision)||!text(requestId)||requestId===original.request.requestId)throw Error('Original restoration evidence absent');
+ const prior=deriveCatalogIntentM12({tenant,actor,request:original.request,evidence:original.evidence});
+ const p=prior.proposal.plan;
+ if(p.effect!=='update'||original.approval?.executionDigest!==hash(prior.execution)||receipt.revision===p.version||currentEvidence?.snapshot?.version!==receipt.revision||currentEvidence.location!==original.evidence.location||currentEvidence.currency!==original.evidence.currency)throw Error('Restoration not current');
+ const now=currentEvidence.snapshot.products?.find(r=>same({productId:r.productId,variantId:r.variantId},p.target));
+ if(!now||now.active!==true||Object.entries(p.after).some(([k,v])=>now.values?.[k]!==v)||Object.values(p.before).some(v=>v===null))throw Error('Exact verified post-state required');
+ const request={target:copy(p.target),desired:copy(p.before),requestId,expectedVersion:receipt.revision};
+ const restored=deriveCatalogIntentM12({tenant,actor,request,evidence:currentEvidence});
+ return {request,executionDigest:hash(restored.execution),originalExecutionDigest:hash(prior.execution),originalReceipt:copy(receipt),approvalRequired:true};
 }
