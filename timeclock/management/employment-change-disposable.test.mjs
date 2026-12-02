@@ -20,13 +20,12 @@ test('real isolated PostgreSQL sync and committed employment outbox',async t=>{
  const options={connectionString,max:4,connectionTimeoutMillis:3000,statement_timeout:5000,lock_timeout:4000};
  const admin=new pg.Pool(options);
  let p1,p2,created=false,mode='lost',received=[];
- const fence=Object.freeze({fixture:true});
- const make=pool=>createEmploymentOutbox({pool,schema,tenant,environment:'test',verifyPreChangeFence:({tenant:tt,employeeId,fence:f})=>tt===tenant&&['42','43'].includes(employeeId)&&f===fence,deliver:async event=>{
+ const make=pool=>createEmploymentOutbox({pool,schema,tenant,environment:'test',verifyPreChangeFence:({tenant:tt,employeeId,fence:f})=>tt===tenant&&['42','43'].includes(employeeId)&&f?.tenant===tt&&f.employeeId===employeeId,deliver:async event=>{
   received.push(event);
   if(mode==='lost')throw Error('fictional lost acknowledgement');
   return {eventId:event.eventId,tenant:event.tenant,employeeId:event.employeeId,changeVersion:event.changeVersion,status:'COMMITTED'};
  }});
- async function lockedChange(pool,outbox,id,active,{rollback=false,hold}={}){
+ async function lockedChange(pool,outbox,id,active,{rollback=false,hold,changeVersion='1'}={}){
   const c=await pool.connect();let committed=false;
   try{
    await c.query('BEGIN');
@@ -34,6 +33,7 @@ test('real isolated PostgreSQL sync and committed employment outbox',async t=>{
    assert.ok(before);
    // Fixture simulates an already acquired pre-change fence, not real Security admission.
    const after=(await c.query(`UPDATE employees SET active=$2 WHERE id=$1 RETURNING ${employeeColumns}`,[id,active])).rows[0];
+   const fence={tenant,employeeId:id,changeVersion,fenceId:randomUUID()};
    const event=await outbox.stage(c,{before,after,fence});
    if(hold)await hold(event);
    await c.query(rollback?'ROLLBACK':'COMMIT');committed=true;
@@ -63,7 +63,7 @@ test('real isolated PostgreSQL sync and committed employment outbox',async t=>{
    let unblock,ready;const gate=new Promise(r=>{unblock=r;}),staged=new Promise(r=>{ready=r;});
    const first=lockedChange(p1,a,'42',true,{hold:async event=>{ready(event);await gate;}});
    const e1=await Promise.race([staged,first.then(()=>{throw Error('first transaction did not hold');})]);
-   const second=lockedChange(p2,b,'42',false);
+   const second=lockedChange(p2,b,'42',false,{changeVersion:'2'});
    unblock();const [committed,e2]=await Promise.all([first,second]);
    assert.equal(committed.eventId,e1.eventId);assert.equal(e1.changeVersion,'1');assert.equal(e2.changeVersion,'2');assert.notEqual(e1.employmentGeneration,e2.employmentGeneration);
    assert.equal((await p2.query('SELECT active FROM employees WHERE id=42')).rows[0].active,false);
