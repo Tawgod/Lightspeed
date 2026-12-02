@@ -36,8 +36,8 @@ export function createHcSecureIdentityHttp({enabled=false,provider,peerFingerpri
       const result=await provider.handle({operation:op,body,credential,audience,browserOrigin:false,transport:Object.freeze({authorized:true,fingerprint:peer.fingerprint256})});
       if(result?.status!==200)return respond(403);
       const employee=result.body?.employee;
-      if(!employee||employee.active!==true||employee.id!==body?.employeeId||employee.employeeNumber!==null)return respond(403);
-      return respond(200,{employee:{id:employee.id,active:true,employeeNumber:null}});
+      if(!employee||typeof employee.active!=='boolean'||(op==='verify-pin'&&employee.active!==true)||employee.id!==body?.employeeId||employee.employeeNumber!==null)return respond(403);
+      return respond(200,{employee:{id:employee.id,active:employee.active,employeeNumber:null}});
     }catch{return respond(403);}finally{clearTimeout(timer);}
   };
 }
