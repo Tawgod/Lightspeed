@@ -1,6 +1,7 @@
 // Isolated product, Catalog lookup and Inventory read consumer of the canonical shared session. No route or live grants.
 import {randomBytes} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
+import {selectHcToolPolicySnapshot} from './hcToolPolicySnapshot.mjs';
 const operation='catalog.product.read';
 const coreKeys=['tenant','environment','location','sourceRef','revision'];
 const contextKeys=['tenant','environment','site','device','audience','generation'];
@@ -82,21 +83,22 @@ function permits(data,t,g){
 // readScope and readGrant are trusted server-only adapters. They must independently
 // read current admitted source and policy, not echo client input or cached grants.
 // bindRequest is one-shot, per incoming request; discard it after response.
-export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant,readInventoryScope,readInventoryGrant,readInventoryEvidence,requestBound=false,checkAuthorityFence,readQueryPolicy,sessionPermissions=false,resolveTool,evaluateRelatedGrant}={}){
+export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant,readInventoryScope,readInventoryGrant,readInventoryEvidence,requestBound=false,checkAuthorityFence,readQueryPolicy,sessionPermissions=false,resolveTool,evaluateRelatedGrant,toolScopedPermissions=false}={}){
  // Compatibility mode is retained only for existing isolated fixture callers.
  // New runtime composition must opt into the bounded request decision and supply
  // independent local currentness fences; no fallback on missing fence.
- const ready=enabled===true&&typeof session?.verify==='function'&&typeof readScope==='function'&&typeof readGrant==='function'&&(!requestBound||typeof session.beginRequest==='function'&&typeof checkAuthorityFence==='function')&&(!sessionPermissions||requestBound&&typeof resolveTool==='function');
+ const ready=enabled===true&&typeof session?.verify==='function'&&typeof readScope==='function'&&typeof readGrant==='function'&&(!requestBound||typeof session.beginRequest==='function'&&typeof checkAuthorityFence==='function')&&(!sessionPermissions||requestBound&&typeof resolveTool==='function')&&(!toolScopedPermissions||sessionPermissions);
  return Object.freeze({bindRequest(req,token){
-  let initial,initialRoute,candidateGrants,lease,evaluateCandidate,stage='new',failure=null,approved=null;
+  let initial,initialRoute,candidateGrants,lease,evaluateCandidate,assignedPolicy,initialTool,stage='new',failure=null,approved=null;
   const binding=randomBytes(32).toString('base64url');
   const fail=(status='DENIED')=>{failure??=status;stage='failed';return null;};
   const matches=a=>exact(a,['binding','scope'])&&a.binding===binding&&equal(a.scope,initial?.scope);
   async function fence(){
+   if(toolScopedPermissions&&resolveTool(req,initialRoute)!==initialTool)return fail();
    const s=await lease.checkCurrent();
    if(s!=='CURRENT')return fail(s==='NOT_VERIFIED'?'SESSION_REQUIRED':'UNAVAILABLE');
    // Synchronous local revision/current-source check, NOT another policy decision.
-   const f=checkAuthorityFence({route:initialRoute,decision:structuredClone(initial),projection:approved===null?null:structuredClone(approved)});
+   const f=checkAuthorityFence({route:initialRoute,decision:structuredClone(initial),projection:approved===null?null:structuredClone(approved),...(toolScopedPermissions?{tool:initialTool}:{})});
    if(f!=='CURRENT')return fail(f==='DENIED'?'DENIED':'UNAVAILABLE');
    return initial;
   }
@@ -110,11 +112,17 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    if(requestBound){if(typeof s.checkCurrent!=='function')return fail('UNAVAILABLE');lease=s;}
    const ctx=structuredClone(s.scope),actor=s.employee.id;
    const inventory=route==='inventory.read';
-   const assigned=sessionPermissions?s.permissionSnapshot:undefined;
+   let assigned=sessionPermissions?s.permissionSnapshot:undefined;
    if(sessionPermissions){
     const tool=resolveTool(req,route);
     if(!assigned||!literal(assigned.revision)||!Array.isArray(assigned.tools)||!Array.isArray(assigned.operations)||!literal(tool)||typeof s.completeActivity!=='function')return fail('UNAVAILABLE');
+    if(toolScopedPermissions){
+     const selected=selectHcToolPolicySnapshot(assigned,tool);
+     if(selected.status!=='SELECTED')return fail(selected.status);
+     assigned=selected.snapshot;initialTool=tool;
+    }
     if(!assigned.tools.includes(tool)||!assigned.operations.includes(inventory?'inventory.snapshot.read':operation))return fail();
+    assignedPolicy=structuredClone(assigned);
    }
    if(inventory&&[readInventoryScope,readInventoryGrant,readInventoryEvidence].some(f=>typeof f!=='function'))return fail('UNAVAILABLE');
    const mapped=structuredClone(await (inventory?readInventoryScope:readScope)({employeeId:actor,context:structuredClone(ctx)}));
@@ -148,7 +156,7 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    if(sessionPermissions&&g.revision!==assigned.revision)return fail();
    initial=g;return requestBound?fence():g;
   }
-  async function targetGrant(query){return validateTargetGrant(query,structuredClone(await readGrant(structuredClone(query),structuredClone(sessionPermissions?lease.permissionSnapshot:undefined))));}
+  async function targetGrant(query){return validateTargetGrant(query,structuredClone(await readGrant(structuredClone(query),structuredClone(sessionPermissions?assignedPolicy:undefined))));}
   function validateTargetGrant(query,g){
    if(g==null)return fail('UNAVAILABLE');
    if(!exact(g,['employeeId','context','scope','operation','target','revision','allowed','restricted','fields','supplierIds','identifierKinds'])||!Object.keys(query).every(k=>equal(g[k],query[k]))||!literal(g.revision)||g.allowed!==true||g.restricted!==false||!unique(g.fields,k=>fields.includes(k))||!['productId','variantId'].every(k=>g.fields.includes(k))||!unique(g.supplierIds,id)||!unique(g.identifierKinds,k=>kinds.includes(k)))return fail();
@@ -171,7 +179,7 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
   // No remote policy reads, implicit reference traversal, or supplier write grants.
   function relatedProductPermits(data,g){
    if(!sessionPermissions)return true; // older isolated fixtures only
-   const assigned=lease.permissionSnapshot;
+   const assigned=assignedPolicy;
    const check=(op,target)=>{
     if(!assigned.operations.includes(op))return fail();
     if(typeof evaluateRelatedGrant!=='function')return fail('UNAVAILABLE');
@@ -243,6 +251,6 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
     approved=p;if(requestBound&&!await fence())return false;stage='projected';return true;
    }catch{fail('UNAVAILABLE');return false;}
   }
-  return Object.freeze({authorize,authorizeProjection,getFailure:()=>failure,...(sessionPermissions?{completeActivity:async()=>stage==='disclose'&&!failure&&await lease.completeActivity()}: {})});
+  return Object.freeze({authorize,authorizeProjection,getFailure:()=>failure,...(sessionPermissions?{completeActivity:async()=>{try{return stage==='disclose'&&!failure&&(!toolScopedPermissions||!!await fence())&&await lease.completeActivity();}catch{fail('UNAVAILABLE');return false;}}}: {})});
  }});
 }
