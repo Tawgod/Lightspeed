@@ -45,9 +45,9 @@ export function mountScannerLookup(root,operations){
  };
  const clear=()=>{epoch++;lookup.reset();results.replaceChildren();status.textContent='Ready to scan.';};
  const onSubmit=async e=>{e.preventDefault();const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=publicMode?await lookup.search(input.value,{mode:['name','ranked'].includes(searchMode?.value)?'name':'identifier',...(searchMode?.value==='ranked'?{matchFields:['name','description','supplierDescription','brand','manufacturer','identifier']}:{})}):await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
- const onKey=e=>{if(e.key==='Escape'){e.preventDefault();input.value='';clear();input.focus();}};
+ const onKey=e=>{if(e.key==='Enter'){e.preventDefault();onSubmit(e);return;}if(e.key==='Escape'){e.preventDefault();input.value='';clear();input.focus();}};
  searchMode?.addEventListener('change',clear);
- form.addEventListener('submit',onSubmit);input.addEventListener('input',clear);input.addEventListener('keydown',onKey);
+ form.addEventListener('submit',onSubmit);if(submit.type==='button')submit.addEventListener('click',onSubmit);input.addEventListener('input',clear);input.addEventListener('keydown',onKey);
  input.disabled=false;submit.disabled=false;mode.textContent=operations.fixture===true?'FICTIONAL TEST DATA — no live access':'Shared Catalog lookup';status.textContent='Ready to scan.';
- return ()=>{disposed=true;clear();searchMode?.removeEventListener('change',clear);if(searchMode)searchMode.disabled=true;form.removeEventListener('submit',onSubmit);input.removeEventListener('input',clear);input.removeEventListener('keydown',onKey);input.disabled=true;submit.disabled=true;mode.textContent='Shared Catalog connection unavailable.';status.textContent='Lookup disabled.';};
+ return ()=>{disposed=true;clear();searchMode?.removeEventListener('change',clear);if(searchMode)searchMode.disabled=true;form.removeEventListener('submit',onSubmit);submit.removeEventListener('click',onSubmit);input.removeEventListener('input',clear);input.removeEventListener('keydown',onKey);input.disabled=true;submit.disabled=true;mode.textContent='Shared Catalog connection unavailable.';status.textContent='Lookup disabled.';};
 }
