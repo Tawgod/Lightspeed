@@ -1,7 +1,13 @@
-import {installAlphaNavigation} from './shared-ui/alpha-navigation.mjs';
+import {readFixtureRoutes,renderFixtureNavigation} from './shared-ui/portal-launchers.mjs';
 import {APPROVED_SUPPLIER_ORIGINS,captureLocalPreview} from './alpha-capture.mjs';
 const status=document.getElementById('status');
-installAlphaNavigation(document.getElementById('tools'));
+const nav=document.getElementById('tools');
+const routeStatus=document.getElementById('route-status');
+renderFixtureNavigation(nav);
+readFixtureRoutes().then(routes=>{
+  renderFixtureNavigation(nav,routes);
+  routeStatus.textContent=routes.size?'Shared Web previews — fictional only. No store data or employee PINs.':'Preview directory unavailable; tool links disabled.';
+});
 document.getElementById('detect').addEventListener('click',async()=>{
   try{
     const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
