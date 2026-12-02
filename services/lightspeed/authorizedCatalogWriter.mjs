@@ -21,6 +21,8 @@ export function createAuthorizedCatalogWriter({enabled=false,environment='test',
  }
  return async({request,token,invocation}={})=>{
   try{
+   const call=structuredClone(invocation);
+   if(!exact(call,['mode','requestId','batchId','originalRequestId']))return denied();
    let authority=null;
    const readRestoration=async({context,domain,requestId,originalRequestId,authorizeInspection,resolveActor})=>{
     // Security invokes this during binding, before returning its bound ports.
@@ -29,7 +31,7 @@ export function createAuthorizedCatalogWriter({enabled=false,environment='test',
     const r=createCatalogRestorationReader({tenant,resolveActor,readOriginal,readFresh,authorizeInspection,authorizationOptions:{security:vendor.securityContract,clock,readPolicyVersion:async()=>null,decide:async()=>({allowed:false})},store,createCatalogRestorationReaderM12,confirmProviderBinding,deriveIntent});
     return r({context,domain,requestId,originalRequestId});
    };
-   authority=await bindHcSharedWriterAuthority({enabled:true,environment:'test',session,request,token,invocation,resolveTool,fingerprint:hash,readIntent,readBatch,readRestoration,verifyEvidence,readGrant,clock});
+   authority=await bindHcSharedWriterAuthority({enabled:true,environment:'test',session,request,token,invocation:call,resolveTool,fingerprint:hash,readIntent,readBatch,readRestoration,verifyEvidence,readGrant,clock});
    if(!authority)return denied();
    if(authority.security!==vendor.securityContract)return denied();
    const {securityContract,...connectionOptions}=vendor;
@@ -37,11 +39,11 @@ export function createAuthorizedCatalogWriter({enabled=false,environment='test',
    const adapter=createCatalogAdapter({tenant,resolveActor:authority.resolveActor,readOriginal,readFresh,authorizationOptions:{security:authority.security,decide:authority.decide,readPolicyVersion:authority.readPolicyVersion,clock},store,...callbacks,clock});
    const writer=createSharedWriter({enabled:true,adapters:{catalog:adapter},authorize:authority.authorize,readBatch:authority.readBatch,readRestoration:authority.readRestoration});
    const input={context:authority.context,domain:'catalog'};
-   switch(invocation.mode){
-    case 'execute':return await writer.execute({...input,requestId:invocation.requestId});
-    case 'reconcile':return await writer.reconcile({...input,requestId:invocation.requestId});
-    case 'bulk':return await writer.bulk({...input,batchId:invocation.batchId});
-    case 'restore':return await writer.restore({...input,requestId:invocation.requestId,originalRequestId:invocation.originalRequestId});
+   switch(call.mode){
+    case 'execute':return await writer.execute({...input,requestId:call.requestId});
+    case 'reconcile':return await writer.reconcile({...input,requestId:call.requestId});
+    case 'bulk':return await writer.bulk({...input,batchId:call.batchId});
+    case 'restore':return await writer.restore({...input,requestId:call.requestId,originalRequestId:call.originalRequestId});
     default:return denied();
    }
   }catch{return {state:'unknown',retryAllowed:false}}
