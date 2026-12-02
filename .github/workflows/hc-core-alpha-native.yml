@@ -25,12 +25,12 @@ jobs:
           node --version
       - uses: actions/checkout@v4
         with:
-          ref: baa2b54d55e402ec7e073c8381cce41caff52433
+          ref: 355c7a618e18f561e6ff43b4b8dedd66856cff10
           path: .catalog-source
           persist-credentials: false
       - name: Verify Catalog exact dependency blobs
         run: |
-          test "$(git -C .catalog-source rev-parse HEAD)" = baa2b54d55e402ec7e073c8381cce41caff52433
+          test "$(git -C .catalog-source rev-parse HEAD)" = 355c7a618e18f561e6ff43b4b8dedd66856cff10
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 68fc2766a63abe40ae8426d1f5b8b34e7a1d4757
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetMapping.js)" = 227c24e43441b2fcb760013205b5eed57f7382fb
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = 07d5924c49359fdf03f740e9d3ee6c56b4b4c67e
@@ -45,18 +45,28 @@ jobs:
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaRefresh.js)" = ed769b8b7658ddf49bb120ceda3db99762be54b3
       - uses: actions/checkout@v4
         with:
-          ref: 4544c29b13321782c1729b3001be4165f851fbc1
+          ref: 15ce3f8823355538ff7fc34986c3951e78ffe1e9
           path: .security-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6b5f9aeaa9b9a676ec1a426c1718210a02d9e41f
+          path: .timeclock-source
           persist-credentials: false
       - name: Verify Security exact dependency blobs
         run: |
-          test "$(git -C .security-source rev-parse HEAD)" = 4544c29b13321782c1729b3001be4165f851fbc1
+          test "$(git -C .security-source rev-parse HEAD)" = 15ce3f8823355538ff7fc34986c3951e78ffe1e9
           test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = e4141073322bc08543c4a093169861fea8eceb1b
           test "$(git -C .security-source hash-object services/security/hcSpecialOrdersSearchScope.mjs)" = bd018cabee46af0ae8bb2d59e580a8b7ec304224
           test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 23ed143524f10d41caee6bd00f4700608aa5fe7e
           test "$(git -C .security-source hash-object services/security/hcContinuousSessionSqlite.mjs)" = 15eed7ca2c92ba35d490b61e32f92e3b2baa16f4
           test "$(git -C .security-source hash-object services/security/hcToolPolicySnapshot.mjs)" = ff3557bd9e67ea438812eac469f9cd8fc8501ef0
           test "$(git -C .security-source hash-object services/security/hcEssentialReadScope.mjs)" = e9cf45a576a1a655ac7daf9468aa897fdb93d22a
+          test "$(git -C .security-source hash-object tests/fixtures/hcPrivateDevelopmentBrowserSession.mjs)" = 4061ece5a53807fb52fa2e7dd8bf53306d617053
+          test "$(git -C .security-source hash-object tests/fixtures/hcTimeclockDevelopmentSession.mjs)" = 8d54ac491d3903d16a5642799f7e6575df81c879
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 6b5f9aeaa9b9a676ec1a426c1718210a02d9e41f
+          test "$(git -C .timeclock-source hash-object timeclock/management/development-pin-fixture.mjs)" = daa6f434b6c71214b234250b3787fbf9c009f484
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaReferenceDomain.js)" = c8cf9841266cbce0e810a1a7791e57aba7985dda
       - uses: actions/checkout@v4
         with:
           ref: 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
@@ -85,5 +95,7 @@ jobs:
           test "$(git -C .purchasing-source rev-parse HEAD)" = 62c156cadc5911f4f73d408afa3125cb343f42f8
           test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = 68a28f16f641e97f9167dfcce49065e6998ce615
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
-      - name: Focused Special Orders parity and continuous session regression
-        run: node --test tests/alpha-private-host.test.mjs tests/alpha-release-scope.test.mjs tests/alpha-special-orders-scope.test.mjs tests/alpha-reference-receipt.test.mjs tests/alpha-special-orders-owner.test.mjs tests/alpha-catalog-lifecycle.test.mjs tests/alpha-domain-owner-read.test.mjs tests/alpha-protected-read.test.mjs
+      - name: Focused private host and reference release
+        run: node --test tests/alpha-private-host.test.mjs tests/alpha-release-scope.test.mjs
+      - name: Earlier focused compatibility tests
+        run: node --test tests/alpha-special-orders-scope.test.mjs tests/alpha-reference-receipt.test.mjs tests/alpha-special-orders-owner.test.mjs tests/alpha-catalog-lifecycle.test.mjs tests/alpha-domain-owner-read.test.mjs tests/alpha-protected-read.test.mjs
