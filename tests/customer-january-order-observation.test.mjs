@@ -87,3 +87,71 @@ test('C5 final guard rechecks reviewed source reader and closes after withdrawal
  assert.equal(await domain.confirmDisclosure({operation,input,authority,projection}),false);assert.equal(reads,2);assert.equal(authCalls,1);
  assert.equal(await domain.confirmDisclosure({operation,input,authority,projection}),false);
 });
+
+// Targeted Master Customer List linkage fixtures: synthetic records only.
+// No sheet, guild, database, message transport, or credentials.
+const {planJanuaryDiscordReconciliation,planJanuaryDiscordMemberScan,createJanuaryDiscordLinkProposal,createJanuaryDiscordRecipientResolver}=await import('../services/lightspeed/januaryOrderEvidence.js');
+const d1='100000000000000001',d2='100000000000000002',d3='100000000000000003',d4='100000000000000004',guild='100000000000000010';
+const baseDiscordSnapshot=()=>({verified:true,complete:true,scope,sourceRevision:'discord-v1',observedAt,
+ customers:[{customerId:'0001',verified:true,name:'Sam Example',email:'one@example.invalid',phone:'3195550101'},{customerId:'0002',verified:true,name:'Sam Example',email:'two@example.invalid',phone:'3195550102'},{customerId:'0003',verified:true,name:'Other Example',email:'three@example.invalid',phone:'3195550103'}],
+ rmsMappings:[{rmsCustomerId:'R001',customerId:'0001',verified:true},{rmsCustomerId:'R003',customerId:'0003',verified:true}],
+ staging:[{sourceRef:'MASTER_CUSTOMER:2',active:true,discordUserId:d1,email:'one@example.invalid',phone:'3195550101'},{sourceRef:'MASTER_CUSTOMER:3',active:true,discordUserId:d2,email:'two@example.invalid',phone:'3195550102'},{sourceRef:'MASTER_CUSTOMER:4',active:true,discordUserId:d3,reviewedRmsCustomerId:'R003',associationVerified:true,associationEvidenceId:'review-3'},{sourceRef:'MASTER_CUSTOMER:5',active:true,discordUserId:null},{sourceRef:'MASTER_CUSTOMER:6',active:false,discordUserId:d4}],
+ links:[{customerId:'0001',discordUserId:d1,status:'verified',evidenceId:'link-1'}],
+ consents:['order-ready','order-confirmation','preorder-confirmation'].map(purpose=>({customerId:'0001',channel:'discord',purpose,status:'opt-in',evidenceId:'consent-'+purpose}))});
+const discordPlan=snapshot=>planJanuaryDiscordReconciliation({snapshot,scope,now});
+test('Discord existing links preserved, exact dual contacts review, independently reviewed RMS link proposal, inactive and missing rows',()=>{
+ const r=discordPlan(baseDiscordSnapshot());assert.deepEqual(r.rows.map(x=>[x.state,x.customerId]),[['preserve','0001'],['contact-review','0002'],['verified-proposal','0003'],['missing-discord',null]]);assert.equal(r.applyAllowed,false);assert.ok(!JSON.stringify(r).includes('@'));
+});
+test('Discord duplicate IDs, competing customer proposals and divergent contact candidates held',()=>{
+ let s=baseDiscordSnapshot();s.staging.push({...s.staging[1],sourceRef:'MASTER_CUSTOMER:7'});assert.equal(discordPlan(s).rows.filter(x=>x.state==='duplicate-discord').length,2);
+ s=baseDiscordSnapshot();s.staging.push({...s.staging[1],discordUserId:d4,sourceRef:'MASTER_CUSTOMER:7'});assert.equal(discordPlan(s).rows.filter(x=>x.state==='link-conflict').length,2);
+ s=baseDiscordSnapshot();s.staging[1].phone='3195550103';assert.equal(discordPlan(s).rows[1].state,'ambiguous-contact');
+});
+test('Discord invalid numeric snowflake, stale or incomplete evidence and nonunique RMS map rejected',()=>{
+ for(const change of [s=>s.staging[0].discordUserId=Number(d1),s=>s.complete=false,s=>s.scope={...scope,revision:'old'},s=>s.observedAt=new Date(now-300001).toISOString(),s=>s.rmsMappings.push({rmsCustomerId:'R004',customerId:'0001',verified:true})]){const s=baseDiscordSnapshot();change(s);assert.throws(()=>discordPlan(s))}
+});
+test('Discord changed or revoked associations never overwrite existing link or silently relink',()=>{
+ let s=baseDiscordSnapshot();s.staging[0].reviewedCustomerId='0002';assert.equal(discordPlan(s).rows[0].state,'link-conflict');s=baseDiscordSnapshot();s.links[0].status='revoked';assert.equal(discordPlan(s).rows[0].state,'link-conflict');
+ s=baseDiscordSnapshot();s.staging[2].associationVerified=false;assert.equal(discordPlan(s).rows[2].state,'link-conflict');
+});
+test('Discord guild member inventory preserves exact IDs, names suggest only, bots excluded',()=>{
+ const memberSnapshot={verified:true,complete:true,scope,guildId:guild,sourceRevision:'members-v1',observedAt,members:[{discordUserId:d1,bot:false,displayName:'Changed Name'},{discordUserId:d2,bot:false,displayName:'Sam Example'},{discordUserId:d3,bot:false,displayName:'Unlisted'},{discordUserId:d4,bot:true,displayName:'Other Example'}]};
+ const run=m=>planJanuaryDiscordMemberScan({snapshot:baseDiscordSnapshot(),memberSnapshot:m,scope,guildId:guild,now});
+ const r=run(memberSnapshot);assert.deepEqual(r.rows.map(x=>[x.state,x.customerIds]),[['preserve',['0001']],['name-review',['0001','0002']],['unmatched',[]]]);assert.equal(r.applyAllowed,false);
+ assert.throws(()=>run({...memberSnapshot,guildId:d4}));assert.throws(()=>run({...memberSnapshot,complete:false}));assert.throws(()=>run({...memberSnapshot,members:[...memberSnapshot.members,memberSnapshot.members[0]]}));
+});
+function linkProposalFixture({method='self',proofPatch={},denied=false,snapshot=baseDiscordSnapshot()}={}){
+ const a={verified:true,binding:'link-binding',scope},request={proofRef:'proof-2'},proof={verified:true,proofRef:request.proofRef,binding:a.binding,scope,method,customerId:'0002',discordUserId:d2,expiresAt:new Date(now+10000).toISOString(),evidenceId:'verified-2',...proofPatch};
+ let reads=0,checks=0;
+ const run=createJanuaryDiscordLinkProposal({clock:()=>now,authorize:async q=>{checks++;return denied?null:q.phase==='before'?a:true},readCurrent:async()=>snapshot,readVerification:async()=>{reads++;return proof}});
+ return {request,run:q=>run({context:{},request:q??request}),counts:()=>({reads,checks})};
+}
+test('Discord self and staff-order verification prepare exact immutable link proposals only',async()=>{
+ for(const method of ['self','staff-order']){const f=linkProposalFixture({method}),r=await f.run();assert.equal(r.state,'proposed');assert.equal(r.method,method);assert.equal(r.discordUserId,d2);assert.equal(r.customerId,'0002');assert.equal(r.applyAllowed,false);assert.ok(Object.isFrozen(r));assert.deepEqual(f.counts(),{reads:1,checks:2})}
+});
+test('Discord raw form/contact claims, expired proof, wrong binding and conflicting links refused',async()=>{
+ const no=linkProposalFixture();assert.equal((await no.run({...no.request,discordUserId:d2,customerId:'0002'})).state,'review');assert.deepEqual(no.counts(),{reads:0,checks:0});
+ for(const proofPatch of [{verified:false},{expiresAt:observedAt},{binding:'other'},{discordUserId:d1},{customerId:'0001'},{method:'form'},{proofRef:'other'}])assert.equal((await linkProposalFixture({proofPatch}).run()).state,'review');
+ const denied=linkProposalFixture({denied:true});assert.equal((await denied.run()).state,'review');assert.equal(denied.counts().reads,0);
+});
+function recipientFixture({snapshot=baseDiscordSnapshot(),deny=false,audience='notification-service',change=null,disclose=true}={}){
+ const request={customerId:'0001',orderId:'order-1',eventId:'event-1',purpose:'order-ready'},a={verified:true,binding:'recipient-binding',scope,audience};
+ let reads=0,checks=0,current=snapshot;
+ const resolver=createJanuaryDiscordRecipientResolver({fingerprint:hash,clock:()=>now,readCurrent:async()=>{reads++;return current},authorize:async q=>{checks++;if(q.phase==='before')return deny?null:a;if(change)current=change(current);return disclose}});
+ return {request,run:q=>resolver({context:{},request:q??request}),counts:()=>({reads,checks})};
+}
+test('Discord ready and confirmation recipient previews reuse exact verified link and purpose consent, never send',async()=>{
+ for(const purpose of ['order-ready','order-confirmation','preorder-confirmation']){const f=recipientFixture(),r=await f.run({...f.request,purpose});assert.equal(r.state,'verified-preview');assert.equal(r.recipient,d1);assert.equal(r.purpose,purpose);assert.equal(r.sendAllowed,false);assert.deepEqual(f.counts(),{reads:2,checks:2})}
+});
+test('Discord recipient scope denial or nonservice audience cannot read source',async()=>{
+ for(const opts of [{deny:true},{audience:'employee'}]){const f=recipientFixture(opts);assert.deepEqual(await f.run(),{state:'unavailable',sendAllowed:false});assert.equal(f.counts().reads,0)}
+ const f=recipientFixture();assert.equal((await f.run({...f.request,recipient:d2})).state,'unavailable');assert.equal(f.counts().reads,0);
+});
+test('Discord notification preference, cross-customer link, missing and revoked link suppress recipient',async()=>{
+ for(const change of [s=>s.consents=[],s=>s.consents.push({...s.consents[0],status:'opt-out'}),s=>s.consents[0].status='unknown',s=>s.links=[],s=>s.links[0].status='revoked',s=>s.links.push({customerId:'0002',discordUserId:d1,status:'verified',evidenceId:'link-2'})]){
+ const s=baseDiscordSnapshot();change(s);assert.deepEqual(await recipientFixture({snapshot:s}).run(),{state:'unavailable',sendAllowed:false})}
+});
+test('Discord final recipient currentness detects changed source or consent and final denial',async()=>{
+ for(const change of [s=>({...s,sourceRevision:'v2'}),s=>({...s,consents:[]}),s=>({...s,links:[]})])assert.deepEqual(await recipientFixture({change}).run(),{state:'unavailable',sendAllowed:false});
+ assert.deepEqual(await recipientFixture({disclose:false}).run(),{state:'unavailable',sendAllowed:false});
+});
