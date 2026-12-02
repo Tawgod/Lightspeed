@@ -1,0 +1,41 @@
+// First private hosted product-read release. No fixture login, fallback,
+// environment secret discovery, dynamic checkout, stock or writer route.
+import {createServer} from 'node:http';
+import {createAlphaPrivateBindings,createAlphaPrivateHost} from './alphaPrivateHost.mjs';
+import {createAlphaRuntime} from './alphaRuntime.js';
+const projectId='c9c7d020-6fce-4b53-b308-8e7034c0b046';
+const environmentId='7efa9be9-b138-4d1b-872e-9ebba461c5fe';
+const eligible=new Set(['catalog.lookup','catalog.name','catalog.selection','product.read','catalog.categories','catalog.brands','catalog.tags','catalog.suppliers','catalog.customFields','catalog.productCustomFields']);
+const reply=(res,status,code)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify({status:code}))};
+// This is a server-side integration port. A reviewed build must supply exact
+// Security, Catalog, Timeclock and Web factories, with no fictional fallback.
+// verifyCommissioning is the owner-provided current ingress/identity/source
+// and deployment admission check, not a boolean from the browser or env flag.
+export async function startCoreHostedProductReads({enabled=false,environment='test',deployment,origin,basePath,tenant,audience,admitHost,verifyCommissioning,buildSession,buildProtectedReads,admitTool,renderTool,releaseOperations,listenHost='::1',port=0}={}){
+ if(environment!=='test'||typeof enabled!=='boolean')throw TypeError('Private development only');
+ if(!enabled)return null;
+ if(deployment?.projectId!==projectId||deployment?.environmentId!==environmentId||!Array.isArray(releaseOperations)||!releaseOperations.length||releaseOperations.some(op=>!eligible.has(op))||new Set(releaseOperations).size!==releaseOperations.length||![admitHost,verifyCommissioning,buildSession,buildProtectedReads,admitTool,renderTool].every(f=>typeof f==='function')||!['::1','127.0.0.1','::'].includes(listenHost)||!Number.isInteger(port)||port<0||port>65535)throw TypeError('Exact private release configuration required');
+ const ops=Object.freeze([...releaseOperations]);
+ const facts=Object.freeze({projectId,environmentId,origin,tenant,audience,listenHost,operations:ops});
+ if(await verifyCommissioning(facts)!==true)throw Error('Private commissioning unavailable');
+ const bindings=createAlphaPrivateBindings({origin,basePath,tenant,audience,admitHost:async req=>await verifyCommissioning(facts)===true?admitHost(req):null});
+ let owner=null,server=null,ready=false,closed=false;
+ const close=async()=>{if(closed)return;closed=true;ready=false;if(server?.listening)await new Promise(resolve=>server.close(resolve));if(owner?.close)await owner.close()};
+ try{
+  owner=await buildSession({verifyContext:bindings.verifyContext,verifyHostAdmission:bindings.verifyHostAdmission,origin,tenant,audience});
+  if(!owner?.session||!owner?.browserSession||typeof owner.close!=='function')throw Error('Approved owner session unavailable');
+  const protectedReads=await buildProtectedReads({session:owner.session,resolveTool:bindings.resolveTool,readSessionToken:owner.browserSession.readSessionToken,operations:ops});
+  if(protectedReads.requireFinalAuthority!==true||typeof protectedReads.classifyActivity!=='function')throw Error('Current Security required');
+  const protectedRead=createAlphaRuntime({enabled:true,environment:'test',releaseOperations:ops,protectedReads});
+  const handler=createAlphaPrivateHost({enabled:true,environment:'test',bindings,session:owner.session,browserSession:owner.browserSession,protectedRead,admitTool,renderTool});
+  if(await verifyCommissioning(facts)!==true)throw Error('Commissioning withdrawn');
+  server=createServer(async(req,res)=>{
+   if(req.url==='/healthz'&&req.method==='GET')return reply(res,ready?200:503,ready?'ready':'unavailable');
+   if(!ready)return reply(res,503,'unavailable');
+   return handler(req,res);
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,listenHost,resolve)});
+  ready=true;
+  return Object.freeze({address:server.address(),operations:ops,close});
+ }catch(e){await close();throw e}
+}
