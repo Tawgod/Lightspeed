@@ -20,14 +20,14 @@ jobs:
           node-version: '22.16.0'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 2e5841388c296b67ea72d95e145dfd0fa873569c
+          ref: bb15e4222ed447a2ccf8ad84d7b898e5b515a582
           path: .count-source
           persist-credentials: false
       - name: Native owner and Web integrity
         run: |
-          test "$(git -C .count-source rev-parse HEAD)" = "2e5841388c296b67ea72d95e145dfd0fa873569c"
-          test "$(git hash-object shared-web/fixtures/inventory-counting/inventory-count-test-6-portal.html)" = "4957d13acb40a7c8a92c5e1ac257f15dd850a96e"
-          node --test .count-source/inventory-counting/integration.test.mjs shared-web/count-preview-entry.test.mjs
+          test "$(git -C .count-source rev-parse HEAD)" = "bb15e4222ed447a2ccf8ad84d7b898e5b515a582"
+          test "$(git hash-object shared-web/fixtures/inventory-counting/inventory-count-test-6-portal.html)" = "434aae7f35d210d1ea7266dcbcc9a03e70167e25"
+          node --test .count-source/inventory-counting/integration.test.mjs .count-source/inventory-counting/scan-submission.test.mjs shared-web/count-preview-entry.test.mjs
       - name: Install isolated Chromium
         run: |
           python3 -m venv /tmp/hc-count-browser

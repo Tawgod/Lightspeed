@@ -9,8 +9,10 @@ export function reviewedCountMount(){
  const html=readFileSync(new URL('./fixtures/inventory-counting/inventory-count-test-6-portal.html',import.meta.url),'utf8');
  const sha256=createHash('sha256').update(html).digest('hex');
  const scriptHashes=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>createHash('sha256').update(m[1]).digest('base64'));
- if(Buffer.byteLength(html)!==68407||sha256!=='2ce8dbd34b873d438d079bd78e5388e95bb757e1212f4ffb7bf947eec4fe9e43'||scriptHashes.length!==1||scriptHashes[0]!=='fvu6BUvGb4gcPyIfPyHF8XGE4EG0KsGqW94/AOLrf8k=')throw Error('Count owner artifact pin mismatch');
- return {routeId:'inventory',owner:'Count',sourceRevision:'2e5841388c296b67ea72d95e145dfd0fa873569c',mode:'fictional-only',html,sha256,scriptHashes};
+ const bytes=Buffer.from(html,'utf8');const blob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+ if(blob!=='434aae7f35d210d1ea7266dcbcc9a03e70167e25'||scriptHashes.length!==1)throw Error('Count owner artifact pin mismatch');
+ console.log('COUNT_ARTIFACT '+JSON.stringify({bytes:bytes.length,sha256,scriptHashes,blob}));
+ return {routeId:'inventory',owner:'Count',sourceRevision:'bb15e4222ed447a2ccf8ad84d7b898e5b515a582',mode:'fictional-only',html,sha256,scriptHashes};
 }
 export function createCountPreview(config){
  if(config.fixtureOnly!==true)throw Error('Fictional preview required');
