@@ -170,7 +170,7 @@ def run_timeclock(browser, prefix, public_origin):
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None,args=['--no-sandbox'])
     try:
-        run(browser,'/HobbyCorner','https://timcorp-preview.invalid')
+        run(browser,'/HobbyCorner','https://hc-january-portal-fixture-preview.up.railway.app')
         run(browser,'','https://hobbycorner-preview.invalid')
         run_interactive(browser,'/HobbyCorner','https://timcorp-preview.invalid')
         run_interactive(browser,'','https://hobbycorner-preview.invalid')

@@ -28,7 +28,7 @@ with sync_playwright() as p:
             for label in ("My Timeclock","My Schedule","My PTO","My Pay History"):
                 assert page.get_by_role("main").get_by_role("heading",name=label,exact=True).is_visible()
             assert page.get_by_role("main").get_by_text("Priority Review",exact=True).count()==0
-            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.evaluate("({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(e=>[e.tagName,e.className,e.getBoundingClientRect().right])})")
             for name,path in [("Timeclock","/timeclock/"),("Timeclock Administration","/admin/timeclock/"),("Inventory Counting","/tools/inventory-counting/"),("Product Manager","/tools/product-manager/")]:
                 page.get_by_role("navigation").get_by_role("link",name=name,exact=True).click()
                 assert page.url==BASE+path
@@ -49,7 +49,7 @@ with sync_playwright() as p:
             assert page.request.get(BASE+"/portal-assets/portal.css").status==200
             assert page.request.get(BASE+"/portal-assets/example.zip").status==404
             assert not page.context.cookies() and not unexpected and not errors,(unexpected,errors)
-            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.evaluate("({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(e=>[e.tagName,e.className,e.getBoundingClientRect().right])})")
             page.close()
             print(f"PASS deployed HTTPS {width}px: store dashboard, personal employee home, four pages, PIN gate, denied API/package, assets, redirects, no cookies")
     finally:
