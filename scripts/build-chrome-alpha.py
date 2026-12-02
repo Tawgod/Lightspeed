@@ -103,7 +103,7 @@ def build(repo, plan, output, check_only=True):
     if check_only:
         return result
     # Gate record must be externally reviewed; this script cannot verify human acceptance.
-    if not plan.get("releaseQueueRevision") or not SHA.fullmatch(plan["releaseQueueRevision"]) or not plan.get("reviewRecord") or plan.get("browserAcceptance") is not True or plan.get("approvedForTestDownload") is not True:
+    if not plan.get("releaseQueueRevision") or not SHA.fullmatch(plan["releaseQueueRevision"]) or not plan.get("reviewRecord") or plan.get("browserAcceptance") is not True or plan.get("approvedForTestDownload") is not True or not plan.get("testedBrowser"):
         raise ValueError("Coordinated browser and test-download gate not recorded")
     numeric = tuple(int(x) for x in plan["version"].split("."))
     if (numeric + (0,) * (4-len(numeric))) <= (0, 3, 23, 0):
@@ -124,7 +124,13 @@ def build(repo, plan, output, check_only=True):
     with zipfile.ZipFile(archive) as z:
         if z.testzip() is not None or z.namelist() != sorted(payload) or any(z.read(p) != b for p,b in payload.items()):
             raise ValueError("Archive readback mismatch")
-    result.update(filename=name, sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+    result.update(releaseId=plan["version"] + "-" + plan["sourceRevision"][:12],
+                  versionName=json.loads(payload["manifest.json"]).get("version_name", plan["version"]),
+                  compatibility={"manifestVersion": 3, "minimumChrome": 106, "testedBrowser": plan.get("testedBrowser")},
+                  installInstructions="Unzip into a separate folder and load unpacked in an isolated test Chrome profile; do not replace daily-use 0.3.23.",
+                  rollback="Remove the test extension/profile; retain the accepted daily-use extension and its configuration.",
+                  distributionDecision="approved-test-download-only",
+                  filename=name, sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
                   bytes=archive.stat().st_size, releaseQueueRevision=plan["releaseQueueRevision"],
                   reviewRecord=plan["reviewRecord"])
     with metadata.open("x", encoding="utf-8") as stream:
