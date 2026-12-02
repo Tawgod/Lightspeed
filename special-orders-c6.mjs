@@ -2,7 +2,7 @@
 // The host must map this typed aggregate to the existing Orders tables and
 // lock associated rows. No database, session, route, provider or notifier here.
 const type='special-order';
-const source='hc-january-test';
+const sources=Object.freeze({'hc-january-test':'OOS','hc-january-test-preorder':'PREORDER'});
 const fields=Object.freeze({source:'source',customerId:'customerid',lineId:'lineid',productId:'productid',variantId:'variantid',quantity:'quantity',notes:'notes',status:'status'});
 const operations=Object.freeze({'orderCreate':'create','orderEdit':'edit','orderCancel':'cancel'});
 const literal=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
@@ -12,7 +12,7 @@ const exact=(v,keys)=>plain(v)&&Object.keys(v).length===keys.length&&keys.every(
 const fail=()=>{throw Error('Special Order effect unavailable');};
 const refused=()=>Object.freeze({state:'undisclosed',retryAllowed:false});
 const unknown=()=>Object.freeze({state:'unknown',retryAllowed:false});
-const validRecord=r=>exact(r,Object.keys(fields))&&r.source===source&&[r.customerId,r.lineId,r.productId].every(literal)&&r.variantId===null&&Number.isInteger(r.quantity)&&r.quantity>=1&&r.quantity<=2147483647&&typeof r.notes==='string'&&r.notes.length<=2000&&!r.notes.includes('\0')&&['OOS','CANCELLED'].includes(r.status);
+const validRecord=r=>exact(r,Object.keys(fields))&&Object.hasOwn(sources,r.source)&&[r.customerId,r.lineId,r.productId].every(literal)&&r.variantId===null&&Number.isInteger(r.quantity)&&r.quantity>=1&&r.quantity<=2147483647&&typeof r.notes==='string'&&r.notes.length<=2000&&!r.notes.includes('\0')&&[sources[r.source],'CANCELLED'].includes(r.status);
 export function createSpecialOrderC6({environment,enableWrites=false,tenant,location,createLocalDomainAdapterM10,fingerprint,adapters}={}){
  if(environment!=='test'||typeof enableWrites!=='boolean'||!literal(tenant)||!literal(location)||typeof createLocalDomainAdapterM10!=='function'||typeof fingerprint!=='function'||!plain(adapters))fail();
  const same=(a,b)=>fingerprint(a)===fingerprint(b),engines=Object.create(null),scopes=new Set();
@@ -25,11 +25,11 @@ export function createSpecialOrderC6({environment,enableWrites=false,tenant,loca
    const target=c.targets[0],effect=c.effects[0],expected=c.expectedRevisions[0],{before,after}=c.payload;
    if(!exact(target,['type','id'])||target.type!==type||!literal(target.id)||!exact(effect,['operation','target','location','fields'])||effect.operation!==effectOperation||effect.location!==location||!same(effect.target,target)||!same(expected.target,target)||!Array.isArray(effect.fields)||!validRecord(after))fail();
    if(mode==='create'){
-    if(before!==null||expected.revision!==null||after.status!=='OOS')fail();
+    if(before!==null||expected.revision!==null||after.status!==sources[after.source])fail();
    }else{
-    if(!validRecord(before)||before.status!=='OOS'||!Number.isSafeInteger(expected.revision)||expected.revision<1||expected.revision===Number.MAX_SAFE_INTEGER)fail();
+    if(!validRecord(before)||before.status!==sources[before.source]||!Number.isSafeInteger(expected.revision)||expected.revision<1||expected.revision===Number.MAX_SAFE_INTEGER)fail();
     if(['source','customerId','lineId','productId','variantId'].some(k=>before[k]!==after[k]))fail();
-    if(mode==='edit'&&after.status!=='OOS')fail();
+    if(mode==='edit'&&after.status!==sources[after.source])fail();
     if(mode==='cancel'&&(after.status!=='CANCELLED'||before.quantity!==after.quantity||before.notes!==after.notes))fail();
    }
    const changed=Object.keys(fields).filter(k=>before===null||!same(before[k],after[k])).map(k=>fields[k]).sort();
