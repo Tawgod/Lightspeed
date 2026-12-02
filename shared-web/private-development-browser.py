@@ -39,13 +39,17 @@ try:
         scan.on('pageerror',lambda err:errors.append(str(err)))
         scan.on('request',lambda req:external.append(req.url) if not req.url.startswith(base+'/') else None)
         assert scan.goto(base+'/tools/product-scanner/').status==200
+        stage='scanner_initialized'
         expect(scan.locator('#lookup-mode')).to_contain_text('FICTIONAL TEST DATA')
         scan.locator('#scan-identifier').fill('0001')
         scan.locator('#scan-identifier').press('Enter')
+        stage='scanner_selection'
         expect(scan.locator('#lookup-status')).to_have_text('Verified product selected.')
         expect(scan.locator('#lookup-results')).to_contain_text('Fixture kit')
         scan.get_by_role('button',name='Product details',exact=True).click()
+        stage='scanner_detail'
         expect(scan.locator('#lookup-results')).to_contain_text('USD 5.00')
+        stage='scanner_scope_denial'
         assert scan.evaluate('document.cookie')==''
         assert len(context.cookies())==1
         assert scan.request.get(base+'/tools/product-scanner/api/hc/v1/categories').status==403

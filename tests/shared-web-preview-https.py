@@ -34,14 +34,13 @@ with sync_playwright() as p:
             directory=page.request.get(BASE+"/portal-api/v1/routes")
             assert directory.status==200 and directory.headers["cache-control"]=="no-store"
             rows={r["id"]:r for r in directory.json()["routes"]}
-            expected={"settings":"dfd1ae6756cb3e196fe193f7cbb9b4321be4e913","products":"cf3d9f164c793d7f4fb9f96883813008468a3c42","orders":"f007f44c90b07c084d5f71d3bbeaa82941962cf0","receiving":"f007f44c90b07c084d5f71d3bbeaa82941962cf0","timeclock":"c89c8007ae7fcfa8ff164a47b8158a98acecec09","attendance":"c89c8007ae7fcfa8ff164a47b8158a98acecec09"}
+            expected={"settings":"dfd1ae6756cb3e196fe193f7cbb9b4321be4e913","products":"cf3d9f164c793d7f4fb9f96883813008468a3c42","orders":"f007f44c90b07c084d5f71d3bbeaa82941962cf0","receiving":"f007f44c90b07c084d5f71d3bbeaa82941962cf0","timeclock":"c89c8007ae7fcfa8ff164a47b8158a98acecec09","attendance":"c89c8007ae7fcfa8ff164a47b8158a98acecec09","inventory":"bb15e4222ed447a2ccf8ad84d7b898e5b515a582"}
             for key,rev in expected.items():
                 row=rows[key]
                 assert row["state"]=="interactive-preview" and row["navigable"] and row["sourceRevision"]==rev
                 assert row["previewUrl"]==BASE+row["path"] and not row["productionActivated"]
                 response=page.request.get(BASE+row["path"])
                 assert response.status==200 and 'sandbox="allow-scripts"' in response.text()
-            assert rows["inventory"]["state"]=="shell-preview"
             contract=page.request.get(BASE+"/portal-api/v1/settings/contract")
             assert contract.status==200 and contract.headers["cache-control"]=="no-store"
             data=contract.json()
@@ -56,13 +55,29 @@ with sync_playwright() as p:
             for source in ("special-orders","preorders","purchasing","receiving","gw-preorders"):
                 summary=page.request.get(BASE+"/portal-api/v1/dashboard/summary/"+source)
                 assert summary.status==503 and summary.json()["status"]=="unavailable"
-            for name,path in [("Inventory Counting","/tools/inventory-counting/")]:
-                page.get_by_role("navigation").get_by_role("link",name=name,exact=True).click()
-                page.wait_for_url(BASE+path)
-                expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible(timeout=15000)
-                assert page.locator("tbody tr").count()==2
-                page.reload()
-                assert page.locator("tbody tr").count()==2
+            page.get_by_role("navigation").get_by_role("link",name="Inventory Counting",exact=True).click()
+            page.wait_for_url(BASE+"/tools/inventory-counting/")
+            f=page.frame_locator("iframe")
+            expect(f.locator("#storageStatus")).to_contain_text("Refresh discards counts")
+            f.locator("#code").fill("001234")
+            f.get_by_role("button",name="Count",exact=True).click()
+            expect(f.locator("#entries")).to_contain_text("Model kit")
+            f.locator("#code").fill("001234")
+            f.locator("#code").press("Enter")
+            expect(f.locator("#entries tr")).to_have_count(2)
+            f.locator("#source").select_option("Employee B")
+            f.locator("#qty").fill("2")
+            f.locator("#code").fill("000042")
+            f.get_by_role("button",name="Count",exact=True).click()
+            expect(f.locator("#entries")).to_contain_text("Blue paint")
+            f.locator("#consolidate").click()
+            expect(f.locator("#openingRows")).to_contain_text("Model kit")
+            f.locator("#finalize").click()
+            f.locator("#finalize").click()
+            expect(f.locator("#finalStatus")).to_contain_text("Finalized")
+            expect(f.locator("#scan button")).to_be_disabled()
+            page.reload()
+            expect(f.locator("#entries tr")).to_have_count(0)
             page.get_by_role("navigation").get_by_role("link",name="Timeclock",exact=True).click()
             f=page.frame_locator("iframe")
             expect(f.get_by_role("heading",name="Your recorded time",exact=True)).to_be_visible()
@@ -111,6 +126,6 @@ with sync_playwright() as p:
             assert page.evaluate("getComputedStyle(document.querySelector('.topbar')).backgroundColor")=="rgb(16, 44, 73)"
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.evaluate("({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(e=>({tag:e.tagName,text:e.textContent.slice(0,100),href:e.getAttribute('href'),class:e.className,right:e.getBoundingClientRect().right,parent:e.parentElement?.className,display:getComputedStyle(e).display,whiteSpace:getComputedStyle(e).whiteSpace,wrap:getComputedStyle(e).overflowWrap}))})")
             page.close()
-            print(f"PASS deployed HTTPS {width}px: store dashboard, personal employee home, one shell page, six exact interactive routes, collapsible navigation, Timeclock review/save, settings contract, summary denial, PIN gate, denied API/package, assets, redirects, no cookies")
+            print(f"PASS deployed HTTPS {width}px: store dashboard, personal employee home, seven exact interactive routes, Count Test6 scan/finalize/reset, collapsible navigation, Timeclock review/save, settings contract, summary denial, PIN gate, denied API/package, assets, redirects, no cookies")
     finally:
         browser.close()
