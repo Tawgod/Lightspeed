@@ -1167,14 +1167,15 @@ export function createSpecialOrdersRouter({
   router.get('/preorders/campaigns', requireDb, async (req, res) => {
     const params=[];
     const where=[];
-    if(req.query.type){
-      params.push(String(req.query.type).toUpperCase());
+    if(req.query.type!==undefined){
+      if(typeof req.query.type!=='string'||!['GENERAL','GW_WEEKLY'].includes(req.query.type.toUpperCase()))return res.status(400).json({error:'Invalid campaign type.'});
+      params.push(req.query.type.toUpperCase());
       where.push(`pc.campaign_type=$${params.length}`);
     }
     const { rows } = await pool.query(`
       SELECT pc.*,
              count(DISTINCT pp.id)::int AS product_count,
-             count(DISTINCT pr.id)::int AS request_count
+             count(DISTINCT pr.id) FILTER (WHERE pr.status IN ('REQUESTED','ALLOCATED'))::int AS request_count
       FROM preorder_campaigns pc
       LEFT JOIN preorder_products pp ON pp.preorder_campaign_id=pc.id
       LEFT JOIN preorder_requests pr ON pr.preorder_product_id=pp.id
@@ -2455,7 +2456,7 @@ export function createSpecialOrdersRouter({
 
       const products=await client.query(`
         SELECT pp.id,pp.item_description,pp.sku,pp.msrp,pp.store_order_quantity,
-               COALESCE(sum(pr.requested_quantity),0)::int AS requested_total
+               COALESCE(sum(pr.requested_quantity) FILTER (WHERE pr.status IN ('REQUESTED','ALLOCATED')),0)::int AS requested_total
         FROM preorder_products pp
         LEFT JOIN preorder_requests pr ON pr.preorder_product_id=pp.id
         WHERE pp.preorder_campaign_id=$1
@@ -2539,17 +2540,16 @@ export function createSpecialOrdersRouter({
   });
 
   router.get('/preorders/campaigns/:id', requireDb, async (req, res) => {
-    const campaign = await pool.query('SELECT * FROM preorder_campaigns WHERE id=$1', [req.params.id]);
+    const type=req.query.type;
+    if(type!==undefined&&(typeof type!=='string'||!['GENERAL','GW_WEEKLY'].includes(type.toUpperCase())))return res.status(400).json({error:'Invalid campaign type.'});
+    const campaign = await pool.query('SELECT * FROM preorder_campaigns WHERE id=$1'+(type===undefined?'':' AND campaign_type=$2'), type===undefined?[req.params.id]:[req.params.id,type.toUpperCase()]);
     if (!campaign.rows[0]) return res.status(404).json({ error:'Preorder campaign not found.' });
     const products = await pool.query(`
       SELECT pp.*,
-             COALESCE(sum(pr.requested_quantity),0)::int AS requested_total,
-             COALESCE(sum(pa.quantity) FILTER (WHERE pa.status IN ('ALLOCATED','READY','PICKED_UP')),0)::int AS allocated_total
+             COALESCE((SELECT sum(pr.requested_quantity) FROM preorder_requests pr WHERE pr.preorder_product_id=pp.id AND pr.status IN ('REQUESTED','ALLOCATED')),0)::int AS requested_total,
+             COALESCE((SELECT sum(pa.quantity) FROM preorder_allocations pa JOIN preorder_requests pr ON pr.id=pa.preorder_request_id WHERE pr.preorder_product_id=pp.id AND pa.status IN ('ALLOCATED','READY','PICKED_UP')),0)::int AS allocated_total
       FROM preorder_products pp
-      LEFT JOIN preorder_requests pr ON pr.preorder_product_id=pp.id
-      LEFT JOIN preorder_allocations pa ON pa.preorder_request_id=pr.id
       WHERE pp.preorder_campaign_id=$1
-      GROUP BY pp.id
       ORDER BY pp.release_date, pp.item_description
     `, [req.params.id]);
     res.json({ campaign:campaign.rows[0], products:products.rows });
