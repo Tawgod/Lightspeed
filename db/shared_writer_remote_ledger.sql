@@ -23,3 +23,16 @@ DROP TRIGGER IF EXISTS immutable_audit ON hc_shared_writer.audit;
 CREATE TRIGGER immutable_audit BEFORE UPDATE OR DELETE OR TRUNCATE ON hc_shared_writer.audit
  FOR EACH STATEMENT EXECUTE FUNCTION hc_shared_writer.immutable_audit();
 -- Role grants and schema installation remain separate commissioning operations.
+
+-- Immutable independently reviewed M12 originals, in the SAME shared ledger.
+-- This is an additive migration candidate; no grants or production install.
+CREATE TABLE IF NOT EXISTS hc_shared_writer.catalog_originals (
+ tenant text NOT NULL, key text NOT NULL, actor_id text NOT NULL,
+ execution_digest text NOT NULL CHECK(execution_digest ~ '^[a-f0-9]{64}$'),
+ original_digest text NOT NULL CHECK(original_digest ~ '^[a-f0-9]{64}$'),
+ original jsonb NOT NULL,
+ staged_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant,key)
+);
+DROP TRIGGER IF EXISTS immutable_catalog_originals ON hc_shared_writer.catalog_originals;
+CREATE TRIGGER immutable_catalog_originals BEFORE UPDATE OR DELETE OR TRUNCATE ON hc_shared_writer.catalog_originals
+ FOR EACH STATEMENT EXECUTE FUNCTION hc_shared_writer.immutable_audit();
