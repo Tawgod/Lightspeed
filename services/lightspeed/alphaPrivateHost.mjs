@@ -21,16 +21,53 @@ export function createAlphaPrivateBindings({origin,basePath='',tenant,audience,a
  }
  return Object.freeze({origin,verifyContext,verifyHostAdmission:async req=>!!await verifyContext(req),resolveTool:req=>states.get(req)?.tool??null,bind,release:req=>states.delete(req)});
 }
-export function createAlphaPrivateHost({enabled=false,environment='test',bindings,session,browserSession,protectedRead,admitTool,renderTool}={}){
+// Static-only Web presentation: literal reviewed routes, no filesystem paths,
+// query strings, data or API fallback. The renderer receives no request or lease.
+function preparePresentation(presentation){
+ if(presentation===undefined)return null;
+ if(!Array.isArray(presentation?.paths)||!presentation.paths.length||presentation.paths.length>100||typeof presentation.render!=='function')throw TypeError('Reviewed static presentation required');
+ const routes=new Map();
+ for(const path of presentation.paths){
+  let tool=null,type;
+  if(path==='/')type='text/html; charset=utf-8';
+  else if(path==='/login.js')type='text/javascript; charset=utf-8';
+  else if(path==='/private.css')type='text/css; charset=utf-8';
+  else {
+   const m=typeof path==='string'&&/^\/tools\/([a-z-]+)\/(mount\.js|assets\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:m?js|css))$/.exec(path);
+   if(!m||!Object.hasOwn(tools,m[1]))throw TypeError('Invalid static presentation path');
+   tool=tools[m[1]];type=path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8';
+  }
+  if(routes.has(path))throw TypeError('Duplicate static presentation path');
+  routes.set(path,Object.freeze({path,tool,type}));
+ }
+ return {routes,render:presentation.render};
+}
+export function createAlphaPrivateHost({enabled=false,environment='test',bindings,session,browserSession,protectedRead,admitTool,renderTool,presentation}={}){
  if(environment!=='test'||typeof enabled!=='boolean')throw TypeError('Isolated test host only');
  if(!enabled)return async(_req,res)=>send(res,503,'UNAVAILABLE');
  if(!bindings||!['bind','release','verifyHostAdmission','resolveTool'].every(k=>typeof bindings[k]==='function')||typeof session?.beginRequest!=='function'||!['login','status','logout','listProfiles','readSessionToken'].every(k=>typeof browserSession?.[k]==='function')||typeof protectedRead!=='function'||typeof admitTool!=='function'||typeof renderTool!=='function')throw TypeError('Existing Security browser session, protected read and reviewed Web mount required');
+ const staticWeb=preparePresentation(presentation);
  const sessionRoutes=Object.freeze({'/private/session/roster':'listProfiles','/private/session':'status','/private/session/login':'login','/private/session/logout':'logout'});
  return async(req,res)=>{
   const original=req.url;
   try{
    const state=await bindings.bind(req);if(!state)return send(res,403,'HOST_DENIED');
    if(Object.hasOwn(sessionRoutes,state.relative))return await browserSession[sessionRoutes[state.relative]](req,res);
+   const page=staticWeb?.routes.get(state.relative);
+   if(page){
+    if(req.method!=='GET')return send(res,405,'METHOD_NOT_ALLOWED');
+    let lease=null;
+    if(page.tool){
+     const token=await browserSession.readSessionToken(req);if(!token)return send(res,401,'SESSION_REQUIRED');
+     lease=await session.beginRequest(req,token);if(lease.status!=='AUTHENTICATED')return send(res,lease.status==='UNAVAILABLE'?503:401,'SESSION_REQUIRED');
+     if(await admitTool({tool:page.tool,lease})!==true)return send(res,403,'FORBIDDEN');
+    }
+    const current=async()=> (!lease||await lease.checkCurrent()==='CURRENT')&&await bindings.verifyHostAdmission(req);
+    if(!await current())return send(res,503,'UNAVAILABLE');
+    const body=await staticWeb.render(Object.freeze({path:page.path,tool:page.tool}));
+    if(typeof body!=='string'||Buffer.byteLength(body)>2*1024*1024||!await current())return send(res,503,'UNAVAILABLE');
+    res.writeHead(200,{'Content-Type':page.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});res.end(body);return;
+   }
    if(!state.tool)return send(res,404,'NOT_FOUND');
    if(req.method!=='GET')return send(res,405,'METHOD_NOT_ALLOWED');
    const token=await browserSession.readSessionToken(req);if(!token)return send(res,401,'SESSION_REQUIRED');
