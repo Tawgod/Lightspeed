@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import multer from 'multer';
 import { importLegacyWorkbook } from './special-orders-import.js';
 import { registerSpecialOrderProductRoutes } from './routes/specialOrderProducts.js';
+import { completeReadyDiscordReport } from './special-orders-notification-lifecycle.mjs';
 export { orderSnoozeUntil, orderReviewState } from './special-orders-review.mjs';
 
 const { Pool } = pg;
@@ -1621,7 +1622,7 @@ export function createSpecialOrdersRouter({
        RETURNING id,name,order_due_at,gw_supplier_deadline_at`,
       [campaign.id,String(error?.message||error||'Unknown auto-submit error').slice(0,1800)]
     );
-    if(!claimed.rows[0])return {sent:false,reason:'already_alerted'};
+    if(!claimed.rows[0])return {sent:null,reason:'alert_already_claimed_inspect_history',retryAllowed:false};
 
     const row=claimed.rows[0];
     const content='<@&'+roleId+'> **GW preorder auto-submit FAILED**\n'+
@@ -1631,17 +1632,16 @@ export function createSpecialOrdersRouter({
       '**Error:** '+String(error?.message||error||'Unknown error').slice(0,1500);
 
     try{
-      await gwDiscordApi('/channels/'+encodeURIComponent(channelId)+'/messages',{
+      const reported=await gwDiscordApi('/channels/'+encodeURIComponent(channelId)+'/messages',{
         method:'POST',
-        body:JSON.stringify({content,allowed_mentions:{roles:[roleId]}})
+        body:JSON.stringify({content,allowed_mentions:{parse:[],roles:[roleId],users:[],replied_user:false}})
       });
-      return {sent:true};
-    }catch(sendError){
-      await pool.query(
-        'UPDATE preorder_campaigns SET auto_submit_failure_alerted_at=NULL,updated_at=now() WHERE id=$1',
-        [campaign.id]
-      );
-      throw sendError;
+      if(typeof reported?.id!=='string'||!(/^[1-9]\d{16,19}$/).test(reported.id))throw Error('Missing Discord message report');
+      return {sent:true,external_message_id:reported.id};
+    }catch{
+      // The claim may have preceded a successful external effect with a lost reply.
+      // Retain it; the existing notification owner must independently inspect history.
+      throw Object.assign(Error('GW failure-alert delivery unconfirmed. Inspect history; do not automatically resend.'),{status:409});
     }
   }
 
@@ -4358,28 +4358,8 @@ export function createSpecialOrdersRouter({
   });
 
   router.post('/notifications/:id/complete-discord', requireDb, async (req,res)=>{
-    const success=req.body?.success===true;
-    const externalId=req.body?.external_message_id?String(req.body.external_message_id):null;
-    const error=req.body?.error?String(req.body.error):null;
-    const {rows}=await pool.query(
-      success
-        ? "UPDATE notifications SET status='SENT',external_message_id=$2,sent_at=now(),error=NULL WHERE id=$1 AND channel='DISCORD_READY' AND status='SENDING' RETURNING *"
-        : "UPDATE notifications SET status='ERROR',error=$2 WHERE id=$1 AND channel='DISCORD_READY' AND status='SENDING' RETURNING *",
-      [req.params.id,success?externalId:error]
-    );
-    if(!rows[0])return res.status(409).json({error:'Discord notification is not in SENDING state.'});
-    if(success && rows[0].special_order_item_id){
-      const old=await pool.query('SELECT status FROM special_order_items WHERE id=$1',[rows[0].special_order_item_id]);
-      const oldStatus=old.rows[0]?.status;
-      if(oldStatus && oldStatus!=='COMPLETED'){
-        await pool.query("UPDATE special_order_items SET status='CUSTOMER_NOTIFIED',updated_at=now() WHERE id=$1",[rows[0].special_order_item_id]);
-        await pool.query(
-          "INSERT INTO order_status_history (special_order_item_id,old_status,new_status,note,changed_by) VALUES ($1,$2,'CUSTOMER_NOTIFIED','Discord ready notification sent','discord-bot')",
-          [rows[0].special_order_item_id,oldStatus]
-        );
-      }
-    }
-    res.json(rows[0]);
+    const result=await completeReadyDiscordReport({pool,notificationId:req.params.id,success:req.body?.success,externalId:req.body?.external_message_id,error:req.body?.error});
+    res.status(result.status).json(result.body);
   });
   router.get('/notifications/queue', requireDb, async (req, res) => {
     const { rows } = await pool.query(`
