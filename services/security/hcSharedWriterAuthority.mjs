@@ -58,7 +58,27 @@ export async function bindHcSharedWriterAuthority({enabled=false,environment,ses
   const query=(i,stage,mode,effect)=>({actor:clone(actor),scope:clone(scope),tool,mode,stage,requestId:i.requestId,executionDigest:i.executionDigest,approvalId:i.approval.reference,batchId:i.batchId,originalRequestId:i.originalRequestId,batchDigest:batch?fingerprint(batch):null,restorationProofDigest:restoration?fingerprint(restoration):null,effect:clone(effect)});
   const original=async id=>clone(await readIntent({actor:clone(actor),scope:clone(scope),tool,requestId:id}));
   const readBatchCurrent=async()=>clone(await readBatch({actor:clone(actor),scope:clone(scope),tool,batchId:call.batchId}));
-  const readRestoreCurrent=async()=>clone(await readRestoration({actor:clone(actor),scope:clone(scope),tool,requestId:call.requestId,originalRequestId:call.originalRequestId}));
+  // Core's restoration reader must independently authorize the original receipt,
+  // before lookup and before proof disclosure. It cannot infer that right from
+  // the new update's permission. No execution grant is issued for the original.
+  const readRestoreCurrent=async()=>{
+   const i=intents.get(call.requestId),prior=await original(call.originalRequestId);
+   if(!i||!validIntent(prior,call.originalRequestId,actor)||prior.executionEffects[0].revision===null||!await current())return null;
+   const receiptEffects=[...prior.readEffects,...prior.inspectEffects];
+   if(receiptEffects.some(e=>!policy.operations.includes(e.operation)))return null;
+   let before=false,disclosed=false;
+   const authorizeInspection=async q=>{try{
+    const base=['context','domain','requestId','originalRequestId','actor','stage'];
+    if(!exact(q,q?.stage==='disclose'?[...base,'originalDigest','restorationDigest']:base)||q.context!==context||q.domain!=='catalog'||q.requestId!==i.requestId||q.originalRequestId!==prior.requestId||!equal(q.actor,{realm:'employee',id:actor.id,tenant:actor.tenant})||!['before','disclose'].includes(q.stage)||q.stage==='disclose'&&(!before||q.originalDigest!==prior.executionDigest||q.restorationDigest!==i.executionDigest)||!await current()||!equal(prior,await original(prior.requestId)))return false;
+    const proof={actor:clone(actor),scope:clone(scope),tool,mode:'restore-inspect',stage:q.stage,intent:clone(prior),restorationIntent:clone(i)};
+    if(await verifyEvidence(clone(proof))!==true)return false;
+    for(const effect of [null,...receiptEffects])if(!await grant({actor:clone(actor),scope:clone(scope),tool,mode:'restore-inspect',stage:q.stage,requestId:prior.requestId,executionDigest:prior.executionDigest,approvalId:prior.approval.reference,restorationRequestId:i.requestId,restorationExecutionDigest:i.executionDigest,effect:clone(effect)}))return false;
+    if(!await current()||!equal(prior,await original(prior.requestId))||await verifyEvidence(clone(proof))!==true||!await current())return false;
+    if(q.stage==='before')before=true;else disclosed=true;return true;
+   }catch{return false;}};
+   const result=clone(await readRestoration({context,actor:clone(actor),scope:clone(scope),tool,domain:'catalog',requestId:i.requestId,originalRequestId:prior.requestId,authorizeInspection,resolveActor:async ctx=>ctx===context&&await current()?{realm:'employee',id:actor.id,tenant:actor.tenant}:null}));
+   return before&&disclosed&&result?.originalDigest===prior.executionDigest&&result?.restorationDigest===i.executionDigest&&await current()?result:null;
+  };
   if(call.mode==='bulk'){
    if(typeof readBatch!=='function')return null;batch=await readBatchCurrent();if(!exact(batch,['batchId','domain','requestIds'])||batch.batchId!==call.batchId||batch.domain!=='catalog'||!Array.isArray(batch.requestIds)||batch.requestIds.length<1||batch.requestIds.length>20||!batch.requestIds.every(key)||new Set(batch.requestIds).size!==batch.requestIds.length||!policy.operations.includes('catalog.product.bulk.edit'))return null;
   }
