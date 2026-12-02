@@ -80,7 +80,7 @@ async function syncAndScrapeGw(){
    const d=await getJson(api+'/preorders/gw/sync-draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auto_submit_enabled:document.getElementById('gwAutoSubmit').checked,auto_submit_minutes_before:Number(document.getElementById('gwSubmitLeadMinutes').value||15)})});
    const c=d.campaign;document.getElementById('gwCampaignName').value=c.name||'';document.getElementById('gwFormUrl').value=c.source_form_url||'';document.getElementById('gwReleaseDate').value=String(c.release_date||'').slice(0,10);document.getElementById('gwAutoSubmit').checked=c.auto_submit_enabled!==false;setTiming(c);
    await loadGwCampaigns();document.getElementById('gwCampaignSelect').value=String(c.id);
-   const full=await getJson(api+'/preorders/campaigns/'+c.id);renderCleanup(full.products);
+   const full=await getJson(api+'/preorders/campaigns/'+encodeURIComponent(c.id)+'?type=GW_WEEKLY');renderCleanup(full.products);
    document.getElementById('gwSourceStatus').textContent=(d.created?'Created':'Refreshed')+' '+c.name+' · '+full.products.length+' saved item(s) · '+full.products.filter(x=>x.gw_post_enabled!==false).length+' set to post.';
    await loadGwCampaign();
  }catch(e){document.getElementById('gwSourceStatus').textContent='Sync & Scrape failed: '+e.message}
@@ -88,7 +88,7 @@ async function syncAndScrapeGw(){
 
 async function loadGwCampaign(){
  const id=document.getElementById('gwCampaignSelect').value;if(!id)return;
- const d=await getJson(api+'/preorders/campaigns/'+id),c=d.campaign;
+ const d=await getJson(api+'/preorders/campaigns/'+encodeURIComponent(id)+'?type=GW_WEEKLY'),c=d.campaign;
  document.getElementById('gwCampaignName').value=c.name||'';document.getElementById('gwFormUrl').value=c.source_form_url||'';document.getElementById('gwReleaseDate').value=String(c.release_date||'').slice(0,10);document.getElementById('gwAutoSubmit').checked=c.auto_submit_enabled!==false;setTiming(c);renderCleanup(d.products);
  document.getElementById('gwSubmissionStatus').textContent='Submission: '+String(c.external_submission_status||'NOT_SUBMITTED').replaceAll('_',' ')+(c.submitted_at?' · '+new Date(c.submitted_at).toLocaleString():'');
  document.getElementById('gwCampaignStatus').textContent='Customer cutoff: '+(c.order_due_at?new Date(c.order_due_at).toLocaleString():'—')+' · GW deadline: '+(c.gw_supplier_deadline_at?new Date(c.gw_supplier_deadline_at).toLocaleString():'—')+' · Auto-submit: '+(c.gw_auto_submit_at?new Date(c.gw_auto_submit_at).toLocaleString():'—')+' · Products: '+d.products.length+' · Requests: '+d.products.reduce((n,x)=>n+Number(x.requested_total||0),0);
