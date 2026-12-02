@@ -22,3 +22,44 @@ export function createProductManagerStagedWriter({writer,context}={}){
  }
  return Object.freeze({execute:input=>invoke('execute',input,['requestId']),reconcile:input=>invoke('reconcile',input,['requestId']),bulk:input=>invoke('bulk',input,['batchId']),restore:input=>invoke('restore',input,['requestId','originalRequestId'])});
 }
+
+// Successor Core authorizedCatalogWriter.mjs is a per-request invoker. This
+// consumer binds the current host request and Security-resolved write token;
+// neither is accepted from a client-supplied invocation. Use this form for
+// private host composition after Core/Security approve that exact ingress.
+export function createProductManagerAuthorizedStagedWriter({invokeAuthorized,request,token}={}){
+ if(typeof window!=='undefined')throw Error('SERVER_ONLY');
+ if(typeof invokeAuthorized!=='function'||!request||typeof token!=='string'||!token)throw Error('APPROVED_SHARED_WRITER_REQUIRED');
+ async function invoke(mode,input,keys){
+  if(!exact(input,keys)||keys.some(k=>!key(input[k]))||mode==='restore'&&input.requestId===input.originalRequestId)return unavailable();
+  try{
+   const invocation={mode,requestId:null,batchId:null,originalRequestId:null,...input};
+   const result=await invokeAuthorized({request,token,invocation});
+   if(!result||result.retryAllowed!==false||!['verified','partial','unknown','undisclosed','conflict','revision_conflict'].includes(result.state)||result.state==='partial'&&mode!=='bulk')return unknown();
+   return structuredClone(result);
+  }catch{return unknown();}
+ }
+ return Object.freeze({execute:input=>invoke('execute',input,['requestId']),reconcile:input=>invoke('reconcile',input,['requestId']),bulk:input=>invoke('bulk',input,['batchId']),restore:input=>invoke('restore',input,['requestId','originalRequestId'])});
+}
+
+// Consume the shared immutable-original store only after the host independently
+// admits the actual target, standalone mapping, current source and approval.
+// Not a browser stage API. Never derive an approval, source proof, or key here.
+export function createProductManagerOriginalStageConsumer({originals,context,actor}={}){
+ if(typeof window!=='undefined')throw Error('SERVER_ONLY');
+ if(typeof originals?.stage!=='function'||!context||!actor)throw Error('APPROVED_ORIGINAL_STAGE_REQUIRED');
+ const allowedFields=new Set(['name','sku','retail']);
+ return Object.freeze({async stageReviewed(original){
+  // The shared store rederives and validates every original M12 effect/approval;
+  // this narrow filter prevents accidental use of fields outside the R3 release.
+  if(!exact(original,['request','evidence','approval','actor'])||!exact(original.request,['target','desired','requestId','expectedVersion'])||!exact(original.request.target,['productId','variantId'])||original.request.target.variantId!==null||!key(original.request.requestId))return unavailable();
+  const d=original.request.desired;
+  if(!d||Object.getPrototypeOf(d)!==Object.prototype||!Reflect.ownKeys(d).length||Reflect.ownKeys(d).some(k=>!allowedFields.has(k)||!Object.hasOwn(Object.getOwnPropertyDescriptor(d,k),'value')))return unavailable();
+  try{
+   const result=await originals.stage({context,actor,original});
+   if(result?.state==='verified'&&typeof result.executionDigest==='string'&&/^[0-9a-f]{64}$/.test(result.executionDigest))return {state:'verified',executionDigest:result.executionDigest,retryAllowed:false};
+   if(['undisclosed','conflict','unknown'].includes(result?.state))return {state:result.state,retryAllowed:false};
+   return unknown();
+  }catch{return unknown();}
+ }});
+}
