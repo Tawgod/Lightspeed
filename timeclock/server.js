@@ -1,5 +1,6 @@
 import {linkedScannerApproval} from './scannerLightspeedRoles.js';
 import {syncEmployeeDirectory} from './management/employee-directory-sync.mjs';
+import {employeeLinkAudit, employeePtoAudit} from './management/employee-audit-projection.mjs';
 import {createOwnerStageIdentityRouter} from './ownerStagingIdentity.js';
 import express from 'express';
 import cors from 'cors';
@@ -498,14 +499,15 @@ async function linkEmployeeDiscord({
       [id, cleanDiscordId, username, displayName, hash]
     );
 
+    const audit = employeeLinkAudit(before, updated.rows[0]);
     await client.query(
       `INSERT INTO audit_log(actor, action, object_type, object_id, before_json, after_json)
        VALUES ($1, 'LINK_DISCORD_EMPLOYEE', 'employee', $2, $3::jsonb, $4::jsonb)`,
       [
         cleanActor,
         String(id),
-        JSON.stringify(before),
-        JSON.stringify(updated.rows[0])
+        JSON.stringify(audit.before),
+        JSON.stringify(audit.after)
       ]
     );
 
@@ -1227,8 +1229,8 @@ app.post('/api/timeclock/admin/employees/:employeeId/pto-eligibility', async (re
       [
         actor,
         String(employeeId),
-        JSON.stringify(existing.rows[0]),
-        JSON.stringify(updated.rows[0])
+        JSON.stringify(employeePtoAudit(existing.rows[0])),
+        JSON.stringify(employeePtoAudit(updated.rows[0]))
       ]
     );
 
