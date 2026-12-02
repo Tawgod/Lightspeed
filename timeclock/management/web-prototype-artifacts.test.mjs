@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import vm from 'node:vm';
+import {createTimeclockInteractiveMounts} from './web-prototype-artifacts.mjs';
+import {validateInteractiveMounts} from '../../.web-source/shared-web/interactive-mount.mjs';
+const revision='b5fde7671074510716def40452ef562ee0a317e7';
+const routes=[{id:'timeclock',owner:'Timeclock',status:'fixture'},{id:'attendance',owner:'Timeclock + Admin',status:'fixture'}];
+test('reviewed interactive HTML and script hashes match actual Web validator',()=>{const mounts=createTimeclockInteractiveMounts(revision),result=validateInteractiveMounts(mounts,routes);assert.deepEqual(Object.keys(result),['timeclock','attendance']);for(const m of mounts){const scripts=[...m.html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.equal(scripts.length,1);assert.equal(createHash('sha256').update(scripts[0][1]).digest('base64'),m.scriptHashes[0]);new vm.Script(scripts[0][1]);assert.match(result[m.routeId].csp,/sandbox allow-scripts/);assert.match(result[m.routeId].csp,/connect-src 'none'/);assert.match(m.html,/Downloads are disabled in the isolated portal frame/);}});
+test('interactive fixture builder rejects missing revision, validator rejects tamper or live mode',()=>{assert.throws(()=>createTimeclockInteractiveMounts('main'));const [m]=createTimeclockInteractiveMounts(revision);assert.throws(()=>validateInteractiveMounts([{...m,html:m.html+'x'}],routes));assert.throws(()=>validateInteractiveMounts([{...m,mode:'live'}],routes));});
