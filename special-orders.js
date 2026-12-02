@@ -233,6 +233,7 @@ export function createUnifiedOrdersAlphaConsumer({session,authorize,services,sco
         const outcome=await service(context,intent);
         if(method==='GET'){
           if(await authorize(context,intent)!==true)return fail(403,'OPERATION_DENIED');
+          if(outcome?.status==='SESSION_REQUIRED')return fail(401,'SESSION_REQUIRED');
           if(outcome?.status==='DENIED')return fail(403,'OPERATION_DENIED');
           if(outcome?.status==='INVALID_REQUEST')return fail(400,'INVALID_INPUT');
           if(outcome?.status==='INVALID_RESPONSE')return fail(502,'SHARED_READ_INVALID_RESPONSE');
@@ -296,12 +297,14 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
       const b=result?.body;
       if(b?.version!=='hc.alpha.read/1'||b.readOnly!==true)return invalid();
       if(result.status!==200){
+        if(result.status===401&&b.error?.code==='SESSION_REQUIRED')return {status:'SESSION_REQUIRED'};
         if(result.status===403&&b.error?.code==='FORBIDDEN')return {status:'DENIED'};
         if(result.status===400&&b.error?.code==='INVALID_REQUEST')return {status:'INVALID_REQUEST'};
         if(result.status===503&&b.error?.code==='READ_UNAVAILABLE')return unavailable();
         return invalid();
       }
-      if(b.revision!==scopeRevision||!utc(b.observedAt)||typeof b.complete!=='boolean')return invalid();
+      if(b.revision!==scopeRevision)return {status:'SESSION_REQUIRED'};
+      if(!utc(b.observedAt)||typeof b.complete!=='boolean')return invalid();
       const data=project(b.data,b.complete,b.observedAt);
       if(data===null||data===undefined)return invalid();
       // An incomplete result is never represented as a complete list or zero.
@@ -346,6 +349,21 @@ export function createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision}={}
     // No orderList/orderDetail derivation from sales: per-line pickup and
     // outstanding quantity evidence is not supplied by the current Core API.
   });
+}
+
+// Protected Web composition seam. Host owns route/session/authority/transport;
+// no new endpoint, browser principal, provider, test-data fallback or writer.
+export function createUnifiedOrdersProtectedReadDispatcher({scope,session,authorize,sharedGet}={}){
+  if(scope?.environment!=='isolated-alpha'||typeof scope.revision!=='string'||!scope.revision||
+    ![session,authorize,sharedGet].every(x=>typeof x==='function'))throw Error('Approved isolated shared read composition required');
+  const routes=Object.freeze({orders:Object.freeze(['customerSearch','productLookup','productSearch','productSelection','productDetail']),receiving:Object.freeze(['poReceipt','poDeliveries'])});
+  const services=createUnifiedOrdersCoreReadServices({sharedGet,scopeRevision:scope.revision});
+  const consumer=createUnifiedOrdersAlphaConsumer({scope,session,authorize,services,allowOrderWrites:false});
+  return Object.freeze({async dispatch(route,originalRequest,command){
+    if(!Object.hasOwn(routes,route)||command?.method!=='GET'||!routes[route].includes(command.operation))return {status:404,body:{error:'UNSUPPORTED_OPERATION'}};
+    if(!originalRequest)return {status:401,body:{error:'SESSION_REQUIRED'}};
+    return consumer.dispatch({operation:command.operation,method:'GET',request:originalRequest,input:command.input});
+  }});
 }
 
 // Existing single-request schema: Discord reactions may create/cancel an
