@@ -1,0 +1,46 @@
+"""Read-only commissioned preview checks. No authentication, package bytes or live data."""
+from playwright.sync_api import sync_playwright
+ORIGIN = "https://hc-january-portal-fixture-preview.up.railway.app"
+BASE = ORIGIN + "/HobbyCorner"
+with sync_playwright() as p:
+    browser = p.chromium.launch(args=["--no-sandbox"])
+    try:
+        for width in (1280,390):
+            page=browser.new_page(viewport={"width":width,"height":800})
+            unexpected,errors=[],[]
+            page.on("request",lambda req: unexpected.append(req.url) if not req.url.startswith(BASE+"/") else None)
+            page.on("pageerror",lambda err: errors.append(str(err)))
+            assert page.request.get(BASE+"/health").status==200
+            assert page.request.get(BASE+"/health").text()=="fictional-preview-only"
+            redirect=page.request.get(BASE+"?check=1",max_redirects=0)
+            assert redirect.status==308 and redirect.headers["location"]=="/HobbyCorner/?check=1"
+            assert page.request.get(ORIGIN+"/timeclock/").status==404
+            response=page.goto(BASE+"/")
+            assert response.status==200
+            assert response.headers["cache-control"]=="no-store"
+            assert page.get_by_text("FICTIONAL DATA ONLY — ISOLATED PREVIEW.",exact=True).is_visible()
+            for name,path in [("Timeclock","/timeclock/"),("Timeclock Administration","/admin/timeclock/"),("Inventory Counting","/tools/inventory-counting/"),("Product Manager","/tools/product-manager/")]:
+                page.get_by_role("navigation").get_by_role("link",name=name,exact=True).click()
+                assert page.url==BASE+path
+                assert page.get_by_role("heading",name=name,exact=True).is_visible()
+                assert page.locator("tbody tr").count()==2
+                page.reload()
+                assert page.locator("tbody tr").count()==2
+            page.get_by_role("navigation").get_by_role("link",name="Downloads",exact=True).click()
+            assert page.get_by_text("Employee PIN sign-in required.").is_visible()
+            assert page.get_by_role("button",name="Download Chrome Addon").is_disabled()
+            assert page.get_by_text("SHA-256",exact=True).count()==0
+            for path in ("/login","/api/hc/v1/products","/downloads/chrome-addon/example.zip"):
+                result=page.request.get(BASE+path)
+                assert result.status==503
+                assert result.headers["cache-control"]=="no-store"
+                assert "content-disposition" not in result.headers
+            assert page.request.head(BASE+"/downloads/chrome-addon/example.zip").status==503
+            assert page.request.get(BASE+"/portal-assets/portal.css").status==200
+            assert page.request.get(BASE+"/portal-assets/example.zip").status==404
+            assert not page.context.cookies() and not unexpected and not errors,(unexpected,errors)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.close()
+            print(f"PASS deployed HTTPS {width}px: home, four pages, PIN gate, denied API/package, assets, redirects, no cookies")
+    finally:
+        browser.close()

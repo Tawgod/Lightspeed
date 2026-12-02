@@ -1,0 +1,26 @@
+name: January portal deployed HTTPS acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths:
+      - '.github/workflows/january-portal-preview-https.yml'
+      - 'tests/shared-web-preview-https.py'
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install pinned browser tooling
+        run: |
+          python3 -m venv /tmp/hc-web-https
+          /tmp/hc-web-https/bin/pip install playwright==1.51.0
+          /tmp/hc-web-https/bin/python -m playwright install --with-deps chromium
+      - name: Read-only preview HTTPS and browser acceptance
+        run: /tmp/hc-web-https/bin/python tests/shared-web-preview-https.py
