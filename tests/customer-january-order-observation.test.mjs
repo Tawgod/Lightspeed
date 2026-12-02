@@ -159,3 +159,23 @@ test('Discord final recipient currentness detects changed source or consent and 
 test('Discord link proposal checks staff order binding, proof withdrawal and final source revision',async()=>{
  for(const opts of [{method:'staff-order',proofPatch:{orderId:null}},{proofPatch:{orderId:'order-2'}},{method:'staff-order',changedOrder:true},{withdraw:true},{changeSource:true}])assert.deepEqual(await linkProposalFixture(opts).run(),{state:'review',applyAllowed:false});
 });
+
+const {normalizeJanuaryDiscordSources}=await import('../services/lightspeed/januaryOrderEvidence.js');
+function rawDiscordSource(){
+ const s=baseDiscordSnapshot(),customers=s.customers.map((c,i)=>({...c,lightspeedCustomerId:'LS'+(i+1)}));
+ const stagingRows=s.staging.map(r=>({source_ref:r.sourceRef,discord_user_id:r.discordUserId,customer_name:r.name??null,phone:r.phone??null,email:r.email??null,active:r.active,synced_at:observedAt}));
+ const rmsMapRows=[{rms_customer_id:'R001',lightspeed_customer_id:'LS1'},{rms_customer_id:'R003',lightspeed_customer_id:'LS3'},{rms_customer_id:'R004',lightspeed_customer_id:'LS2'}];
+ const rmsProofs=s.rmsMappings.map((m,i)=>({verified:true,scope,sourceRevision:s.sourceRevision,evidenceId:'rms-'+i,rmsCustomerId:m.rmsCustomerId,customerId:m.customerId,lightspeedCustomerId:i===0?'LS1':'LS3'}));
+ const reviewedAssociations=[{verified:true,scope,sourceRevision:s.sourceRevision,sourceRef:stagingRows[2].source_ref,rowDigest:hash(stagingRows[2]),discordUserId:d3,evidenceId:'review-3',customerId:null,rmsCustomerId:'R003'}];
+ return {verified:true,complete:true,scope,sourceRevision:s.sourceRevision,observedAt,customers,rmsMapRows,rmsProofs,stagingRows,reviewedAssociations,links:s.links,consents:s.consents};
+}
+const normalizeDiscord=source=>normalizeJanuaryDiscordSources({source,scope,fingerprint:hash,now});
+test('Discord existing Rewards staging and RMS mapping adapter keeps exact text IDs and requires independent reviewed maps',()=>{
+ const r=normalizeDiscord(rawDiscordSource());assert.equal(r.unreviewedRmsMappings,1);assert.equal(r.snapshot.staging[0].discordUserId,d1);assert.equal(r.snapshot.rmsMappings[1].customerId,'0003');assert.deepEqual(discordPlan(r.snapshot).rows.map(x=>x.state),['preserve','contact-review','verified-proposal','missing-discord']);
+});
+test('Discord source row movement, reused row or changed reviewed contact cannot reuse old proof',()=>{
+ for(const edit of [s=>s.stagingRows[2].source_ref='MASTER_CUSTOMER:88',s=>s.stagingRows[2].email='different@example.invalid',s=>s.stagingRows[2].discord_user_id=d4,s=>s.reviewedAssociations[0].sourceRevision='old',s=>s.rmsMapRows[1].lightspeed_customer_id='LS2',s=>s.rmsProofs[1].verified=false]){const s=rawDiscordSource();edit(s);assert.throws(()=>normalizeDiscord(s))}
+});
+test('Discord missing reviewed RMS mapping is not inferred from legacy row, incomplete source refused',()=>{
+ const s=rawDiscordSource();s.rmsProofs=[];s.reviewedAssociations=[];const r=normalizeDiscord(s);assert.equal(r.unreviewedRmsMappings,3);assert.equal(discordPlan(r.snapshot).rows[2].state,'unmatched');assert.throws(()=>normalizeDiscord({...s,complete:false}));
+});
