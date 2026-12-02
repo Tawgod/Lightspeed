@@ -4265,18 +4265,27 @@ export function createSpecialOrdersRouter({
     const db=await pool.connect();
     try{
       await db.query('BEGIN');
+      // Acquire the item first, consistently with completion/cancellation. Re-read
+      // the exact review after locking, never trust an earlier delivery state.
+      const target=(await db.query("SELECT special_order_item_id FROM notifications WHERE id=$1 AND channel='READY_REVIEW'",[req.params.id])).rows[0];
+      if(!target){await db.query('ROLLBACK');return res.status(404).json({error:'Ready notification review item not found.'});}
+      const lockedItem=(await db.query('SELECT id,status,completed_at,cancelled_at FROM special_order_items WHERE id=$1 FOR UPDATE',[target.special_order_item_id])).rows[0];
+      if(!lockedItem){await db.query('ROLLBACK');return res.status(409).json({error:'Order item changed. Inspect history.'});}
       const current=await db.query(
         "SELECT n.*,i.requested_name,i.status AS item_status,c.name AS customer_name,c.discord_user_id,c.facebook_messenger_id,c.whatsapp_number,c.email,c.phone "+
         "FROM notifications n JOIN special_order_items i ON i.id=n.special_order_item_id "+
         "LEFT JOIN customers c ON c.id=n.customer_id "+
-        "WHERE n.id=$1 AND n.channel='READY_REVIEW' FOR UPDATE OF n",
-        [req.params.id]
+        "WHERE n.id=$1 AND n.channel='READY_REVIEW' AND n.special_order_item_id=$2 FOR UPDATE OF n",
+        [req.params.id,target.special_order_item_id]
       );
       const review=current.rows[0];
       if(!review){await db.query('ROLLBACK');return res.status(404).json({error:'Ready notification review item not found.'});}
       if(review.status!=='PENDING'){await db.query('ROLLBACK');return res.status(409).json({error:'This notification review has already been handled.'});}
 
       if(action==='ACKNOWLEDGED'){
+        if(!['RECEIVED','HELD'].includes(lockedItem.status)||lockedItem.completed_at||lockedItem.cancelled_at){
+          await db.query('ROLLBACK');return res.status(409).json({error:'Order is not eligible for a new ready notification.'});
+        }
         const requestedChannel=String(req.body?.delivery_channel||'').trim().toUpperCase();
         const destinations={
           DISCORD_READY:review.discord_user_id||null,
@@ -4306,14 +4315,22 @@ export function createSpecialOrdersRouter({
 
         const message=(review.customer_name||'Customer')+', your special order '+review.requested_name+' has arrived and is ready at Hobby Corner.';
         const existingDelivery=await db.query(
-          "SELECT id FROM notifications WHERE special_order_item_id=$1 AND channel=$2 AND status IN ('PENDING','QUEUED','SENDING') ORDER BY id DESC LIMIT 1 FOR UPDATE",
-          [review.special_order_item_id,channel]
+          "SELECT id,channel,status,external_message_id,sent_at FROM notifications WHERE special_order_item_id=$1 AND channel IN ('DISCORD_READY','MESSENGER_READY','WHATSAPP_READY','EMAIL_READY','SMS_READY') ORDER BY id FOR UPDATE",
+          [review.special_order_item_id]
         );
-        if(existingDelivery.rows[0]){
-          await db.query(
-            "UPDATE notifications SET customer_id=$1,recipient=$2,status='QUEUED',message=$3,error=NULL WHERE id=$4",
-            [review.customer_id,recipient,message,existingDelivery.rows[0].id]
+        // A send in flight, reported sent, or uncertain failure must never be
+        // reopened or bypassed by choosing another channel. Suppressed historical
+        // entries alone do not prove a reusable delivery attempt.
+        const previous=existingDelivery.rows.filter(n=>n.status!=='SUPPRESSED');
+        if(previous.length>1||previous.some(n=>n.channel!==channel||!['PENDING','QUEUED'].includes(n.status)||n.external_message_id||n.sent_at)||existingDelivery.rows.some(n=>n.external_message_id||n.sent_at)){
+          await db.query('ROLLBACK');return res.status(409).json({error:'Existing ready delivery requires inspection. Do not requeue or change channel automatically.',retryAllowed:false});
+        }
+        if(previous.length===1){
+          const updated=await db.query(
+            "UPDATE notifications SET customer_id=$1,recipient=$2,status='QUEUED',message=$3,error=NULL WHERE id=$4 AND status IN ('PENDING','QUEUED') AND external_message_id IS NULL AND sent_at IS NULL RETURNING id",
+            [review.customer_id,recipient,message,previous[0].id]
           );
+          if(updated.rows.length!==1){await db.query('ROLLBACK');return res.status(409).json({error:'Delivery changed. Inspect history.',retryAllowed:false});}
         }else{
           await db.query(
             "INSERT INTO notifications (special_order_item_id,customer_id,channel,recipient,status,message) VALUES ($1,$2,$3,$4,'QUEUED',$5)",
