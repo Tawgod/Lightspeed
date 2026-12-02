@@ -179,3 +179,21 @@ for(const basePath of ['/HobbyCorner','']){
   assert.equal((await get('/portal-api/v1/dashboard/summary/preorders')).status,503);assert.equal((await get('/portal-api/v1/dashboard/summary/unknown')).status,404);assert.equal((await get('/portal-api/v1/dashboard/summary/special-orders',{method:'POST'})).status,405);
  });
 }
+
+for(const basePath of ['/HobbyCorner','']){
+ test('Admin Settings accepts only reviewed fictional Admin mount; no configuration or delivery endpoint '+(basePath||'/'),async t=>{
+  const settings={...interactive,routeId:'settings',owner:'Admin'};
+  const opts={publicOrigin:'https://example.invalid',basePath,fixtureOnly:true};
+  for(const bad of [{...settings,owner:'Unified Orders'},{...settings,mode:'live'},{...settings,sha256:'0'.repeat(64)},{...settings,settingsDatabase:'other'}])assert.throws(()=>createPortalServer({...opts,interactiveMounts:[bad]}));
+  const server=createPortalServer({...opts,interactiveMounts:[settings]});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const get=(path,options)=>fetch('http://127.0.0.1:'+server.address().port+basePath+path,options);
+  const directory=await(await get('/portal-api/v1/routes')).json();const row=directory.routes.find(r=>r.id==='settings');
+  assert.equal(row.state,'interactive-preview');assert.equal(row.owner,'Admin');assert.equal(row.navigable,true);assert.equal(row.productionActivated,false);
+  const page=await get('/admin/settings/');assert.equal(page.status,200);assert.match(await page.text(),/sandbox="allow-scripts"/);
+  const frame=await get('/portal-assets/settings/frame.html');assert.equal(frame.status,200);assert.match(frame.headers.get('content-security-policy'),/connect-src 'none'/);assert.match(frame.headers.get('content-security-policy'),/form-action 'none'/);
+  assert.equal((await get('/admin/settings/',{method:'POST'})).status,405);
+  assert.equal((await get('/portal-api/v1/settings')).status,404);
+  assert.equal((await get('/portal-api/v1/settings/test-send',{method:'POST'})).status,405);
+ });
+}

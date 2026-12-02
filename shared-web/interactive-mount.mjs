@@ -1,7 +1,7 @@
 // WEB-02: host-composed reviewed offline artifacts only. Never pass live credentials/data.
 // Sandbox is defense in depth, not a guarantee against malicious authored code.
 import {createHash} from 'node:crypto';
-const allocated=new Set(['timeclock','attendance','inventory','products','orders','preorders','gw-preorders','receiving','scanner','labels','ordering','rewards','split','schedule','pto','employees','payroll']);
+const allocated=new Set(['timeclock','attendance','inventory','products','orders','preorders','gw-preorders','receiving','scanner','labels','ordering','rewards','split','schedule','pto','employees','payroll','settings']);
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[0-9a-f]+$/.test(v);
 const exact=(obj,keys)=>obj&&typeof obj==='object'&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
 const bounded=(v,n)=>typeof v==='string'&&v.length>0&&v.length<=n;

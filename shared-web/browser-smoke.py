@@ -78,6 +78,7 @@ import {createPortalServer} from './shared-web/portal.mjs';
 const script='document.getElementById("demo").onclick=()=>document.getElementById("result").textContent="Fictional selected";';
 const html='<!doctype html><html><body><button id="demo">Select example</button><p id="result"></p><script>'+script+'</script></body></html>';
 const interactiveMounts=[{routeId:'products',owner:'Product Manager',sourceRevision:'a'.repeat(40),mode:'fictional-only',html,sha256:createHash('sha256').update(html).digest('hex'),scriptHashes:[createHash('sha256').update(script).digest('base64')]}];
+interactiveMounts.push({...interactiveMounts[0],routeId:'settings',owner:'Admin'});
 const downloadPreview={mode:'fictional-only',releaseId:'example-1',version:'0.0.3',sourceRevision:'b'.repeat(40),sha256:'c'.repeat(64),sizeBytes:123,compatibility:'Example only',instructions:'Fictional instructions'};
 createPortalServer({publicOrigin:process.env.HC_PUBLIC_ORIGIN,basePath:process.env.HC_PUBLIC_BASE_PATH,fixtureOnly:process.env.HC_WEB_FIXTURE_ONLY==='1',interactiveMounts,downloadPreview}).listen(Number(process.env.PORT),'127.0.0.1');
 """
@@ -105,6 +106,12 @@ createPortalServer({publicOrigin:process.env.HC_PUBLIC_ORIGIN,basePath:process.e
         assert child.evaluate("""() => {try {parent.document.body;return false;}catch(e){return e.name==='SecurityError';}}""")
         assert child.evaluate("""() => {try {localStorage.setItem('x','y');return false;}catch(e){return e.name==='SecurityError';}}""")
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.get_by_role('navigation').get_by_role('link',name='Settings',exact=True).click()
+        assert page.url==origin+prefix+'/admin/settings/'
+        page.frame_locator('iframe').get_by_role('button',name='Select example').click()
+        assert page.frame_locator('iframe').get_by_text('Fictional selected').is_visible()
+        assert page.request.post(origin+prefix+'/portal-api/v1/settings/test-send').status==405
+        print(f'PASS {prefix or "root"} Admin Settings synthetic mount and test-send denial')
         page.get_by_role('navigation').get_by_role('link',name='Downloads',exact=True).click()
         assert page.get_by_text('Employee PIN sign-in required.').is_visible()
         assert page.get_by_text('0.0.3',exact=True).count()==0
@@ -137,7 +144,7 @@ def run_timeclock(browser, prefix, public_origin):
             page.on('request',lambda req:external.append(req.url) if not req.url.startswith(origin+'/') else None)
             assert page.goto(origin+prefix+'/timeclock/').status==200
             frame=page.frame_locator('iframe')
-            assert frame.get_by_role('heading',name='My Timeclock',exact=True).is_visible()
+            frame.get_by_role('heading',name='My Timeclock',exact=True).wait_for(state='visible',timeout=15000)
             assert frame.get_by_text('Clocked in',exact=True).is_visible()
             frame.get_by_role('button',name='Report',exact=True).first.click()
             frame.get_by_label('What needs correction?').fill('Fictional browser correction')
@@ -152,7 +159,7 @@ def run_timeclock(browser, prefix, public_origin):
             frame.locator('[data-tab=notifications]').click()
             assert frame.get_by_role('heading',name='My notifications').is_visible()
             page.reload()
-            assert frame.get_by_role('heading',name='My Timeclock',exact=True).is_visible()
+            frame.get_by_role('heading',name='My Timeclock',exact=True).wait_for(state='visible',timeout=15000)
             page.get_by_role('navigation').get_by_role('link',name='Timeclock Administration',exact=True).click()
             frame=page.frame_locator('iframe')
             assert frame.get_by_role('heading',name='Attendance records',exact=True).is_visible()
