@@ -231,3 +231,31 @@ test('Discord pending migration authority prevents proof, interaction and custom
  const n=recipientFixture({authorityCohort});assert.equal((await n.run()).state,'unavailable');assert.equal(n.counts().reads,0);
  const o=orderLookupFixture({authorityCohort});assert.equal((await o.run()).state,'unavailable');assert.equal(o.counts().interactions,0);assert.equal(o.counts().reads,0);
 });
+
+test('Discord unsigned 64-bit maximum remains exact, overflow and leading zero fail in source and member scan',()=>{
+ const max='18446744073709551615',overflow='18446744073709551616';
+ const s=baseDiscordSnapshot();s.links[0].discordUserId=max;s.staging[0].discordUserId=max;
+ const m={verified:true,complete:true,scope,cohort:fixtureCohort,guildId:guild,sourceRevision:'members-max',observedAt,members:[{discordUserId:max,bot:false,displayName:'Example'}]};
+ assert.equal(discordPlan(s).rows[0].state,'preserve');
+ const scan=(snapshot,memberSnapshot,guildId=guild)=>planJanuaryDiscordMemberScan({snapshot,memberSnapshot,scope,guildId,now});
+ assert.deepEqual(scan(s,m).rows,[{discordUserId:max,state:'preserve',customerIds:['0001']}]);
+ for(const bad of [overflow,'000000000000000001','99999999999999999999',Number(max)]){
+  const x=baseDiscordSnapshot();x.links[0].discordUserId=bad;assert.throws(()=>discordPlan(x));
+  const y=baseDiscordSnapshot();y.staging[0].discordUserId=bad;assert.throws(()=>discordPlan(y));
+  const raw=rawDiscordSource();raw.stagingRows[0].discord_user_id=bad;assert.throws(()=>normalizeDiscord(raw));
+  assert.throws(()=>scan(s,{...m,members:[{...m.members[0],discordUserId:bad}]}));
+  assert.throws(()=>scan(s,{...m,guildId:bad},bad));
+ }
+});
+test('Discord unsigned 64-bit boundary applies to proof, interaction and recipient without numeric conversion',async()=>{
+ const max='18446744073709551615',overflow='18446744073709551616';
+ const s=baseDiscordSnapshot();s.links[0].discordUserId=max;s.staging[0].discordUserId=max;
+ assert.equal((await recipientFixture({snapshot:s}).run()).recipient,max);
+ assert.equal((await orderLookupFixture({snapshot:s,discordUserId:max}).run()).state,'linked');
+ const p=await linkProposalFixture({proofPatch:{discordUserId:max}}).run();assert.equal(p.discordUserId,max);assert.equal(p.applyAllowed,false);
+ for(const bad of [overflow,'000000000000000001',Number(max)]){
+  const l=linkProposalFixture({proofPatch:{discordUserId:bad}});assert.equal((await l.run()).state,'review');
+  const o=orderLookupFixture({discordUserId:bad});assert.equal((await o.run()).state,'unavailable');assert.equal(o.counts().reads,0);
+  const x=baseDiscordSnapshot();x.links[0].discordUserId=bad;assert.equal((await recipientFixture({snapshot:x}).run()).state,'unavailable');
+ }
+});
