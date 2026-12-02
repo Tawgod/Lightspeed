@@ -145,3 +145,22 @@ for(const basePath of ['/HobbyCorner','']){
   assert.match(await(await get('/downloads/')).text(),/Employee PIN sign-in required/);
  });
 }
+
+import {dashboardPresentation} from './dashboard-presentation.mjs';
+test('fictional dashboard distinguishes observed zero, missing and stale; no arbitrary real source',()=>{
+ const source={open:{status:'example',count:0},'needs-ordering':{status:'stale',count:6}};
+ const rows=dashboardPresentation(source);source.open.count=8;
+ assert.equal(rows[0].value,'0');assert.equal(rows[1].status,'stale');assert.equal(rows[2].value,'—');assert.equal(rows[2].status,'unavailable');assert.ok(Object.isFrozen(rows)&&Object.isFrozen(rows[0]));
+ for(const bad of [{open:{status:'current',count:2}},{open:{status:'unavailable',count:0}},{open:{status:'example',count:-1}},{open:{status:'example',count:2,customer:'name'}},{other:{status:'example',count:1}}])assert.throws(()=>dashboardPresentation(bad));
+});
+for(const basePath of ['/HobbyCorner','']){
+ test('dashboard uses one fictional projection for cards and glance '+(basePath||'/'),async t=>{
+  const server=createPortalServer({publicOrigin:'https://example.invalid',basePath,fixtureOnly:true,dashboardFixture:{open:{status:'example',count:0},'needs-ordering':{status:'stale',count:6}}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const html=await(await fetch('http://127.0.0.1:'+server.address().port+basePath+'/')).text();
+  assert.match(html,/data-state="example"><h3>Open Special Orders<\/h3><strong>0<\/strong>/);
+  assert.match(html,/data-state="unavailable"><h3>On the Way<\/h3><strong>—<\/strong>/);
+  assert.equal((html.match(/Stale fictional observation — not current/g)||[]).length,2);
+  assert.match(html,/Example metrics below are fictional/);
+ });
+}

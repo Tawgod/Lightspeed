@@ -1,5 +1,6 @@
 // WEB-01: isolated, fictional-data portal. Never mount this as employee authority.
 import http from 'node:http';
+import {dashboardPresentation} from './dashboard-presentation.mjs';
 import {validateInteractiveMounts,validateDownloadHistory} from './interactive-mount.mjs';
 import {validateFixtureMounts} from './fixture-mount.mjs';
 import {pathToFileURL} from 'node:url';
@@ -47,17 +48,17 @@ const samples = Object.freeze({
  inventory:{columns:['Example product','SKU','Expected','Counted'],rows:[['Demo paint','000123','5','4'],['Demo dice','000124','12','12']],controls:['Scan / add item','Correct quantity','Finalize count'],hint:'Example count review only. No inventory adjustments or finalization.'},
  products:{columns:['Example product','SKU','Retail price','Cost'],rows:[['Demo paint','000123','$4.50','$2.25'],['Demo dice','000124','$8.00','$4.00']],controls:['Edit product','Stage change','Bulk edit'],hint:'Example catalog only. No provider requests or staged writes.'}
 });
-function renderPage(config,route,search='',mounted={},interactive={}) {
+function renderPage(config,route,search='',mounted={},interactive={},metrics=dashboardPresentation()) {
  const link = path => escape(publicUrl(config.basePath,path));
  const nav=['Portal','Employee','Orders & purchasing','Store tools','Administration','Resources'].map(group=>'<section><h2>'+escape(group==='Portal'?'Workspace':group)+'</h2>'+routes.filter(r=>r.group===group).map(r=>r.status==='fixture'?'<a href="'+link(r.path)+'"'+(r.id===route.id?' aria-current="page"':'')+'>'+escape(r.label)+'</a>':'<span class="nav-pending" aria-disabled="true">'+escape(r.label)+'<small>Pending</small></span>').join('')+'</section>').join('');
- const metric=(name,value,detail)=>'<article class="metric"><h3>'+escape(name)+'</h3><strong>'+escape(value)+'</strong><p>'+escape(detail)+'</p></article>';
+ const metric=(m)=>'<article class="metric" data-state="'+escape(m.status)+'"><h3>'+escape(m.label)+'</h3><strong>'+escape(m.value)+'</strong><p>'+escape(m.detail)+'</p></article>';
+ const glance=id=>{const m=metrics.find(x=>x.id===id);return row(m.label,m.detail,m.value);};
  const panel=(title,body,cls='')=>'<section class="panel '+cls+'"><h2>'+escape(title)+'</h2><div class="panel-body">'+body+'</div></section>';
  const row=(title,detail,value='')=>'<div class="review-row"><div><strong>'+escape(title)+'</strong><span>'+escape(detail)+'</span></div><span class="count">'+escape(value)+'</span></div>';
  const quick=(label,path)=>path?'<a href="'+link(path)+'">'+escape(label)+'</a>':'<button disabled>'+escape(label)+'</button>';
- const dashboard=()=>'<div class="dashboard-content"><p class="intro">A unified workspace for special orders, preorders, purchasing and store tools. Example metrics below are fictional, not current store data.</p><section class="metrics" aria-label="Fictional operational summaries">'+[
- ['Open Special Orders','18','Example customer orders in progress'],['Needs Ordering','6','Example ready to purchase'],['On the Way','8','Example orders in transit'],['Preorders Active','4','Example campaigns'],['Received / Held','4','Example awaiting pickup']].map(v=>metric(...v)).join('')+'</section><div class="dashboard-grid">'+
+ const dashboard=()=>'<div class="dashboard-content"><p class="intro">A unified workspace for special orders, preorders, purchasing and store tools. Example metrics below are fictional, not current store data.</p><section class="metrics" aria-label="Fictional operational summaries">'+metrics.map(metric).join('')+'</section><div class="dashboard-grid">'+
  panel('Quick Actions','<div class="quick">'+quick('New Special Order')+quick('Create Purchase Order')+quick('Manage Preorders')+quick('Product Manager','/tools/product-manager/')+quick('Inventory Counting','/tools/inventory-counting/')+'</div><p class="muted">Actions connect to their owning tools as they become available.</p>')+
- panel('Special Orders at a Glance',row('Needs Ordering','Example', '6')+row('On the Way','Example','8')+row('Received / Held','Example','4')+row('Active Preorder Campaigns','Example','4'))+
+ panel('Special Orders at a Glance',glance('needs-ordering')+glance('on-the-way')+glance('held')+glance('preorders'))+
  panel('Recent Activity',row('Purchase order updated','Fictional supplier order','10:24 AM')+row('Special order status changed','Fictional order marked ordered','9:57 AM')+row('Preorder campaign updated','Fictional campaign','9:15 AM'))+
  panel('Priority Review',row('Aging Special Orders','Example follow-up','3')+row('Bugs / Errors','Example integration issue','1')+row('Ordering Exceptions','Example supplier confirmation','1')+row('Data / Attention Needed','Example supplier mapping','1'),'alert')+
  '</div><section><h2>Store tools</h2><div class="cards">'+routes.filter(r=>['Store tools','Orders & purchasing'].includes(r.group)).map(r=>'<article class="card"><h3>'+(r.status==='fixture'?'<a href="'+link(r.path)+'">'+escape(r.label)+'</a>':escape(r.label))+'</h3><p class="pending">'+(r.status==='fixture'?'Fictional preview available':'Owner integration pending')+'</p></article>').join('')+'</div></section></div>';
@@ -75,6 +76,7 @@ function renderPage(config,route,search='',mounted={},interactive={}) {
 export function createPortalServer(options) {
  const config=portalConfig(options);
  const mounted=validateFixtureMounts(options.fixtureMounts||[],routes);
+ const metrics=dashboardPresentation(options.dashboardFixture);
  const interactive=validateInteractiveMounts(options.interactiveMounts||[],routes);
  // Validate offline fixture metadata but never disclose it before Security integration.
  validateDownloadHistory(options.downloadHistory??(options.downloadPreview?[options.downloadPreview]:[]));
@@ -101,7 +103,7 @@ export function createPortalServer(options) {
   if(!route) return send(404,'Not found');
   if(route.path!==routePath) return send(308,'Canonical route','text/plain; charset=utf-8',{Location:publicUrl(config.basePath,route.path)+parsed.search});
   if(route.status!=='fixture') return send(503,'Owner integration pending; no operational page available');
-  return send(200,renderPage(config,route,(parsed.searchParams.get('q')||'').slice(0,80),mounted,interactive),'text/html; charset=utf-8');
+  return send(200,renderPage(config,route,(parsed.searchParams.get('q')||'').slice(0,80),mounted,interactive,metrics),'text/html; charset=utf-8');
  });
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
