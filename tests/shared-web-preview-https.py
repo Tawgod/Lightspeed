@@ -66,6 +66,20 @@ with sync_playwright() as p:
             page.get_by_role("navigation").get_by_role("link",name="Timeclock",exact=True).click()
             f=page.frame_locator("iframe")
             expect(f.get_by_role("heading",name="Your recorded time",exact=True)).to_be_visible()
+            before=page.locator("iframe").bounding_box()
+            page.get_by_role("button",name="Hide navigation",exact=True).click()
+            expect(page.get_by_role("button",name="Show navigation",exact=True)).to_have_attribute("aria-expanded","false")
+            expect(page.get_by_role("navigation")).to_have_count(0)
+            after=page.locator("iframe").bounding_box()
+            if width==1280: assert after["width"]>=before["width"]+200
+            else: assert after["y"]<before["y"]
+            expect(f.get_by_role("heading",name="Your recorded time",exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.reload()
+            expect(page.get_by_role("button",name="Show navigation",exact=True)).to_be_visible()
+            page.get_by_role("button",name="Show navigation",exact=True).click()
+            expect(page.get_by_role("navigation")).to_be_visible()
+            expect(page.get_by_role("button",name="Hide navigation",exact=True)).to_have_attribute("aria-expanded","true")
             f.get_by_role("button",name="Report",exact=True).first.click()
             f.get_by_label("What needs correction?").fill("Fictional HTTPS test correction")
             f.get_by_role("button",name="Send request",exact=True).click()
@@ -97,6 +111,6 @@ with sync_playwright() as p:
             assert page.evaluate("getComputedStyle(document.querySelector('.topbar')).backgroundColor")=="rgb(16, 44, 73)"
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.evaluate("({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(e=>({tag:e.tagName,text:e.textContent.slice(0,100),href:e.getAttribute('href'),class:e.className,right:e.getBoundingClientRect().right,parent:e.parentElement?.className,display:getComputedStyle(e).display,whiteSpace:getComputedStyle(e).whiteSpace,wrap:getComputedStyle(e).overflowWrap}))})")
             page.close()
-            print(f"PASS deployed HTTPS {width}px: store dashboard, personal employee home, one shell page, six exact interactive routes, Timeclock review/save, settings contract, summary denial, PIN gate, denied API/package, assets, redirects, no cookies")
+            print(f"PASS deployed HTTPS {width}px: store dashboard, personal employee home, one shell page, six exact interactive routes, collapsible navigation, Timeclock review/save, settings contract, summary denial, PIN gate, denied API/package, assets, redirects, no cookies")
     finally:
         browser.close()
