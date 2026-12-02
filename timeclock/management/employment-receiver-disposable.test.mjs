@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
-import {createEmploymentOutbox,employmentOutboxSchemaSql} from './employment-change-outbox.mjs';
+import {createEmploymentOutbox,employmentOutboxSchemaSql,createCommittedEmploymentProof} from './employment-change-outbox.mjs';
 const tenant='fixture';
 const policy={revision:'p1',tools:['products'],operations:['catalog.product.read'],policy:{toolPolicies:{products:{operations:['catalog.product.read'],policy:{fields:['name']}}}}};
 const columns='id::text AS id,active,pin_hash,lightspeed_user_id,discord_user_id';
@@ -23,10 +23,9 @@ test('joint real PG Timeclock outbox and Security employment receiver',async t=>
  let authorized=true,lost=false,pins=0,activeChecks=0;
  // Independent committed source proof: a distinct pool reads the exact retained immutable row.
  // This is a fixture callback, not actual authenticated service transport.
- const verifyCommittedEvent=async e=>{
-  const r=await proof.query(`SELECT event_id::text AS "eventId",tenant,employee_id::text AS "employeeId",status,generation::text AS "employmentGeneration",change_version::text AS "changeVersion",to_char(observed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "observedAt" FROM ${tc}.outbox WHERE event_id=$1::uuid AND tenant=$2`,[e.eventId,e.tenant]);
-  return r.rowCount===1&&Object.keys(e).length===7&&Object.keys(r.rows[0]).every(k=>r.rows[0][k]===e[k]);
- };
+ let proofAllowed=true,denyConfirm=false,proofReads=0;
+ const verifyCommittedEvent=createCommittedEmploymentProof({enabled:true,pool:{query:async(...args)=>{proofReads++;return proof.query(...args);}},schema:tc,tenant,environment:'test',verifyReadAuthority:({phase})=>proofAllowed&&!(denyConfirm&&phase==='before-confirm')});
+
  const receiver=pool=>createHcContinuousSessionPg({pool,schema:sec,tenant,environment:'test',isCurrent:()=>true,employmentNotifications:{authorizeFence:()=>authorized,verifyCommittedEvent}});
  const makeSession=(r,device)=>createHcInstoreSession({enabled:true,store:r.store,continuousSession:r.continuousSession,verifyContext:()=>context(device),admitLogin:()=>true,requestMaxMs:5000,identity:{verifyPin:async id=>{pins++;const v=(await proof.query(`SELECT active FROM ${tc}.employees WHERE id=$1`,[id])).rows[0];return v?.active?{status:'VERIFIED',employee:{id,active:true,employeeNumber:null}}:{status:'NOT_VERIFIED'};},checkActive:async()=>{activeChecks++;throw Error('unexpected remote check');}}});
  try{
@@ -61,7 +60,13 @@ test('joint real PG Timeclock outbox and Security employment receiver',async t=>
     assert.equal((await s2.verify({},l2.token)).status,'UNAVAILABLE');assert.equal((await login(s2,'42')).status,'UNAVAILABLE');
     assert.equal(await verifyCommittedEvent(e),false);assert.equal(await b.receiveEmploymentEvent(e),null);assert.deepEqual(await outbox.deliverNext(),{status:'empty'});
    }});
-   assert.equal(await verifyCommittedEvent(event),true);lost=true;
+   assert.equal(await verifyCommittedEvent(event),true);
+   // Wrong status, version, employee or generation is never committed proof.
+   for(const altered of [{status:'ACTIVE'},{changeVersion:'2'},{employeeId:'43'},{employmentGeneration:randomUUID()},{observedAt:'2027-01-01T00:00:00.000000Z'}])assert.equal(await verifyCommittedEvent({...event,...altered}),false);
+   const beforeReads=proofReads;proofAllowed=false;assert.equal(await verifyCommittedEvent(event),false);assert.equal(proofReads,beforeReads);proofAllowed=true;
+   denyConfirm=true;assert.equal(await verifyCommittedEvent(event),false);denyConfirm=false;assert.equal(await verifyCommittedEvent(event),true);
+   assert.equal(createCommittedEmploymentProof({enabled:true,environment:'production'}),null);
+   lost=true;
    assert.deepEqual(await outbox.deliverNext(),{status:'pending',eventId:event.eventId});
    assert.equal((await a.store.get(key(l1.token))).revoked,true);assert.equal((await b.store.get(key(l2.token))).revoked,true);
    assert.equal((await s2.verify({},l2.token)).status,'NOT_VERIFIED');assert.equal(await lease.checkCurrent(),'NOT_VERIFIED');
