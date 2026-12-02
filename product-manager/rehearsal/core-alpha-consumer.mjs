@@ -56,6 +56,44 @@ export function createProductManagerReadConsumer({get}={}){
    selected=d;draft={...proposal,revalidatedAt:d.observedAt};return clone(draft);
   }catch(e){if(epoch===generation)clear();throw e;}
  }
- function stage(field,value){if(!selected||!selected.complete||!['retail','wholesale'].includes(field)||!/^\d{1,12}(?:\.\d{1,2})?$/.test(value)||typeof value!=='string'||!selected[field]||!decimal(selected[field].amount))throw Error('PREVIEW_NOT_AVAILABLE');const old=selected[field];if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(old.amount))throw Error('UNSUPPORTED_MONEY_PRECISION');const cents=x=>{let [a,b='']=x.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};if(cents(value)===cents(old.amount))throw Error('NO_CHANGE');draft={status:'PREVIEW_ONLY',executionEnabled:false,capability:'UNVERIFIED',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:selected.variantId,revision:selected.revision,field,original:clone(old),proposed:{...old,amount:value},restoration:{amount:old.amount,requiresSeparateApproval:true},...(field==='wholesale'?{supplierBinding:'UNVERIFIED'}:{})};return clone(draft);}
- return Object.freeze({lookup,select,references,customFields,revalidate,stage,currentDetail:()=>clone(selected),review:()=>clone(draft),undo:()=>{if(!selected){clear();return;}draft=null;},clear});
+ // Read-only whole-shelf check. Each explicitly staged canonical target is read
+ // once via selection/detail. No partial success, no execution authority, no retry.
+ async function revalidateShelf(entries){
+  const prior=search;
+  if(!prior||!Array.isArray(entries)||!entries.length||entries.length>50)throw Error('PREVIEW_NOT_AVAILABLE');
+  const proposals=clone(entries),groups=new Map(),keys=new Set();
+  for(const p of proposals){
+   if(!member(p)||p.status!=='PREVIEW_ONLY'||p.executionEnabled!==false||!['retail','wholesale','identifiers'].includes(p.field)||p.revision!==prior.revision||!prior.candidates.some(c=>same(c,p))||typeof p.observedAt!=='string'||!Number.isFinite(Date.parse(p.observedAt))||new Date(p.observedAt).toISOString()!==p.observedAt||!Object.hasOwn(p,'original'))throw Error('PREVIEW_NOT_AVAILABLE');
+   const k=JSON.stringify([p.productId,p.variantId]),f=JSON.stringify([p.productId,p.variantId,p.field]);if(keys.has(f))throw Error('PREVIEW_NOT_AVAILABLE');keys.add(f);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p);
+  }
+  const epoch=++generation;selected=draft=null;
+  try{const checked=[];
+   for(const group of groups.values()){
+    const t=group[0],v=await read(path('catalog/selection',targetParams(t)),epoch),r=candidates(v,'selection');
+    if(v.revision!==prior.revision||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(r.status)||!same(r.candidates[0],t))throw Error('STALE_REVISION');
+    const b=await read(path('products/'+t.productId,{variantId:t.variantId??''}),epoch),d=product(b,t);
+    if(!d.complete||d.revision!==prior.revision)throw Error('STALE_REVISION');
+    for(const p of group){if(d.observedAt<p.observedAt||JSON.stringify(d[p.field])!==JSON.stringify(p.original)||p.field==='wholesale'&&JSON.stringify(d.supplierLinks)!==JSON.stringify(p.originalSupplierLinks))throw Error('STALE_REVISION');checked.push({...p,revalidatedAt:d.observedAt});}
+   }
+   return clone(checked);
+  }catch(e){if(epoch===generation)clear();throw e;}
+ }
+ // Label queue entries are explicit prior selected observations, not lookup
+ // candidates. Recheck each selected identity and saved label fields through Core.
+ async function revalidateLabelTargets(entries){
+  const prior=search;
+  if(!prior||!Array.isArray(entries)||!entries.length||entries.length>50)throw Error('PREVIEW_NOT_AVAILABLE');
+  const queue=clone(entries),keys=new Set();
+  for(const t of queue){const k=JSON.stringify([t?.productId,t?.variantId]);if(!member(t)||keys.has(k)||t.revision!==prior.revision||!prior.candidates.some(c=>same(c,t))||!t.complete||typeof t.observedAt!=='string'||!Number.isFinite(Date.parse(t.observedAt))||!literal(t.sku)||!literal(t.name)||!t.retail)throw Error('PREVIEW_NOT_AVAILABLE');keys.add(k);}
+  const epoch=++generation;selected=draft=null;
+  try{const checked=[];for(const t of queue){
+   const v=await read(path('catalog/selection',targetParams(t)),epoch),r=candidates(v,'selection');
+   if(v.revision!==prior.revision||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(r.status)||!same(r.candidates[0],t))throw Error('STALE_REVISION');
+   const b=await read(path('products/'+t.productId,{variantId:t.variantId??''}),epoch),d=product(b,t);
+   if(!d.complete||d.revision!==t.revision||d.observedAt<t.observedAt||d.sku!==t.sku||d.name!==t.name||JSON.stringify(d.retail)!==JSON.stringify(t.retail))throw Error('STALE_REVISION');
+   checked.push({...d,quantity:t.quantity});
+  }return clone(checked);}catch(e){if(epoch===generation)clear();throw e;}
+ }
+ function stage(field,value){if(!selected||!selected.complete||!['retail','wholesale'].includes(field)||!/^\d{1,12}(?:\.\d{1,2})?$/.test(value)||typeof value!=='string'||!selected[field]||!decimal(selected[field].amount))throw Error('PREVIEW_NOT_AVAILABLE');const old=selected[field];if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(old.amount))throw Error('UNSUPPORTED_MONEY_PRECISION');const cents=x=>{let [a,b='']=x.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};if(cents(value)===cents(old.amount))throw Error('NO_CHANGE');draft={status:'PREVIEW_ONLY',executionEnabled:false,capability:'UNVERIFIED',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:selected.variantId,revision:selected.revision,observedAt:selected.observedAt,field,original:clone(old),proposed:{...old,amount:value},restoration:{amount:old.amount,requiresSeparateApproval:true},...(field==='wholesale'?{supplierBinding:'UNVERIFIED',originalSupplierLinks:clone(selected.supplierLinks)}:{})};return clone(draft);}
+ return Object.freeze({lookup,select,references,customFields,revalidate,revalidateShelf,revalidateLabelTargets,stage,currentDetail:()=>clone(selected),review:()=>clone(draft),undo:()=>{if(!selected){clear();return;}draft=null;},clear});
 }
