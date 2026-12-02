@@ -1,0 +1,4 @@
+import fs from 'node:fs';import {createHash} from 'node:crypto';
+const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
+const script=[ 'core-alpha-consumer.mjs','core-alpha-view.mjs','alpha-demo.mjs','alpha-demo-entry.mjs'].map(p=>read(p).replace(/^import[^\n]+\n/gm,'').replace(/^export /gm,'')).join('\n');
+if(/<\/script/i.test(script))throw Error('Unexpected script close');const css=read('../fixture/styles.css');const hash=createHash('sha256').update(script).digest('base64');const html=read('alpha-view.html').replace("script-src 'self'",`script-src 'sha256-${hash}'`).replace('<link rel="stylesheet" href="../fixture/styles.css">',()=>`<style>${css}</style>`).replace('<script type="module" src="alpha-demo-entry.mjs"></script>',()=>`<script>${script}</script>`);fs.writeFileSync(process.argv[2]||'Core_Alpha_Demo.html',html);

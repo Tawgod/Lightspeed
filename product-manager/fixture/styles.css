@@ -30,3 +30,5 @@ th[data-sort="dimensions"],td.dimension-cell{min-width:152px}
 
 /* January fixture additions: multiline editing and explicit exact-lookup feedback. */
 .side-field-control textarea{width:100%;min-width:0;resize:vertical}.edit-wrap textarea.inline-editor{flex:1;min-width:0;resize:vertical}#lookupStatus{font-size:11px;color:#465971}#modalBody pre{overflow-wrap:anywhere;word-break:break-word}#modalBody label input[type=number]{width:70px;margin:4px}#modalBody label{line-height:1.8}
+
+#layoutName{display:block;width:100%;margin-top:8px}#layoutNameError{color:#a82f34;min-height:1em}.dialog-foot{flex-wrap:wrap}
