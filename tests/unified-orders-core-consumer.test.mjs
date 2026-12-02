@@ -29,11 +29,12 @@ const cases=[
 ];
 for(const [operation,input,data,path,verify] of cases)test(operation,async()=>{const x=setup(ok(data));const r=await x.read(operation,input);assert.equal(r.status,200);assert.equal(r.body.coverage,'COMPLETE');assert.equal(x.seen[0].path,path);verify(r.body.value)});
 for(const [name,response,status,code] of [
+ ['typed Core expired session',error(401,'SESSION_REQUIRED'),401,'SESSION_REQUIRED'],
  ['typed Core denial',error(403,'FORBIDDEN'),403,'OPERATION_DENIED'],
  ['typed Core invalid request',error(400,'INVALID_REQUEST'),400,'INVALID_INPUT'],
  ['typed Core unavailability',error(503,'READ_UNAVAILABLE'),503,'SHARED_READ_UNAVAILABLE'],
  ['malformed error envelope',{status:403,body:{...base}},502,'SHARED_READ_INVALID_RESPONSE'],
- ['invalid scope revision',ok([],{revision:'r2'}),502,'SHARED_READ_INVALID_RESPONSE'],
+ ['changed scope revision requires re-admission',ok([],{revision:'r2'}),401,'SESSION_REQUIRED'],
  ['invalid observation',ok([],{observedAt:'yesterday'}),502,'SHARED_READ_INVALID_RESPONSE'],
  ['duplicate identities',ok([{customerId:'001'},{customerId:'001'}]),502,'SHARED_READ_INVALID_RESPONSE'],
  ['transport exception',()=>{throw Error('fictional transport failure')},503,'SHARED_READ_UNAVAILABLE'],
