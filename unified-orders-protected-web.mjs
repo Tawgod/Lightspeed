@@ -44,7 +44,7 @@ export function mountProtectedOrdersBody({root,route,scopeRevision,dispatch,subs
   if(disposed){unsubscribe();return Object.freeze({dispose});}
   if(route==='orders'){
    for(const id of ['newCustomerPanel','customerModal','createProductPanel','productMatchModal']){const el=body.querySelector('#'+id);if(el)el.hidden=true;}
-   controller=mountSpecialOrdersAlpha({root:body,dispatch:read,scopeRevision,notify:s=>{if(!disposed)notice.textContent=s}});
+   controller=mountSpecialOrdersAlpha({root:body,dispatch:read,scopeRevision,allowIndividualPreorderDraft:true,notify:s=>{if(!disposed)notice.textContent=s}});
   }else{
    controller=mountReceivingReview({root:body,dispatch:read,scopeRevision});
    notice.textContent='Protected receipt review. Allocation is not commissioned.';
