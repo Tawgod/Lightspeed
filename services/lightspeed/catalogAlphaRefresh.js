@@ -2,6 +2,7 @@
 // scheduler, credential handling or employee authorization. Host admits evidence.
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
+import {validateCatalogMatchText} from './catalogJanuaryLookup.js';
 import {inspectJanuaryProviderCodes} from './catalogJanuaryProviderCodes.js';
 import {createCatalogAlphaSource} from './catalogAlphaSource.js';
 const baseKeys=['tenant','environment','location','sourceRef'];
@@ -69,7 +70,8 @@ export function createCatalogAlphaRefresh({scope,provider,admitSource,confirmCur
      const d=detailRows.get(m.providerId);let detail=null;
      if(d){need(m.detail?.verified===true&&equal(m.detail.observation,d)&&['legacy','2026-10'].includes(m.detail.format)&&object(m.detail.fields)&&object(m.detail.references));detail={format:m.detail.format,row:d.data,fields:m.detail.fields,references:m.detail.references}}
      else need(m.detail===null);
-     records.push({productId:m.productId,variantId:m.variantId,variantVerified:true,name:m.name,active:m.active,identifiers});
+     need(m.matchText===undefined||validateCatalogMatchText(m.matchText));
+     records.push({productId:m.productId,variantId:m.variantId,variantVerified:true,name:m.name,active:m.active,identifiers,...(m.matchText===undefined?{}:{matchText:m.matchText})});
      members.push({verified:true,productId:m.productId,variantId:m.variantId,providerId:m.providerId,detail});
     }
     const observedAt=catalog.observedAt,expiresAt=started+maxAgeMs;need(Number.isSafeInteger(expiresAt)&&now()<expiresAt);
