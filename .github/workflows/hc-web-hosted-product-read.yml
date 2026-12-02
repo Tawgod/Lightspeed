@@ -1,0 +1,55 @@
+name: Web hosted product-read reciprocal acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths:
+      - 'shared-web/hosted-product-read-*.mjs'
+      - 'shared-web/hosted-product-read-*.md'
+      - '.github/workflows/hc-web-hosted-product-read.yml'
+permissions:
+  contents: read
+jobs:
+  hosted:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 779c3cb5c9a0fb2c413b0068453086d408345961
+          path: .core-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: fc68f28f05d163767957381432fe79677f60818e
+          path: .security-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: da140de53ba070d6cf6a294c9a5e4cca88eedc65
+          path: .timeclock-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: f5bdb315081c0f3a2689a398938a81ab75f5a097
+          path: .catalog-source
+          persist-credentials: false
+      - name: Verify exact owner revisions
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git -C .core-source rev-parse HEAD)" = 779c3cb5c9a0fb2c413b0068453086d408345961
+          test "$(git -C .security-source rev-parse HEAD)" = fc68f28f05d163767957381432fe79677f60818e
+          test "$(git -C .timeclock-source rev-parse HEAD)" = da140de53ba070d6cf6a294c9a5e4cca88eedc65
+          test "$(git -C .catalog-source rev-parse HEAD)" = f5bdb315081c0f3a2689a398938a81ab75f5a097
+          test "$(git -C .core-source hash-object services/lightspeed/alphaHostedProductReads.mjs)" = 9ab07331c39c21214b0b23eac488d1ebd243cdac
+          test "$(git -C .security-source hash-object services/security/hcHostedBrowserSession.mjs)" = 49e715ecc22ad8fe90074988e571982c11ba786d
+          node --version
+          node --check shared-web/hosted-product-read-process.mjs
+          node --test shared-web/hosted-product-read-entry.test.mjs shared-web/hosted-product-read-reciprocal.test.mjs
