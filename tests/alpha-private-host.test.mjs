@@ -2,7 +2,7 @@
 // Fictional reviewed source only. No real credentials, employee, actual vendor, listener deployment or browser claim.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer,request} from 'node:http';
+import {request} from 'node:http';
 import {startDevelopmentPinFixture} from '../.timeclock-source/timeclock/management/development-pin-fixture.mjs';
 import {startHcTimeclockDevelopmentSession} from '../.security-source/tests/fixtures/hcTimeclockDevelopmentSession.mjs';
 import {createHcPrivateDevelopmentBrowserSession} from '../.security-source/tests/fixtures/hcPrivateDevelopmentBrowserSession.mjs';
@@ -19,8 +19,7 @@ import {catalogEvidenceDigest} from '../.catalog-source/services/lightspeed/cata
 import {createLightspeedTransport} from '../services/lightspeed/client.js';
 import {createV10JanuaryReadProvider} from '../services/lightspeed/januaryReadProvider.js';
 import {fingerprintLightspeedPayload as hash} from '../services/lightspeed/idempotency.js';
-import {createAlphaRuntime} from '../services/lightspeed/alphaRuntime.js';
-import {createAlphaPrivateBindings,startCorePrivateDevelopment} from '../services/lightspeed/alphaPrivateHost.mjs';
+import {startCoreHostedProductReads} from '../services/lightspeed/alphaHostedProductReads.mjs';
 const freeze=x=>{if(x&&typeof x==='object'){Object.values(x).forEach(freeze);Object.freeze(x)}return x};
 const scope={tenant:'hc-development-fixture',environment:'test',location:'O',sourceRef:'products'};
 const kinds=['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN'];
@@ -31,7 +30,7 @@ const role=(reference,identifierKinds)=>({operations:reference?ops:[ops[0]],poli
 const assigned=toolPolicies=>({revision:'p1',tools:Object.keys(toolPolicies),operations:[...new Set(Object.values(toolPolicies).flatMap(v=>v.operations))],policy:{toolPolicies}});
 test('R1/R2 private shared PIN login and real protected product/reference HTTP, incremental release',async t=>{
  const now=Date.now(),at=new Date(now-1000).toISOString(),expiresAt=new Date(now+120000).toISOString(),paths=[];
- let current=true,admitted=true,lifecycle,host,withdrawAfter=false;
+ let current=true,admitted=true,commissioned=true,lifecycle,host,fixture,withdrawAfter=false;
  const row={id:'REMOTE-P',name:'Fixture kit',sku:'0003',product_codes:[{type:'UPC',code:'0001'},{type:'CUSTOM',code:'0002'}]};
  let manifest={verified:true,scope,evidenceId:'review-1',provenance:'independently reviewed fixture',observedAt:at,expiresAt,format:'legacy',coverage:Object.fromEntries([...kinds,'NAME','TARGET'].map(k=>[k,true])),members:[{verified:true,providerId:row.id,productId:'P',variantId:null,name:row.name,active:true,collectionDigest:catalogEvidenceDigest(row),supplementalIdentifiers:[],detail:{verified:true,rowDigest:catalogEvidenceDigest(row),format:'legacy',fields:{name:{state:'VERIFIED',value:row.name},retail:{state:'VERIFIED',value:{amount:'5.00',currency:'USD',basis:'fixture-tax',supplierId:null,outletId:'O'}}},references:{}}}]};
  const records=[
@@ -50,19 +49,21 @@ test('R1/R2 private shared PIN login and real protected product/reference HTTP, 
  assert.equal(pointer.applyEvent(freeze({verified:true,scope,sequence:1,kind:'PUBLISH',manifest})).status,'PUBLISHED');assert.equal((await lifecycle.refresh()).status,'PUBLISHED');
  const currentScope=lifecycle.currentScope(),reviewed=createCatalogAlphaReviewedReferences({readReviewedManifest:pointer.readReviewedManifest,currentScope:lifecycle.currentScope,maxProofs:6});
 
- const bindings=createAlphaPrivateBindings({origin:'https://private.example.invalid',basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null});
+ const origin='https://private.example.invalid';
  const policies={'91001':assigned({products:role(true,kinds),scanner:role(false,['UPC']),count:role(false,kinds)}),'91003':assigned({scanner:role(false,['UPC'])})};
  const makeQuery=(q,p)=>{const allowed=q.searchScope.identifierKinds.every(k=>p.policy.identifierKinds.includes(k));return {grant:{...q,revision:p.revision,allowed,restricted:false,visibility:'FULL_QUERY'},evaluateCandidate:c=>({...c,revision:p.revision,allowed:p.policy.ids.includes(c.target.id),restricted:false,fields:['productId','variantId','name','active'],identifierKinds:p.policy.identifierKinds,supplierIds:[]})}};
- host=await startCorePrivateDevelopment({enabled:true,bindings,startSessionFixture:startHcTimeclockDevelopmentSession,startIdentityFixture:startDevelopmentPinFixture,createBrowserSession:createHcPrivateDevelopmentBrowserSession,assignedPolicies:policies,admitLogin:()=>true,admitTool:({tool,lease})=>selectHcToolPolicySnapshot(lease.permissionSnapshot,tool).status==='SELECTED',renderTool:({res,tool})=>{res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({tool}))},buildProtectedRead:({session,resolveTool,readSessionToken})=>{
+ host=await startCoreHostedProductReads({enabled:true,deployment:{projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046',environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'},origin,basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',listenHost:'127.0.0.1',releaseOperations:['catalog.lookup','catalog.name','catalog.selection','product.read',...refOps],verifyCommissioning:()=>commissioned,admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null,buildSession:async({verifyContext,verifyHostAdmission})=>{fixture=await startHcTimeclockDevelopmentSession({enabled:true,environment:'test',startIdentityFixture:startDevelopmentPinFixture,assignedPolicies:policies,verifyContext,admitLogin:()=>true});return {session:fixture.session,browserSession:createHcPrivateDevelopmentBrowserSession({enabled:true,environment:'test',privateOrigin:origin,verifyHostAdmission,session:fixture.session,profiles:fixture.profiles}),close:fixture.close}},admitTool:({tool,lease})=>selectHcToolPolicySnapshot(lease.permissionSnapshot,tool).status==='SELECTED',renderTool:({res,tool})=>{res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({tool}))},buildProtectedReads:({session,resolveTool,readSessionToken})=>{
   const authority=createHcInstoreProductAuthority({enabled:true,session,requestBound:true,sessionPermissions:true,toolScopedPermissions:true,specialOrdersSearch:true,essentialReads:true,resolveTool,readScope:()=>current?{site:'store',scope:currentScope}:null,readEssentialScope:()=>current?{site:'store',scope:currentScope}:null,readGrant:(q,p)=>({...q,revision:p.revision,allowed:p.policy.ids.includes(q.target.id),restricted:false,fields:p.policy.fields,identifierKinds:[],supplierIds:[]}),readQueryPolicy:makeQuery,readEssentialPolicy:(q,p)=>({grant:{...q,revision:p.revision,allowed:p.policy.reference,restricted:false,visibility:q.readScope.mode},evaluateCandidate:c=>({...c,revision:p.revision,allowed:p.policy.ids.includes(c.target.id)&&(!c.target.definitionId||p.policy.ids.includes(c.target.definitionId)),restricted:false})}),checkAuthorityFence:()=>current?'CURRENT':'UNAVAILABLE'});
   const requestDomains={createAdapters({authorizeProjection,readRetrievalReceipt}){return createCatalogAlphaReferenceDomain({fingerprint:hash,readRetrievalReceipt,readReviewedReference:q=>current?reviewed.readReviewedReference(q):null,readMapping:lifecycle.source.readMapping,authorizeProjection})}};
-  return createAlphaRuntime({enabled:true,releaseOperations:['catalog.lookup','catalog.name','catalog.selection','product.read',...refOps],protectedReads:{authority,readSessionToken,requireFinalAuthority:true,classifyActivity:()=>{if(withdrawAfter)current=false;return true},catalogProofIndex:lifecycle.catalogProofIndex,requestDomains,composition:{createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent:lifecycle.source.readCurrent,readMapping:lifecycle.source.readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection,readObservation:lifecycle.source.readObservation},provider:providerOptions}}});
+  return {authority,readSessionToken,requireFinalAuthority:true,classifyActivity:()=>{if(withdrawAfter)current=false;return true},catalogProofIndex:lifecycle.catalogProofIndex,requestDomains,composition:{createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent:lifecycle.source.readCurrent,readMapping:lifecycle.source.readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection,readObservation:lifecycle.source.readObservation},provider:providerOptions}};
  }});
- const server=createServer(host.handler);await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});t.after(async()=>{await new Promise(r=>server.close(r));await host.close()});
- const base='http://127.0.0.1:'+server.address().port+'/HobbyCorner',origin=bindings.origin;
+ t.after(()=>host.close());
+ const base='http://127.0.0.1:'+host.address.port+'/HobbyCorner';
  const call=(path,{method='GET',body,cookie,source=origin,headers={}}={})=>new Promise((resolve,reject)=>{const raw=body===undefined?null:JSON.stringify(body);const req=request(base+path,{method,headers:{Host:'private.example.invalid',...(source?{Origin:source}:{}),...(cookie?{Cookie:cookie}:{}),...(raw!==null?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(Buffer.concat(chunks).toString()),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined)});
- const login=(id='91001',extra={})=>call('/private/session/login',{method:'POST',body:{employeeId:id,pin:host.fixturePin(id)},...extra});
+ const login=(id='91001',extra={})=>call('/private/session/login',{method:'POST',body:{employeeId:id,pin:fixture.fixturePin(id)},...extra});
  const product='/tools/product-manager/api/hc/v1',scanner='/tools/product-scanner/api/hc/v1',count='/tools/inventory-counting/api/hc/v1';
+ commissioned=false;assert.equal((await call('/private/session/roster')).status,403);commissioned=true;
+ assert.equal((await fetch('http://127.0.0.1:'+host.address.port+'/healthz')).status,200);
  admitted=false;assert.equal((await call('/private/session/roster')).status,403);admitted=true;
  assert.equal((await login('91001',{source:'https://evil.invalid'})).status,403);assert.equal((await call(product+'/catalog/lookup?value=0001')).status,401);
  const roster=await call('/private/session/roster');assert.deepEqual(roster.body.profiles.map(p=>p.employeeId),['91001','91002','91003']);
@@ -74,8 +75,10 @@ test('R1/R2 private shared PIN login and real protected product/reference HTTP, 
  const detail=await call(product+'/products/P?variantId=',{cookie});assert.equal(detail.status,200);assert.equal(detail.body.data.retail.amount,'5.00');
  for(let i=0;i<routes.length;i++){const r=await call(product+routes[i],{cookie});assert.equal(r.status,200,refOps[i]);assert.deepEqual(r.body.data,records[i].data)}
  const before=paths.length;assert.equal((await call(scanner+'/categories',{cookie})).status,403);assert.equal(paths.length,before);assert.equal((await call(product+'/categories',{cookie,method:'POST'})).status,405);
- assert.deepEqual(host.metrics(),{pinReads:1,statusReads:0,limiterWrites:1,permissionLoads:1});
+ assert.deepEqual(fixture.metrics(),{pinReads:1,statusReads:0,limiterWrites:1,permissionLoads:1});
  withdrawAfter=true;assert.equal((await call(product+'/categories',{cookie})).status,503);withdrawAfter=false;current=true;
- assert.equal(host.withdrawEmployee('91001'),true);assert.equal((await call(product+'/catalog/lookup?value=0001',{cookie})).status,401);
- t.diagnostic('R1_R2 '+JSON.stringify({metrics:host.metrics(),providerGets:paths.length,referenceRoutes:6}));
+ assert.equal(fixture.withdrawEmployee('91001'),true);assert.equal((await call(product+'/catalog/lookup?value=0001',{cookie})).status,401);
+ t.diagnostic('R1_R2 '+JSON.stringify({metrics:fixture.metrics(),providerGets:paths.length,referenceRoutes:6}));
 });
+
+test('Hosted release is disabled by default, rejects wrong project and unreviewed startup before session construction',async()=>{assert.equal(await startCoreHostedProductReads(),null);await assert.rejects(startCoreHostedProductReads({enabled:true,environment:'production'}));await assert.rejects(startCoreHostedProductReads({enabled:true,deployment:{projectId:'wrong'}}));});
