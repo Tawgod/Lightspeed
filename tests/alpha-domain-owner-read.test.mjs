@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {createAlphaSharedReadHandler,createAlphaReadSources} from '../routes/alphaSharedReads.js';
-import {createAlphaDomainDispatch} from '../services/lightspeed/alphaReadComposition.js';
+import {createAlphaDomainDispatch,createAlphaProtectedReadHandler} from '../services/lightspeed/alphaReadComposition.js';
 import {fingerprintLightspeedPayload as fingerprint} from '../services/lightspeed/idempotency.js';
-import {createJanuaryOrderEvidence} from '../.customer-source/services/lightspeed/januaryOrderEvidence.js';
+import {createJanuaryOrderEvidence,createJanuaryOrderEvidenceForRequest} from '../.customer-source/services/lightspeed/januaryOrderEvidence.js';
 import {createJanuaryOrderObservation} from '../.customer-source/services/lightspeed/januaryOrderObservation.js';
 import {createPurchaseOrderReceiptEvidence} from '../.purchasing-source/services/lightspeed/purchaseOrderReceiptEvidence.js';
 const scope={tenant:'T',environment:'test',location:'O',sourceRef:'ACCOUNT-REF',revision:'SCOPE-R1'},authority={binding:'fixture-request',scope};
@@ -70,4 +70,37 @@ test('F07/F08 retrieval-only receipt bound to canonical input, provider target, 
    return null;
  }});
  let status,body;await s({method:'GET',url:'/api/hc/v1/customers/C'},{writeHead(s){status=s},end(x){body=JSON.parse(x)}});assert.equal(status,503);assert.equal(body.data,undefined);assert.equal(paths.length,1);r.close();assert.equal(r.read({operation:'customer.read',input:{id:'C'},scope,rawDigest:fingerprint(customerRaw)}),null);
+});
+
+test('F07/F08 latest request-local owner factories use captured retrieval and independent receipt; missing proof cannot disclose',async()=>{
+ const listRaw=[{id:'VENDOR-01',private:'canary'},{id:'VENDOR-02'}],observedAt=f.po.observedAt,providerScope={tenant:'T',environment:'test',providerAccount:'A',outletId:'O'};
+ const independent={customer:{rawDigest:fingerprint(customerRaw),sourceRevision:'CUSTOMER-R1',observedAt,complete:true},list:{rawDigest:fingerprint(listRaw),observation:{available:true,complete:true,scope:providerScope,sourceRef:scope.sourceRef,sourceRevision:'LIST-R1',observedAt,evidenceRef:'LIST-PROOF',rows:listRaw.map((r,i)=>({providerId:r.id,poId:'000'+(i+1),supplierId:'0002',outletId:'O',scope:providerScope,status:i?'CANCELLED':'OPEN',sourceRevision:'PO-R'+(i+1),observedAt,evidenceRef:'ROW-'+i,mappingVerified:true}))}}};
+ let number=0,deny=false,missing=false;const readers=[],paths=[],projectionCalls=[];
+ const security={bindRequest(req){const a={binding:'fixture-'+(++number),scope};let projected=null;return {authorize:async(r,q)=>r!==req||deny&&q.phase==='disclose'?null:q.phase==='disclose'&&q.operation==='customer.read'&&!projected?null:a,authorizeProjection:async q=>{projectionCalls.push(q);projected=q;return q.authority.binding===a.binding&&q.verified===true&&q.data.customerId==='C'},getFailure:()=>deny?'DENIED':null}}};
+ const requestDomains={createAdapters({authorizeProjection,readRetrievalReceipt}){
+  readers.push(readRetrievalReceipt);
+  const observation=createJanuaryOrderObservation({fingerprint,clock,maxAgeMs:120000,readReceipt:async q=>{
+    if(missing)return null;const expected=independent.customer;
+    const receipt=readRetrievalReceipt({operation:q.operation,input:q.input,scope:q.scope,rawDigest:expected.rawDigest});
+    if(!receipt||receipt.providerInput.id!=='REMOTE-C')return null;
+    return {verified:true,operation:'customer.read',input:{id:'C'},scope,...expected};
+  },resolveCanonical:async q=>q.type==='customer'&&q.providerId==='REMOTE-C'?{verified:true,type:'customer',providerId:'REMOTE-C',canonicalId:'C',scope}:null,readSaleLines:async()=>null});
+  const customer=createJanuaryOrderEvidenceForRequest({requestAuthority:{authorizeProjection},fingerprint,readObservation:observation,readMapping:async q=>q.canonicalId==='C'?{verified:true,scope,canonicalId:'C',providerId:'REMOTE-C'}:null});
+  const purchase=createPurchaseOrderReceiptEvidence({fingerprint,clock,maxObservationAgeMs:120000,readMapping:async()=>null,readObservation:async()=>null,readListObservation:async q=>{
+    if(missing)return null;const expected=independent.list;const receipt=readRetrievalReceipt({operation:q.operation,input:q.input,scope:q.authority.scope,rawDigest:expected.rawDigest});
+    if(!receipt||receipt.binding!==q.authority.binding||receipt.attemptedPathDigests.length!==1)return null;
+    return {verified:true,operation:q.operation,input:{},binding:receipt.binding,scope,...expected};
+  }});
+  return {admissions:{...customer.admissions,...purchase.admissions},mappings:{...customer.mappings,...purchase.mappings}};
+ }};
+ const handler=createAlphaProtectedReadHandler({enabled:true,authority:security,readSessionToken:()=>null,requestDomains,composition:{createCatalogAlphaLookup:()=>({getLookup:async()=>null,admit:async()=>null}),createCatalogAlphaTargetMapping:()=>async()=>null,readCurrent:async()=>null,readMapping:async()=>null,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection:()=>async()=>null,readObservation:async()=>null},provider:{domain:'fictional',token:'fixture',fetchImpl:async(url,opts)=>{assert.equal(opts.method,'GET');const p=url.split('.app')[1];paths.push(p);if(p==='/api/2.0/customers/REMOTE-C')return new Response(JSON.stringify(customerRaw));if(p.includes('/purchase_orders'))return new Response(JSON.stringify({data:listRaw}));throw Error('Unexpected path')}}}});
+ const server=createServer(handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+ try{
+  const base='http://127.0.0.1:'+server.address().port+'/api/hc/v1';
+  let r=await fetch(base+'/customers/C');assert.equal(r.status,200);assert.equal((await r.json()).data.customerId,'C');assert.equal(projectionCalls.length,1);
+  r=await fetch(base+'/purchase-orders');assert.equal(r.status,200);const list=await r.json();assert.deepEqual(list.data.map(x=>x.poId),['0001','0002']);assert.doesNotMatch(JSON.stringify(list),/VENDOR|canary|LIST-PROOF/);
+  missing=true;r=await fetch(base+'/customers/C');assert.equal(r.status,503);r=await fetch(base+'/purchase-orders');assert.equal(r.status,503);
+  missing=false;deny=true;r=await fetch(base+'/purchase-orders');assert.equal(r.status,403);
+  assert.ok(readers.every(read=>read({operation:'customer.read',input:{id:'C'},scope,rawDigest:independent.customer.rawDigest})===null));
+ }finally{await new Promise(resolve=>server.close(resolve))}
 });

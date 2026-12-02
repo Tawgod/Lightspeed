@@ -53,31 +53,31 @@ jobs:
           test "$(git -C .security-source hash-object services/security/hcContinuousSessionSqlite.mjs)" = 15eed7ca2c92ba35d490b61e32f92e3b2baa16f4
       - uses: actions/checkout@v4
         with:
-          ref: 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
+          ref: 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
           path: .inventory-source
           persist-credentials: false
       - name: Verify exact Inventory dependency
         run: |
-          test "$(git -C .inventory-source rev-parse HEAD)" = 45fbf12856d4cddb34fe4d60b7c40d305d9ab045
+          test "$(git -C .inventory-source rev-parse HEAD)" = 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
           test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaProjection.js)" = 182d04482cf074050974a00e9ec24fac7e1b8326
-          test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaEvidenceBinding.js)" = 2df801643fbd6f484b2ce217833f72d414045921
+          test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaEvidenceBinding.js)" = 6911fcf3f983009f12a6e4f48ca2d03bc2ec9d8c
       - uses: actions/checkout@v4
         with:
-          ref: eb4736866fc613c7d73745452277731e2dcc7aec
+          ref: 6214583fa7453848839a4a2c711922f71c8ab962
           path: .customer-source
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 1dbb566bf8f5d246b98917c661ea02f0e227c161
+          ref: 9784255cbdc78a10d0a404f6c975299d3ed922cd
           path: .purchasing-source
           persist-credentials: false
       - name: Verify exact Customer and Purchasing source blobs
         run: |
-          test "$(git -C .customer-source rev-parse HEAD)" = eb4736866fc613c7d73745452277731e2dcc7aec
-          test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderEvidence.js)" = 6ea3d181d948e9eb515cc503343b4a5c2e40b504
+          test "$(git -C .customer-source rev-parse HEAD)" = 6214583fa7453848839a4a2c711922f71c8ab962
+          test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderEvidence.js)" = ffb1f011f4614fe2f6155f9929859f703b91d528
           test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderObservation.js)" = 1a656fbc0ff9bff7eb59985640ad936b94947ed4
-          test "$(git -C .purchasing-source rev-parse HEAD)" = 1dbb566bf8f5d246b98917c661ea02f0e227c161
-          test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = ee28ddd0479bc9baa07ed82afefcc209aa51a451
+          test "$(git -C .purchasing-source rev-parse HEAD)" = 9784255cbdc78a10d0a404f6c975299d3ed922cd
+          test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = 4fef51ce4790d61022793110b4f706ff3eb2ea9e
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
       - name: Focused native durable continuous session and shared Catalog resolver
-        run: node --test tests/alpha-protected-read.test.mjs
+        run: node --test tests/alpha-protected-read.test.mjs tests/alpha-domain-owner-read.test.mjs

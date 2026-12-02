@@ -116,7 +116,7 @@ function project(value,schema){
 }
 // This factory only composes existing GET readers. A request-scoped transport
 // supplied by the handler rechecks central authority before each vendor request.
-export function createAlphaReadSources({domain,token,fetchImpl}={}){
+export function createAlphaReadSources({domain,token,fetchImpl,clock}={}){
  const canonical=createLightspeedTransport({domain,token,...(fetchImpl?{fetchImpl}:{}),mutationsAllowed:false,readRetries:0});
  return ({scope,beforeRequest})=>{
    let count=0;
@@ -125,7 +125,7 @@ export function createAlphaReadSources({domain,token,fetchImpl}={}){
      await beforeRequest(path);
      return canonical.request(path,options);
    }});
-   const provider=createV10JanuaryReadProvider({transport,scope});
+   const provider=createV10JanuaryReadProvider({transport,scope,clock});
    const refs=createLightspeedCatalogRead({transport}),customers=createLightspeedCustomersRead({transport}),credit=createLightspeedStoreCreditRead({transport}),po=createLightspeedPurchaseOrdersRead({transport}),sales=createLightspeedSalesRead({transport}),fulfillment=createLightspeedFulfillmentsRead({transport});
    const list=path=>readLightspeedCollection({transport,path,maxPages:20,maxRows:20000});
    const saleSearch=x=>{let path='/api/2026-04/search?type=sales&page_size=100';for(const [local,remote] of [['invoiceNumber','invoice_number'],['customerId','customer_id'],['state','state']])if(x[local]!==undefined)path+='&'+remote+'='+encodeURIComponent(x[local]);return readLightspeedCollection({transport,path,pagination:'offset',maxPages:20,maxRows:20000})};

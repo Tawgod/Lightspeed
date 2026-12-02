@@ -82,7 +82,7 @@ export function createAlphaProtectedReadHandler({enabled=false,environment='test
    const token=await readSessionToken(req);
    if(requestBoundInventory){
     evidence=requestInventory.bindEvidence();
-    if(!evidence||['readObservation','readInventoryEvidence','close'].some(k=>typeof evidence[k]!=='function'))return unavailable(res);
+    if(!evidence||['readObservation','readInventoryEvidence','confirmDisclosure','close'].some(k=>typeof evidence[k]!=='function'))return unavailable(res);
    }
    const factory=requestBoundInventory?requestInventory.createAuthority({readInventoryEvidence:evidence.readInventoryEvidence}):authority;
    const bound=factory.bindRequest(req,token);
@@ -92,7 +92,7 @@ export function createAlphaProtectedReadHandler({enabled=false,environment='test
    if(classifyActivity&&typeof bound.completeActivity!=='function')return unavailable(res);
    if(requestDomains)retrieval=createAlphaReadReceipt();
    const domainAdapters=requestDomains?requestDomains.createAdapters({authorizeProjection:bound.authorizeProjection,readRetrievalReceipt:retrieval.read}):deps.domainAdapters;
-   handler=createAlphaReadComposition({...deps,domainAdapters,...(retrieval?{captureRetrieval:retrieval.capture}:{}),...(evidence?{inventoryProjection:{...deps.inventoryProjection,readObservation:evidence.readObservation}}:{}),...(classifyActivity?{completeActivity:async q=>{const legitimate=await classifyActivity(req,{operation:q.operation,input:q.input});if(legitimate===false)return true;if(legitimate!==true)return false;return bound.completeActivity()}}:{}),...(guard?{catalogProduct:{...deps.catalogProduct,readObservation:guard.readObservation},confirmDisclosure:q=>q.operation==='product.read'?guard.confirmDisclosure(q):true}:{}),environment,authorize:bound.authorize,authorizeProjection:bound.authorizeProjection,authorityFailure:bound.getFailure});
+   handler=createAlphaReadComposition({...deps,domainAdapters,...(retrieval?{captureRetrieval:retrieval.capture}:{}),...(evidence?{inventoryProjection:{...deps.inventoryProjection,readObservation:evidence.readObservation}}:{}),...(classifyActivity?{completeActivity:async q=>{const legitimate=await classifyActivity(req,{operation:q.operation,input:q.input});if(legitimate===false)return true;if(legitimate!==true)return false;return bound.completeActivity()}}:{}),...(guard?{catalogProduct:{...deps.catalogProduct,readObservation:guard.readObservation}}:{}),...((guard||evidence)?{confirmDisclosure:q=>q.operation==='product.read'&&guard?guard.confirmDisclosure(q):q.operation==='inventory.read'&&evidence?evidence.confirmDisclosure(q):true}:{}),environment,authorize:bound.authorize,authorizeProjection:bound.authorizeProjection,authorityFailure:bound.getFailure});
    }catch{return unavailable(res)}
    return await handler(req,res);
   }finally{retrieval?.close();evidence?.close?.()}
