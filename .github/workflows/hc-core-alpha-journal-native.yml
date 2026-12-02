@@ -43,8 +43,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: f7624c91977948c22b584e025e602f70dfea7b47
+          ref: dedfd874b4f29a7dcef232fd97bcfa90816529d3
           path: .session-security-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ceb692d4c4268d6cf4edd3765103d9a863c4afd
+          path: .timeclock-source
           persist-credentials: false
       - name: Verify exact owner modules and frozen transaction dependencies
         run: |
@@ -61,9 +66,13 @@ jobs:
           test "$(git -C .journal-security-source hash-object tests/fixtures/hc-secure-s25h-contract.mjs)" = d04a6db6995e982371c2f7ea25a43faf64090279
           test "$(git -C .journal-security-source hash-object tests/fixtures/hc-secure-s25e-role-policy.mjs)" = 79c99f79252f0cc391d0a5c6be7d73f21dd60ff9
           test "$(git -C .journal-security-source hash-object tests/fixtures/hc-secure-s25g-lifecycle.mjs)" = e82a630c567294df0b58d0efc8bac32d3c3a0d73
-          test "$(git -C .session-security-source rev-parse HEAD)" = f7624c91977948c22b584e025e602f70dfea7b47
+          test "$(git -C .session-security-source rev-parse HEAD)" = dedfd874b4f29a7dcef232fd97bcfa90816529d3
           test "$(git -C .session-security-source hash-object services/security/hcInstoreSession.mjs)" = 23ed143524f10d41caee6bd00f4700608aa5fe7e
-          test "$(git -C .session-security-source hash-object services/security/hcContinuousSessionPg.mjs)" = 25aa31a2974da5705f360cb40237b7ecb23c00cb
+          test "$(git -C .session-security-source hash-object services/security/hcContinuousSessionPg.mjs)" = dfa74406eddd946b20f60b440d48efce510edd6a
           test "$(git -C .session-security-source hash-object tests/hc-pg-session-disposable.test.mjs)" = bfd8e8866468629df6b65843574645633740d8ac
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 3ceb692d4c4268d6cf4edd3765103d9a863c4afd
+          test "$(git -C .timeclock-source hash-object timeclock/management/employee-directory-sync.mjs)" = be2442d016160f4b4f541bd7b828bfb65e67c6bf
+          test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-outbox.mjs)" = 7be9553202ff8be8601e158ec09dc667558f2402
+          test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-disposable.test.mjs)" = b33b665b0d2e463e210423054f90ede01bec868c
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-      - run: node --test .session-security-source/tests/hc-pg-session-disposable.test.mjs
+      - run: node --test .session-security-source/tests/hc-pg-session-disposable.test.mjs .timeclock-source/timeclock/management/employment-change-disposable.test.mjs
