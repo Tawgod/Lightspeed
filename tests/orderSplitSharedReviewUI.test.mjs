@@ -34,13 +34,13 @@ function setup({credit=envelope({customerId:'c1',...source,balanceStatus:'VERIFI
  };
  const ui=mountSplitSharedReview({root,get});return {ui,root,paths};
 }
-const selects=root=>all(root,'select');
+const selects=root=>all(root,'select').slice(1);
 const paragraphs=root=>all(root,'p').map(n=>n.textContent);
 const checks=root=>all(root,'input').filter(n=>n.type==='checkbox');
 test('same-name results require explicit selection; preserves invoice, line and credit zero; actions disabled',async()=>{
  const {ui,root,paths}=setup();await ui.search('Alex');assert.equal(paths.length,1);assert.deepEqual(all(selects(root)[0],'option').map(x=>x.value),['','c1','c2']);
  await ui.selectCustomer('c1');assert.ok(all(selects(root)[1],'option').some(x=>x.textContent.includes('00042')));assert.ok(paragraphs(root).includes('Customer credit: 0.00 USD'));
- await ui.selectOrder('0012');assert.deepEqual(all(root,'td').map(x=>x.textContent),['P','0001','3 each','Unknown','Unknown']);assert.ok(all(root,'button').filter(x=>x.type!=='submit').every(x=>x.disabled));
+ await ui.selectOrder('0012');assert.deepEqual(all(root,'td').map(x=>x.textContent),['P','0001','3 each','Unknown','Unknown']);assert.ok(all(root,'button').filter(x=>['Recall to Register','Partial Pickup','Combine selected orders','Transfer deposit to credit'].includes(x.textContent)).every(x=>x.disabled));
 });
 test('manual combine selects subset and explicit base, removes invalid base, never executes',async()=>{
  const {ui,root,paths}=setup();await ui.search('Alex');await ui.selectCustomer('c1');const count=paths.length;
@@ -82,4 +82,38 @@ test('existing fixture route remains disabled by default and explicit mode only'
  const enabled=createSplitFixtureRouter({enabled:true,sharedReview:true});
  enabled.stack.find(x=>x.route?.path==='/fixture').route.stack[0].handle({},res);
  assert.match(body,/shared review fixture/);
+});
+
+test('suggestions preserve same-name identities, sort, coverage and explicit selection',async()=>{
+ const root=doc.createElement('main'),calls=[];
+ const people=[{customerId:'a',name:'Zoe'},{customerId:'b',name:'Alex'},{customerId:'c',name:'Alex'}];
+ const get=async p=>{calls.push(p);if(p.includes('customers/search'))return envelope(people,false);
+ const id=p.includes('sales/search')?p.split('customerId=')[1].split('&')[0]:p.split('/').pop();
+ if(p.includes('sales/search'))return envelope([{saleId:id+'01',customerId:id,status:'pending'},{saleId:id+'02',customerId:id,status:'parked'},{saleId:id+'03',customerId:id,status:'closed'}],id!=='c');
+ if(p.endsWith('/credit'))return envelope({customerId:'b',...source,balanceStatus:'UNAVAILABLE',balance:null},false);
+ return envelope(people.find(x=>x.customerId===id));};
+ const ui=mountSplitSharedReview({root,get});await ui.search('example');assert.equal(calls.length,1);
+ await ui.discoverSuggestions();assert.equal(calls.length,7);
+ const suggested=()=>all(root,'button').filter(x=>x.textContent.includes('candidate orders'));
+ assert.deepEqual(suggested().map(x=>x.textContent.split(' — ')[1]),['b','c','a']);
+ assert.ok(paragraphs(root).some(x=>x.includes('Incomplete coverage')&&x.includes('3 of 3')));
+ assert.ok(suggested()[1].textContent.includes('incomplete order coverage'));
+ const sort=all(root,'select')[0];sort.value='desc';sort.fire('change');assert.deepEqual(suggested().map(x=>x.textContent.split(' — ')[1]),['a','b','c']);
+ assert.equal(checks(root).length,0);await ui.selectCustomer('b');assert.equal(checks(root).length,2);assert.ok(checks(root).every(x=>!x.checked));
+ ui.clear();assert.equal(suggested().length,0);
+});
+test('suggestion discovery caps reads at 20 customers and reports remaining coverage',async()=>{
+ const root=doc.createElement('main'),people=Array.from({length:21},(_,i)=>({customerId:'c'+i,name:'Name '+String(i).padStart(2,'0')}));let calls=0;
+ const get=async p=>{calls++;if(p.includes('customers/search'))return envelope(people);if(p.includes('sales/search'))return envelope([]);return envelope(people.find(x=>p.endsWith('/'+x.customerId)));};
+ const ui=mountSplitSharedReview({root,get});await ui.search('Name');await ui.discoverSuggestions();assert.equal(calls,41);assert.ok(paragraphs(root).some(x=>x.includes('Incomplete coverage')&&x.includes('20 of 21')));
+});
+test('denied suggestion read clears all customer information and stops discovery',async()=>{
+ const root=doc.createElement('main');let calls=0;const ui=mountSplitSharedReview({root,get:async p=>{calls++;return p.includes('customers/search')?envelope([c,d]):{status:403};}});
+ await ui.search('Alex');await ui.discoverSuggestions();assert.equal(calls,2);assert.ok(selects(root).every(x=>x.disabled));assert.ok(paragraphs(root).some(x=>x.includes('Access denied')));
+});
+test('clearing during discovery prevents delayed suggestions from being shown',async()=>{
+ const root=doc.createElement('main');let resolve;
+ const ui=mountSplitSharedReview({root,get:async p=>p.includes('customers/search')?envelope([c]):p.includes('sales/search')?new Promise(r=>resolve=r):envelope(c)});
+ await ui.search('Alex');const pending=ui.discoverSuggestions();while(!resolve)await Promise.resolve();ui.clear();resolve(envelope(rows));await pending;
+ assert.equal(all(root,'button').filter(x=>x.textContent.includes('candidate orders')).length,0);
 });
