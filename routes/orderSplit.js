@@ -238,6 +238,12 @@ export function mountSplitSharedReview({root,get}={}) {
   query.type='search';query.autocomplete='off';query.maxLength=256;query.required=true;searchButton.type='submit';
   const label=(text,control)=>{const n=node('label',text+' ');n.append(control);return n;};
   form.append(label('Customer name',query),searchButton);
+  const suggestions=node('fieldset'), suggestionRows=node('div'), suggestionStatus=node('p'), sort=node('select'), discover=node('button','Find suggested combinations');
+  discover.type='button';discover.disabled=true;
+  for(const [value,text] of [['asc','Customer name A–Z'],['desc','Customer name Z–A']]){const o=node('option',text);o.value=value;sort.append(o);}
+  sort.value='asc';
+  suggestionStatus.setAttribute('role','status');
+  suggestions.append(node('legend','Suggested Orders to Combine'),node('p','Search for customers first, then review up to 20 matching customers. Suggestions are not verified eligibility or a store-wide cleanup list.'),discover,label('Sort suggestions',sort),suggestionStatus,suggestionRows);
   const customer=node('select'), sale=node('select'), customerLabel=node('h2','Select a customer');
   const status=node('p'), credit=node('p','Customer credit: not reviewed'), lines=node('div');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
@@ -248,8 +254,8 @@ export function mountSplitSharedReview({root,get}={}) {
   for(const text of ['Recall to Register','Partial Pickup','Combine selected orders','Transfer deposit to credit']){
     const b=node('button',text);b.type='button';b.disabled=true;actions.append(b);
   }
-  root.replaceChildren(heading,notice,form,status,label('Customer',customer),customerLabel,label('Order',sale),credit,lines,combine,actions);
-  let generation=0, destroyed=false, searchResult=null, orderResult=null, selectedCustomer=null, combineIds=new Set(), baseId='';
+  root.replaceChildren(heading,notice,form,status,suggestions,label('Customer',customer),customerLabel,label('Order',sale),credit,lines,combine,actions);
+  let generation=0, destroyed=false, searchResult=null, orderResult=null, selectedCustomer=null, combineIds=new Set(), baseId='', suggestionRun=0, suggested=[], suggestionBusy=false;
   const active=seq=>!destroyed&&seq===generation;
   const resetSelect=(select,text)=>{const o=node('option',text);o.value='';select.replaceChildren(o);select.value='';select.disabled=true;};
   const option=(select,value,text)=>{const o=node('option',text);o.value=value;select.append(o);};
@@ -281,7 +287,49 @@ export function mountSplitSharedReview({root,get}={}) {
   };
   base.addEventListener('change',()=>{if(destroyed)return;baseId=combineIds.size>=2&&combineIds.has(base.value)?base.value:'';updateCombine();});
   const clearOrders=()=>{clearCombine();selectedCustomer=null;orderResult=null;customerLabel.textContent='Select a customer';resetSelect(sale,'Select order');credit.textContent='Customer credit: not reviewed';lines.replaceChildren();};
-  const clearAll=()=>{searchResult=null;resetSelect(customer,'Select customer');clearOrders();};
+  const clearSuggestions=()=>{++suggestionRun;suggested=[];suggestionBusy=false;discover.disabled=true;suggestionRows.replaceChildren();suggestionStatus.textContent='Search for customers to find suggestions.';};
+  const clearAll=()=>{searchResult=null;clearSuggestions();resetSelect(customer,'Select customer');clearOrders();};
+  const renderSuggestions=()=>{
+    suggestionRows.replaceChildren();
+    const direction=sort.value==='desc'?-1:1;
+    for(const row of [...suggested].sort((a,b)=>direction*a.displayName.localeCompare(b.displayName)||a.customerId.localeCompare(b.customerId))){
+      const button=node('button',row.displayName+' — '+row.customerId+' — '+row.count+' candidate orders'+(row.complete?'':' (incomplete order coverage)'));
+      button.type='button';
+      button.addEventListener('click',()=>{if(!destroyed&&suggested.includes(row)&&searchResult)void selectCustomer(row.customerId);});
+      suggestionRows.append(button);
+    }
+  };
+  async function discoverSuggestions(){
+    if(destroyed||!searchResult||suggestionBusy)return;
+    const snapshot=searchResult, run=++suggestionRun;
+    const current=()=>!destroyed&&run===suggestionRun&&searchResult===snapshot;
+    suggested=[];suggestionBusy=true;discover.disabled=true;renderSuggestions();
+    const customers=snapshot.customers.slice(0,20);
+    let checked=0, incomplete=!snapshot.complete||customers.length<snapshot.customers.length, unavailable=0;
+    suggestionStatus.textContent='Reviewing matching customers…';
+    try{
+      for(const c of customers){
+        if(!current())return;
+        let r;
+        try{r=await consumer.customerOrders(c.customerId);}
+        catch(e){
+          if(!current())return;
+          if(e?.code!=='READ_UNAVAILABLE')throw e;
+          unavailable++;incomplete=true;continue;
+        }
+        if(!current())return;
+        if(r.revision!==snapshot.revision)throw Object.assign(new Error('REVISION_CHANGED'),{code:'REVISION_CHANGED'});
+        checked++;if(!r.complete)incomplete=true;
+        if(r.orders.length>=2)suggested.push({customerId:c.customerId,displayName:r.customer.displayName,count:r.orders.length,complete:r.complete});
+      }
+      if(!current())return;
+      renderSuggestions();
+      suggestionStatus.textContent=(incomplete?'Incomplete coverage. ':'Complete for returned search matches only. ')+checked+' of '+snapshot.customers.length+' matching customers reviewed; '+unavailable+' unavailable. '+suggested.length+' possible combinations. Eligibility unverified; select a customer to review orders manually.';
+    }catch(e){if(current()){++generation;invalidate(e);}}
+    finally{if(current()){suggestionBusy=false;discover.disabled=false;}}
+  }
+  discover.addEventListener('click',()=>{void discoverSuggestions();});
+  sort.addEventListener('change',renderSuggestions);
   const clearPrivate=()=>{query.value='';clearAll();};
   const message=e=>({SESSION_REQUIRED:'Session required. Sign in through the shared employee session.',FORBIDDEN:'Access denied. Ask a manager if access is needed.',REVISION_CHANGED:'Order information changed. Search again.',IDENTITY_MISMATCH:'Order identity could not be verified. Search again.',INVALID_QUERY:'Enter a valid customer name.',INVALID_SHARED_RESPONSE:'Shared response could not be verified.'})[e?.code]||'Shared information unavailable. Try again when service is available.';
   const invalidate=e=>{clearPrivate();status.textContent=message(e);};
@@ -294,6 +342,8 @@ export function mountSplitSharedReview({root,get}={}) {
       const r=await consumer.searchCustomers(value);
       if(!active(seq))return;
       searchResult=r;
+      discover.disabled=!r.customers.length;
+      suggestionStatus.textContent=r.customers.length?'Find suggested combinations for these search matches.':'No returned customers to review.';
       for(const c of r.customers)option(customer,c.customerId,c.displayName+' — '+c.customerId);
       customer.disabled=!r.customers.length;
       status.textContent=r.customers.length?(r.complete?'Select the exact customer.':'Incomplete customer search; more matches may exist. Select only an exact customer.'):(r.complete?'No matching customers.':'Incomplete search; no matches returned.');
@@ -301,6 +351,7 @@ export function mountSplitSharedReview({root,get}={}) {
   }
   async function selectCustomer(id){
     if(destroyed)return;
+    if(suggestionBusy){++suggestionRun;suggestionBusy=false;suggested=[];renderSuggestions();discover.disabled=!searchResult?.customers.length;suggestionStatus.textContent='Suggestion review interrupted. Run again if needed.';}
     const seq=++generation;clearOrders();
     const selected=searchResult?.customers.find(c=>c.customerId===id);
     if(!selected){customer.value='';status.textContent='Select the exact customer.';return;}
@@ -354,7 +405,7 @@ export function mountSplitSharedReview({root,get}={}) {
   query.addEventListener('input',()=>{if(destroyed)return;++generation;clearAll();status.textContent='Search for a customer.';});
   customer.addEventListener('change',()=>{void selectCustomer(customer.value);});
   sale.addEventListener('change',()=>{void selectOrder(sale.value);});
-  return Object.freeze({search,selectCustomer,selectOrder,clear(){if(destroyed)return;++generation;clearPrivate();status.textContent='Search for a customer.';},destroy(){if(destroyed)return;destroyed=true;++generation;clearPrivate();status.textContent='';root.replaceChildren();}});
+  return Object.freeze({search,selectCustomer,selectOrder,discoverSuggestions,clear(){if(destroyed)return;++generation;clearPrivate();status.textContent='Search for a customer.';},destroy(){if(destroyed)return;destroyed=true;++generation;clearPrivate();status.textContent='';root.replaceChildren();}});
 }
 
 // Existing isolated fixture route may explicitly render the shared review UI
