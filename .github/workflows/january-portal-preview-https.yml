@@ -6,6 +6,7 @@ on:
       - '.github/workflows/january-portal-preview-https.yml'
       - 'tests/shared-web-preview-https.py'
       - 'shared-web/settings-browser-smoke.py'
+      - 'shared-web/tool-browser-smoke.py'
 permissions:
   contents: read
 jobs:
@@ -30,3 +31,8 @@ jobs:
         env:
           HC_WEB_DEPLOYED_SETTINGS: '1'
         run: /tmp/hc-web-https/bin/python shared-web/settings-browser-smoke.py
+
+      - name: Deployed tool acceptance
+        env:
+          HC_WEB_DEPLOYED_TOOLS: '1'
+        run: /tmp/hc-web-https/bin/python shared-web/tool-browser-smoke.py
