@@ -153,3 +153,68 @@ export function createPurchaseOrderReceiptEvidence({readMapping,readObservation,
   if(readListObservation)admissions['purchaseOrder.list']=admitList;
   return Object.freeze({admissions:Object.freeze(admissions),mappings:Object.freeze(Object.fromEntries(ops.map(op=>[op,q=>{need(q?.operation===op,'OPERATION_MISMATCH');return mapping(q);}]))) });
 }
+
+// January 1.0 request-local bridge. Core owns capture and the final HTTP fence;
+// Purchasing requires independent source proof in addition to retrieval.
+export function createPurchaseOrderReceiptEvidenceForRequest({authorizeProjection,readRetrievalReceipt,readMapping,readObservation,readListObservation,fingerprint,clock=Date.now,maxObservationAgeMs}={}) {
+  if([authorizeProjection,readRetrievalReceipt,readMapping,readObservation,fingerprint,clock].some(f=>typeof f!=='function'))throw TypeError('Request-bound receipt and projection dependencies required');
+  let phase='new',pinned=null,identity=null,proof=null,approved=null;
+  const close=()=>{phase='closed';pinned=identity=proof=approved=null;};
+  const digest=async v=>{const d=await fingerprint(v);need(typeof d==='string'&&/^[a-f0-9]{64}$/.test(d),'FINGERPRINT_INVALID');return d;};
+  const equal=async(a,b)=>(await digest(a))===(await digest(b));
+  const fresh=t=>{const now=clock();return Number.isSafeInteger(now)&&utc(t)&&Date.parse(t)<=now&&now-Date.parse(t)<=maxObservationAgeMs;};
+  const clone=v=>structuredClone(v);
+  async function retrieval(q,providerInput){
+    const input=q.operation==='purchaseOrder.list'?{}:{id:q.canonicalId};
+    const query={operation:q.operation,input,scope:q.authority.scope,rawDigest:q.rawDigest};
+    const r=await readRetrievalReceipt(clone(query));
+    need(r&&r.operation===q.operation&&r.binding===q.authority.binding&&await equal(r.scope,q.authority.scope)&&await equal(r.input,input)&&await equal(r.providerInput,providerInput)&&r.rawDigest===q.rawDigest&&fresh(r.retrievedAt)&&Array.isArray(r.attemptedPathDigests)&&r.attemptedPathDigests.length>=1&&r.attemptedPathDigests.length<=60&&r.attemptedPathDigests.every(d=>typeof d==='string'&&/^[a-f0-9]{64}$/.test(d)),'RETRIEVAL_UNAVAILABLE');
+    return clone(r);
+  }
+  async function observe(q,reader){
+    need(phase==='admitting'&&proof===null,'REQUEST_REUSE');
+    const list=q.operation==='purchaseOrder.list';
+    if(!list)need(pinned&&await equal(q.mapping,pinned.mapping)&&await equal(q.authority,pinned.authority),'MAPPING_CHANGED');
+    const providerInput=list?{}:{id:q.providerId};
+    const r=await retrieval(q,providerInput);
+    const request=clone({...q,retrieval:r});
+    const o=clone(await reader(clone(request)));
+    need(o?.verified===true,'INDEPENDENT_OBSERVATION_REQUIRED');
+    proof={request,reader,hash:await digest(o),retrieval:r,providerInput,observedAt:o.observation?.observedAt};
+    return o;
+  }
+  const base=createPurchaseOrderReceiptEvidence({readMapping,readObservation:q=>observe(q,readObservation),...(readListObservation===undefined?{}:{readListObservation:q=>observe(q,readListObservation)}),fingerprint,clock,maxObservationAgeMs});
+  if(readListObservation!==undefined&&typeof readListObservation!=='function')throw TypeError('Trusted list observation reader required');
+  const mappings=Object.fromEntries(Object.entries(base.mappings).map(([op,map])=>[op,async q=>{
+    try{
+      need(phase==='new','REQUEST_REUSE');phase='mapping';
+      const mapping=await map(q);need(phase==='mapping','REQUEST_REUSE');
+      pinned={mapping:clone(mapping),authority:clone(q.authority),query:clone(q)};phase='mapped';return mapping;
+    }catch(e){close();throw e;}
+  }]));
+  const admissions=Object.fromEntries(Object.entries(base.admissions).map(([op,admit])=>[op,async q=>{
+    try{
+      need(phase===(op==='purchaseOrder.list'?'new':'mapped'),'REQUEST_REUSE');phase='admitting';
+      identity=clone({operation:q.operation,input:q.input,authority:q.authority});
+      const value=await admit(q);need(phase==='admitting'&&proof&&fresh(proof.observedAt),'OBSERVATION_UNAVAILABLE');
+      need(await authorizeProjection(clone({...identity,...value}))===true,'PROJECTION_DENIED');
+      need(phase==='admitting'&&fresh(proof.observedAt)&&fresh(proof.retrieval.retrievedAt),'OBSERVATION_UNAVAILABLE');
+      approved=clone({revision:value.revision,complete:value.complete,observedAt:value.observedAt,data:value.data});phase='approved';return value;
+    }catch(e){close();throw e;}
+  }]));
+  // Core must route its final domain fence here after scoped disclosure. No
+  // second policy decision, provider retrieval or PIN verification occurs.
+  async function confirmDisclosure(q){
+    try{
+      need(phase==='approved','REQUEST_REUSE');phase='confirming';
+      need(await equal({operation:q.operation,input:q.input,authority:q.authority},identity)&&await equal(q.projection,approved),'PROJECTION_CHANGED');
+      need(fresh(proof.observedAt)&&await equal(await retrieval(proof.request,proof.providerInput),proof.retrieval),'RETRIEVAL_UNAVAILABLE');
+      if(pinned)need(await equal(await base.mappings[pinned.query.operation](clone(pinned.query)),pinned.mapping),'MAPPING_CHANGED');
+      const current=await proof.reader(clone(proof.request));
+      need(current?.verified===true&&await digest(current)===proof.hash&&fresh(proof.observedAt)&&fresh(proof.retrieval.retrievedAt),'OBSERVATION_CHANGED');
+      if(identity.operation==='purchaseOrder.list')need(current.observation.rows.every(row=>fresh(row.observedAt)),'OBSERVATION_CHANGED');
+      need(phase==='confirming','REQUEST_REUSE');return true;
+    }catch{return false;}finally{close();}
+  }
+  return Object.freeze({admissions:Object.freeze(admissions),mappings:Object.freeze(mappings),confirmDisclosure,close});
+}
