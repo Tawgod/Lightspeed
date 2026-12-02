@@ -1,5 +1,6 @@
 // Offline trusted normalized evidence only. No authority, vendor I/O, writes or routes.
-const matchFields=['name','description','supplierDescription','brand','manufacturer'];
+const metadataFields=['description','supplierDescription','brand','manufacturer'];
+const matchFields=['name',...metadataFields,'identifier'];
 const weights={name:34,description:22,supplierDescription:28,brand:18,manufacturer:18};
 const stop=new Set(['the','and','for','with','from','set','pack','box','kit','edition','new']);
 const normalize=v=>v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -7,7 +8,7 @@ const tokens=v=>[...new Set(v.split(' ').filter(t=>t.length>1&&!stop.has(t)))];
 // Optional independently reviewed candidate-only text. Missing key means unknown,
 // verified empty array means no text for that field. Never use for exact identity.
 export function validateCatalogMatchText(value){
- if(!value||Object.getPrototypeOf(value)!==Object.prototype||Object.keys(value).some(k=>!matchFields.slice(1).includes(k)))return false;
+ if(!value||Object.getPrototypeOf(value)!==Object.prototype||Object.keys(value).some(k=>!metadataFields.includes(k)))return false;
  return Object.values(value).every(xs=>Array.isArray(xs)&&xs.length<=50&&xs.every(x=>typeof x==='string'&&x.length<=16384&&x.trim().length>0&&!/\u0000/u.test(x))&&xs.reduce((n,x)=>n+x.length,0)<=32768);
 }
 export function createJanuaryCatalogLookup(snapshot) {
@@ -18,7 +19,7 @@ export function createJanuaryCatalogLookup(snapshot) {
  const scope=Object.freeze(Object.fromEntries(scopeKeys.map(k=>[k,snapshot[k]])));
  const targetComplete=snapshot.coverage?.TARGET===true;
  const coverage=new Set(kinds.filter(k=>snapshot.coverage?.[k]===true)), nameComplete=snapshot.coverage?.NAME===true;
- const index=new Map(), targets=new Map(), searchable=new Map(), uncertain=new Set(); let malformed=false;
+ const index=new Map(), targets=new Map(), searchable=new Map(), searchableCodes=new Map(), uncertain=new Set(); let malformed=false;
  for(const row of snapshot.records){
   if(!row||!text(row.productId)||!Object.hasOwn(row,'variantId')||!(row.variantId===null||text(row.variantId))||row.variantVerified!==true||!text(row.name)||typeof row.active!=='boolean'||!Array.isArray(row.identifiers)){malformed=true;continue}
   const key=JSON.stringify([row.productId,row.variantId]), target=Object.freeze({productId:row.productId,variantId:row.variantId,name:row.name,active:row.active});
@@ -34,6 +35,8 @@ export function createJanuaryCatalogLookup(snapshot) {
   for(const id of row.identifiers){
    if(!id||!kinds.includes(id.kind)||!text(id.value)||!text(id.provenance)||typeof id.verified!=='boolean'||(id.kind==='SUPPLIER_SKU'?!text(id.supplierId):id.supplierId!=null)||(id.kind==='MANUFACTURER_PART'?!text(id.manufacturerId):id.manufacturerId!=null)){malformed=true;continue}
    if(!id.verified){uncertain.add(id.value);continue}
+   const compact=normalize(id.value).replace(/ /g,'');
+   if(compact){const codes=searchableCodes.get(key)||new Set();codes.add(compact);searchableCodes.set(key,codes)}
    const entries=index.get(id.value)||[];entries.push(Object.freeze({key,kind:id.kind,supplierId:id.supplierId??null,manufacturerId:id.manufacturerId??null}));index.set(id.value,entries);
   }
  }
@@ -51,10 +54,22 @@ export function createJanuaryCatalogLookup(snapshot) {
   const selected=q.matchFields===undefined?['name']:q.matchFields;
   if(!Array.isArray(selected)||!selected.includes('name')||new Set(selected).size!==selected.length||selected.some(k=>!matchFields.includes(k)))throw new TypeError('Explicit searchable fields required');
   const raw=q.name.toLowerCase(), normalized=normalize(q.name), words=tokens(normalized), matches=[];
+  const compactQuery=normalized.replace(/ /g,'');
   let covered=nameComplete&&!malformed;
+  if(selected.includes('identifier')&&(!kinds.every(k=>coverage.has(k))||uncertain.size))covered=false;
   for(const [key,target] of targets){
    const fields=searchable.get(key)?.fields;let score=0;
    for(const field of selected){
+    if(field==='identifier'){
+     // Legacy partial/punctuation-insensitive code hints are candidates ONLY.
+     // Caller must have whole-query authority for every identifier namespace.
+     let best=0;
+     if(compactQuery)for(const code of searchableCodes.get(key)||[]){
+      if(code===compactQuery)best=Math.max(best,100);
+      else if(code.length>=4&&compactQuery.length>=4&&(code.includes(compactQuery)||compactQuery.includes(code)))best=Math.max(best,24);
+     }
+     score+=best;continue;
+    }
     if(!fields||!Object.hasOwn(fields,field)){covered=false;continue}
     let best=0;
     for(const entry of fields[field]){
