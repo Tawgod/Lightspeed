@@ -30,8 +30,7 @@ const ops=['catalog.product.read','catalog.reference.read'];
 const role=(reference,identifierKinds)=>({operations:reference?ops:[ops[0]],policy:{reference,identifierKinds,ids:['P','CAT','BR','TAG','SUP','D1'],fields:['productId','variantId','name','retail']}});
 const assigned=toolPolicies=>({revision:'p1',tools:Object.keys(toolPolicies),operations:[...new Set(Object.values(toolPolicies).flatMap(v=>v.operations))],policy:{toolPolicies}});
 
-const base='/HobbyCorner',pm=base+'/tools/product-manager/',api=pm+'api/hc/v1',cookie='__Host-hc-dev-session';
-const freeze=x=>{if(x&&typeof x==='object'){Object.values(x).forEach(freeze);Object.freeze(x)}return x};
+const base='/HobbyCorner',pm=base+'/tools/product-manager/';
 const modulePaths=['operational/mount.mjs','operational/page-body.mjs','operational/page.css','operational/workspace.mjs','rehearsal/core-alpha-consumer.mjs','rehearsal/core-alpha-view.mjs'];
 const assets=new Map(modulePaths.map(p=>[pm+'assets/'+p,readFileSync(new URL('../.pm-source/product-manager/'+p,import.meta.url),'utf8')]));
 const html=(title,body)=>'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><link rel="stylesheet" href="'+base+'/private.css"><header class="topbar"><strong>Hobby Corner — Private development</strong></header><main><p class="notice">Synthetic development only. No real employee PIN, provider data, writes or public access.</p><h1>'+title+'</h1>'+body+'</main></html>';
