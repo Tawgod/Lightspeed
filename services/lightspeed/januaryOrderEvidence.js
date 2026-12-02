@@ -319,7 +319,7 @@ function customersHas(index,c){return id(c)&&index.customers.has(c)}
 // customer verification or staff-assisted verification, never by typed handle,
 // form values, member names or a caller-supplied verified boolean.
 export function createJanuaryDiscordLinkProposal({readCurrent,readVerification,authorize,clock=Date.now,maxAgeMs=300000}={}){
-  if(![readCurrent,readVerification,authorize,clock].every(f=>typeof f==='function'))throw TypeError('Trusted link dependencies required');
+  if(![readCurrent,readVerification,authorize,clock].every(f=>typeof f==='function')||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<1||maxAgeMs>3600000)throw TypeError('Trusted link dependencies required');
   return async ({context,request}={})=>{
     try{
       require(exact(request,['proofRef'])&&linkId(request.proofRef));
@@ -362,4 +362,24 @@ export function createJanuaryDiscordRecipientResolver({readCurrent,authorize,fin
       return freeze({state:'verified-preview',...first,sendAllowed:false});
     }catch{return freeze({state:'unavailable',sendAllowed:false})}
   };
+}
+
+// Existing bot guild-member inventory is a candidate source only. A matching
+// display name is never a proof of the member's store account.
+export function planJanuaryDiscordMemberScan({snapshot,memberSnapshot,scope,guildId,now,maxAgeMs=300000}={}){
+  require(discordId(guildId)&&Number.isSafeInteger(now)&&Number.isSafeInteger(maxAgeMs)&&maxAgeMs>0&&maxAgeMs<=3600000);
+  const s=freeze(copy(snapshot)),i=discordSnapshot(s,scope,now,maxAgeMs),m=freeze(copy(memberSnapshot));
+  require(m?.verified===true&&m.complete===true&&sameScope(m.scope,scope)&&m.guildId===guildId&&utc(m.observedAt)&&Date.parse(m.observedAt)<=now&&now-Date.parse(m.observedAt)<=maxAgeMs&&text(m.sourceRevision)&&Array.isArray(m.members)&&m.members.length<=100000);
+  const seen=new Set(),names=new Map(),out=[];
+  for(const c of i.customers.values()){const n=c5Normalize(c.name);if(n){const a=names.get(n)??[];a.push(c.customerId);names.set(n,a)}}
+  for(const member of m.members){
+    require(discordId(member.discordUserId)&&!seen.has(member.discordUserId)&&typeof member.bot==='boolean');seen.add(member.discordUserId);
+    if(member.bot)continue;
+    const links=i.byDiscord.get(member.discordUserId)??[],existing=links.length?currentDiscordLink(i,links[0].customerId):null;
+    if(existing?.recipient===member.discordUserId){out.push({discordUserId:member.discordUserId,state:'preserve',customerIds:[links[0].customerId]});continue}
+    if(links.length){out.push({discordUserId:member.discordUserId,state:'link-conflict',customerIds:[]});continue}
+    const candidates=[...new Set([member.username,member.displayName,member.globalName].map(c5Normalize).filter(Boolean).flatMap(n=>names.get(n)??[]))].sort();
+    out.push({discordUserId:member.discordUserId,state:candidates.length?'name-review':'unmatched',customerIds:candidates});
+  }
+  return freeze({sourceRevision:s.sourceRevision,memberRevision:m.sourceRevision,guildId,rows:out,applyAllowed:false});
 }
