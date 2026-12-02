@@ -1,6 +1,8 @@
 import {readFixtureRoutes,renderFixtureNavigation} from './shared-ui/portal-launchers.mjs';
 import {APPROVED_SUPPLIER_ORIGINS,captureLocalPreview} from './alpha-capture.mjs';
 const status=document.getElementById('status');
+const manifest=chrome.runtime.getManifest();
+document.getElementById('build-version').textContent='Version '+(manifest.version_name||manifest.version);
 const nav=document.getElementById('tools');
 const routeStatus=document.getElementById('route-status');
 renderFixtureNavigation(nav);
