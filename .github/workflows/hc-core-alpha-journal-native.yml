@@ -2,7 +2,7 @@ name: Core Alpha inventory journal native PG
 on:
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125]
-    paths: ['.github/workflows/hc-core-alpha-journal-native.yml','tests/alpha-inventory-journal-m10.test.mjs','services/lightspeed/sharedWriter.mjs','services/lightspeed/sharedCatalogWriter.mjs','tests/shared-writer.test.mjs','tests/shared-writer-m12-pg.test.mjs','services/lightspeed/catalogRestorationReader.mjs','services/lightspeed/inventoryJournalPorts.mjs','services/lightspeed/postgresCatalogOriginals.mjs','db/shared_writer_remote_ledger.sql']
+    paths: ['.github/workflows/hc-core-alpha-journal-native.yml','tests/alpha-inventory-journal-m10.test.mjs','services/lightspeed/sharedWriter.mjs','services/lightspeed/sharedCatalogWriter.mjs','tests/shared-writer.test.mjs','tests/shared-writer-m12-pg.test.mjs','services/lightspeed/catalogRestorationReader.mjs','services/lightspeed/inventoryJournalPorts.mjs','services/lightspeed/postgresCatalogOriginals.mjs','db/shared_writer_remote_ledger.sql','services/lightspeed/authorizedCatalogWriter.mjs']
 permissions:
   contents: read
 jobs:
@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c1ea2e84c9f0b97e93328eeef5afab520bde8dcc
+          ref: a39f681a75e41ee44aedeec487980637be64e1a8
           path: .transaction-security-source
           persist-credentials: false
       - name: Verify exact owner modules and frozen transaction dependencies
@@ -86,6 +86,7 @@ jobs:
           test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-disposable.test.mjs)" = b33b665b0d2e463e210423054f90ede01bec868c
           test "$(git -C .restoration-catalog-source hash-object services/lightspeed/catalogRestorationProofM12.js)" = 363928bf2bd585269d9847de35efe7cbcf5d2d52
           test "$(git -C .transaction-security-source hash-object tests/fixtures/hcTransactionSessionGuard.mjs)" = 26c5e0b6b5e462bb1ad0787282282da9030187d8
+          test "$(git -C .transaction-security-source hash-object services/security/hcSharedWriterAuthority.mjs)" = cb165bb2bb3f0d37a9283a049579ba7a7353dd22
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
       - name: Focused shared writer and M12 disposable PG
         run: node --test tests/shared-writer.test.mjs tests/shared-writer-m12-pg.test.mjs
