@@ -3,6 +3,7 @@ import {randomBytes} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
 import {selectHcToolPolicySnapshot} from './hcToolPolicySnapshot.mjs';
 import {describeHcSearchScope} from './hcSpecialOrdersSearchScope.mjs';
+import {describeHcEssentialRead,essentialReadTargets} from './hcEssentialReadScope.mjs';
 const operation='catalog.product.read';
 const coreKeys=['tenant','environment','location','sourceRef','revision'];
 const contextKeys=['tenant','environment','site','device','audience','generation'];
@@ -85,13 +86,13 @@ function permits(data,t,g){
 // readScope and readGrant are trusted server-only adapters. They must independently
 // read current admitted source and policy, not echo client input or cached grants.
 // bindRequest is one-shot, per incoming request; discard it after response.
-export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant,readInventoryScope,readInventoryGrant,readInventoryEvidence,requestBound=false,checkAuthorityFence,readQueryPolicy,sessionPermissions=false,resolveTool,evaluateRelatedGrant,toolScopedPermissions=false,specialOrdersSearch=false,readCustomerScope,readCustomerQueryPolicy}={}){
+export function createHcInstoreProductAuthority({enabled=false,session,readScope,readGrant,readQueryGrant,readInventoryScope,readInventoryGrant,readInventoryEvidence,requestBound=false,checkAuthorityFence,readQueryPolicy,sessionPermissions=false,resolveTool,evaluateRelatedGrant,toolScopedPermissions=false,specialOrdersSearch=false,readCustomerScope,readCustomerQueryPolicy,essentialReads=false,readEssentialScope,readEssentialPolicy}={}){
  // Compatibility mode is retained only for existing isolated fixture callers.
  // New runtime composition must opt into the bounded request decision and supply
  // independent local currentness fences; no fallback on missing fence.
- const ready=enabled===true&&typeof session?.verify==='function'&&typeof readScope==='function'&&typeof readGrant==='function'&&(!requestBound||typeof session.beginRequest==='function'&&typeof checkAuthorityFence==='function')&&(!sessionPermissions||requestBound&&typeof resolveTool==='function')&&(!toolScopedPermissions||sessionPermissions)&&(!specialOrdersSearch||toolScopedPermissions);
+ const ready=enabled===true&&typeof session?.verify==='function'&&typeof readScope==='function'&&typeof readGrant==='function'&&(!requestBound||typeof session.beginRequest==='function'&&typeof checkAuthorityFence==='function')&&(!sessionPermissions||requestBound&&typeof resolveTool==='function')&&(!toolScopedPermissions||sessionPermissions)&&(!specialOrdersSearch||toolScopedPermissions)&&(!essentialReads||specialOrdersSearch);
  return Object.freeze({bindRequest(req,token){
-  let initial,initialRoute,candidateGrants,lease,evaluateCandidate,assignedPolicy,initialTool,searchScope,stage='new',failure=null,approved=null;
+  let initial,initialRoute,candidateGrants,lease,evaluateCandidate,assignedPolicy,initialTool,searchScope,essentialScope,stage='new',failure=null,approved=null;
   const binding=randomBytes(32).toString('base64url');
   const fail=(status='DENIED')=>{failure??=status;stage='failed';return null;};
   const matches=a=>exact(a,['binding','scope'])&&a.binding===binding&&equal(a.scope,initial?.scope);
@@ -114,7 +115,7 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    if(requestBound){if(typeof s.checkCurrent!=='function')return fail('UNAVAILABLE');lease=s;}
    const ctx=structuredClone(s.scope),actor=s.employee.id;
    const inventory=route==='inventory.read',customer=route==='customer.search';
-   const permission=customer?'customer.search':inventory?'inventory.snapshot.read':operation;
+   const permission=essentialScope?.operation??(customer?'customer.search':inventory?'inventory.snapshot.read':operation);
    let assigned=sessionPermissions?s.permissionSnapshot:undefined;
    if(sessionPermissions){
     const tool=resolveTool(req,route);
@@ -125,16 +126,26 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
      assigned=selected.snapshot;initialTool=tool;
     }
     if(!assigned.tools.includes(tool)||!assigned.operations.includes(permission))return fail();
+    if(essentialScope?.type==='custom-field-value'&&!assigned.operations.includes('catalog.reference.read'))return fail();
     assignedPolicy=structuredClone(assigned);
    }
    if(inventory&&[readInventoryScope,readInventoryGrant,readInventoryEvidence].some(f=>typeof f!=='function'))return fail('UNAVAILABLE');
    if(customer&&[readCustomerScope,readCustomerQueryPolicy].some(f=>typeof f!=='function'))return fail('UNAVAILABLE');
-   const mapped=structuredClone(await (customer?readCustomerScope:inventory?readInventoryScope:readScope)({employeeId:actor,context:structuredClone(ctx)}));
+   if(essentialScope&&(typeof readEssentialPolicy!=='function'||typeof (essentialScope.type==='customer'?readCustomerScope:readEssentialScope)!=='function'))return fail('UNAVAILABLE');
+   const map=essentialScope?(essentialScope.type==='customer'?readCustomerScope:readEssentialScope):customer?readCustomerScope:inventory?readInventoryScope:readScope;
+   const mapped=structuredClone(await map({employeeId:actor,context:structuredClone(ctx),...(essentialScope&&essentialScope.type!=='customer'?{route}: {})}));
    if(mapped===null||mapped===undefined)return fail('UNAVAILABLE');
    if(!exact(mapped,['site','scope'])||mapped.site!==ctx.site||!scope(mapped.scope)||mapped.scope.tenant!==ctx.tenant)return fail();
    const query={employeeId:actor,context:ctx,scope:mapped.scope,operation:permission,target:structuredClone(t)};
    let g;
-   if(lookupOps.has(route)||customer){
+   if(essentialScope){
+    const request={...query,route,readScope:structuredClone(essentialScope)};
+    const p=await readEssentialPolicy(structuredClone(request),structuredClone(assigned));
+    if(!exact(p,['grant','evaluateCandidate'])||typeof p.evaluateCandidate!=='function')return fail('UNAVAILABLE');
+    evaluateCandidate=p.evaluateCandidate;g=structuredClone(p.grant);
+    if(g==null)return fail('UNAVAILABLE');
+    if(!exact(g,[...Object.keys(request),'revision','allowed','restricted','visibility'])||!Object.keys(request).every(k=>equal(g[k],request[k]))||!literal(g.revision)||g.allowed!==true||g.restricted!==false||g.visibility!==essentialScope.mode)return fail();
+   }else if(lookupOps.has(route)||customer){
     const request={...query,route,...(specialOrdersSearch?{searchScope:structuredClone(searchScope)}:{})};
     if(requestBound){
      const evaluate=customer?readCustomerQueryPolicy:readQueryPolicy;
@@ -191,6 +202,17 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    }
    return true;
   }
+  function checkEssential(data,g){
+   const targets=essentialReadTargets(initialRoute,g.target,data);if(!targets)return fail();
+   for(const t of targets){
+    if(!assignedPolicy.operations.includes(t.operation))return fail();
+    const q={employeeId:g.employeeId,context:g.context,scope:g.scope,route:initialRoute,...t};
+    const a=structuredClone(evaluateCandidate(structuredClone(q)));
+    if(a==null)return fail('UNAVAILABLE');
+    if(!exact(a,[...Object.keys(q),'revision','allowed','restricted'])||!Object.keys(q).every(k=>equal(a[k],q[k]))||a.revision!==g.revision||a.allowed!==true||a.restricted!==false)return fail();
+   }
+   return true;
+  }
   // Additional exact related-resource decisions from the SAME session snapshot.
   // No remote policy reads, implicit reference traversal, or supplier write grants.
   function relatedProductPermits(data,g){
@@ -221,11 +243,12 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
    try{
     if(failure||request!==req)return fail();
     const descriptor=specialOrdersSearch?describeHcSearchScope(q?.operation,q?.input):null;
-    if(!(['product.read','inventory.read'].includes(q?.operation)?target(q.input):specialOrdersSearch?descriptor!==null:queryInput(q?.operation,q?.input)))return fail();
+    const essential=essentialReads?describeHcEssentialRead(q?.operation,q?.input):null;
+    if(!(['product.read','inventory.read'].includes(q?.operation)?target(q.input):specialOrdersSearch?descriptor!==null||essential!==null:queryInput(q?.operation,q?.input)))return fail();
     const phase=q.phase,t=structuredClone(q.input);
     if(phase==='before'){
      if(stage!=='new'||q.previous!==null)return fail();
-     initialRoute=q.operation;searchScope=descriptor;
+     initialRoute=q.operation;searchScope=descriptor;essentialScope=essential;
     }else if(q.operation!==initialRoute||!matches(q.previous)||!equal(t,initial.target))return fail();
     if(phase==='provider'&&(lookupOps.has(initialRoute)||!['before','provider'].includes(stage))||phase==='beforeAdmission'&&stage!==(lookupOps.has(initialRoute)?'before':'provider')||phase==='disclose'&&stage!=='projected'||!['before','provider','beforeAdmission','disclose'].includes(phase))return fail();
     const g=requestBound&&phase==='disclose'?initial:await current(t,initialRoute);if(!g)return null;
@@ -242,7 +265,7 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
       if(!requestBound&&!await current(t,initialRoute))return null;
      }else if(lookupOps.has(initialRoute)){
       if(p.revision!==g.scope.revision||p.complete!==approved.complete||typeof p.observedAt!=='string'||new Date(p.observedAt).toISOString()!==p.observedAt||!equal(p.data,approved)||!await checkCandidates(p.data,g))return fail();
-     }else if(initialRoute==='customer.search'){if(!equal(p,approved))return fail();}
+     }else if(initialRoute==='customer.search'||essentialScope){if(!equal(p,approved))return fail();}
      else if(!equal(p,approved)||!permits(p.data,t,g))return fail();
     }
     if(requestBound&&phase==='disclose'&&!await fence())return null;
@@ -267,6 +290,7 @@ export function createHcInstoreProductAuthority({enabled=false,session,readScope
      if(!exact(e,['verified','scope','projection'])||e.verified!==true||!equal(e.scope,g.scope)||!equal(e.projection,p)){fail();return false;}
      if(!requestBound&&!await current(initial.target,initialRoute))return false;
     }else if(initialRoute==='customer.search'){if(!checkCustomerCandidates(p.data,g))return false;}
+    else if(essentialScope){if(!checkEssential(p.data,g))return false;}
     else if(!permits(p.data,initial.target,g)||!relatedProductPermits(p.data,g)){fail();return false;}
     approved=p;if(requestBound&&!await fence())return false;stage='projected';return true;
    }catch{fail('UNAVAILABLE');return false;}
