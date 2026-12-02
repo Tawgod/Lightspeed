@@ -336,7 +336,7 @@ export function createJanuaryDiscordLinkProposal({readCurrent,readVerification,a
     try{
       require(exact(request,['proofRef'])&&linkId(request.proofRef));
       const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
-      require(a?.verified===true&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort));
+      require(a?.verified===true&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort)&&a.cohort.migrationState==='complete');
       async function inspect(){
         const proof=freeze(copy(await readVerification({proofRef:q.proofRef,authority:a}))),now=clock();
         require(proof?.verified===true&&proof.proofRef===q.proofRef&&proof.binding===a.binding&&sameScope(proof.scope,a.scope)&&['self','staff-order'].includes(proof.method)&&id(proof.customerId)&&discordId(proof.discordUserId)&&utc(proof.expiresAt)&&Date.parse(proof.expiresAt)>now&&linkId(proof.evidenceId));
@@ -365,7 +365,7 @@ export function createJanuaryDiscordRecipientResolver({readCurrent,authorize,fin
     try{
       require(exact(request,['customerId','orderId','eventId','purpose'])&&id(request.customerId)&&linkId(request.orderId)&&linkId(request.eventId)&&linkPurposes.includes(request.purpose));
       const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
-      require(a?.verified===true&&a.audience==='notification-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort));
+      require(a?.verified===true&&a.audience==='notification-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort)&&a.cohort.migrationState==='complete');
       async function resolve(){
         const s=freeze(copy(await readCurrent({scope:a.scope,customerId:q.customerId,orderId:q.orderId,eventId:q.eventId,purpose:q.purpose}))),i=discordSnapshot(s,a.scope,clock(),maxAgeMs),link=currentDiscordLink(i,q.customerId);
         require(sameDiscordCohort(a.cohort,s.cohort)&&link);
@@ -409,7 +409,7 @@ export function normalizeJanuaryDiscordSources({source,scope,fingerprint,now,max
   require(typeof fingerprint==='function'&&Number.isSafeInteger(now)&&Number.isSafeInteger(maxAgeMs)&&maxAgeMs>0&&maxAgeMs<=3600000);
   const s=freeze(copy(source));
   require(s?.verified===true&&s.complete===true&&sameScope(s.scope,scope)&&scope.environment==='test'&&text(s.sourceRevision)&&utc(s.observedAt)&&Date.parse(s.observedAt)<=now&&now-Date.parse(s.observedAt)<=maxAgeMs);
-  require(discordCohort(s.cohort));
+  require(discordCohort(s.cohort)&&s.cohort.migrationState==='complete');
   for(const k of ['customers','rmsMapRows','rmsProofs','stagingRows','reviewedAssociations','links','consents'])require(Array.isArray(s[k])&&s[k].length<=100000);
   const canonical=new Map(),byLs=new Map(),rmsRows=new Map(),rmsProofs=new Map(),reviewed=new Map(),staged=new Map(),rmsMappings=[];
   for(const c of s.customers){
@@ -457,7 +457,7 @@ export function createJanuaryDiscordOrderCustomerLookup({readCurrent,readInterac
     try{
       require(exact(request,['interactionRef','orderRef'])&&linkId(request.interactionRef)&&linkId(request.orderRef));
       const q=freeze(copy(request)),a=freeze(copy(await authorize({context,request:q,phase:'before'})));
-      require(a?.verified===true&&a.audience==='order-intake-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort)&&discordId(a.guildId));
+      require(a?.verified===true&&a.audience==='order-intake-service'&&text(a.binding)&&sameScope(a.scope,a.scope)&&a.scope.environment==='test'&&discordCohort(a.cohort)&&a.cohort.migrationState==='complete'&&discordId(a.guildId));
       async function inspect(){
         const now=clock(),p=freeze(copy(await readInteraction({interactionRef:q.interactionRef,authority:a})));
         require(p?.verified===true&&p.interactionRef===q.interactionRef&&p.orderRef===q.orderRef&&p.binding===a.binding&&sameScope(p.scope,a.scope)&&sameDiscordCohort(p.cohort,a.cohort)&&p.guildId===a.guildId&&discordId(p.discordUserId)&&p.bot===false&&utc(p.expiresAt)&&Date.parse(p.expiresAt)>now&&linkId(p.evidenceId));
