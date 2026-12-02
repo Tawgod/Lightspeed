@@ -1,0 +1,14 @@
+/* Shared Web V5 palette; scope every rule to owner page. No shell styles. */
+.hc-pm{font:15px system-ui,sans-serif;color:#14283e;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.hc-pm *{box-sizing:border-box}.hc-pm [hidden]{display:none!important}
+.hc-pm .toolbar,.hc-pm .searchbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px;background:#e6f0fb;border-bottom:1px solid #ccdced}
+.hc-pm button,.hc-pm input,.hc-pm select{font:inherit;padding:7px;border:1px solid #ccdced;border-radius:7px;color:#14283e;background:white;max-width:100%;min-width:0}
+.hc-pm button{cursor:pointer}.hc-pm button:disabled{cursor:not-allowed;opacity:.6}.hc-pm button.primary{background:#1856a2;color:white}
+.hc-pm :focus-visible{outline:2px solid #3489e9;outline-offset:2px}
+.hc-pm .workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:12px;margin-top:12px;min-width:0}
+.hc-pm .grid-section,.hc-pm aside{min-width:0;border:1px solid #ccdced;border-radius:12px;background:white;overflow:hidden}
+.hc-pm .table-wrap{overflow:auto;max-width:100%;max-height:65vh;min-height:220px}
+.hc-pm table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}.hc-pm th,.hc-pm td{padding:9px;border-bottom:1px solid #ccdced;text-align:left;max-width:360px;overflow:hidden;text-overflow:ellipsis}.hc-pm th{position:sticky;top:0;background:#e6f0fb;color:#102b48}.hc-pm tr.selected{background:#e6f0fb}
+.hc-pm .panel-title{padding:12px;background:#e6f0fb;border-bottom:1px solid #ccdced}.hc-pm .panel-content{padding:12px}.hc-pm .detail-row{display:grid;grid-template-columns:minmax(80px,1fr) minmax(0,1.3fr);gap:8px;padding:6px 0;border-bottom:1px solid #ccdced}.hc-pm .stack{display:grid;gap:8px}.hc-pm .detail-section{margin-top:16px}.hc-pm h3{font-size:18px;color:#102b48;margin:6px 0}.hc-pm .search-input{min-width:0;flex:1}.hc-pm .search-input input{width:100%}
+@media(max-width:900px){.hc-pm .workspace{grid-template-columns:minmax(0,1fr)}.hc-pm .table-wrap{max-height:55vh}}
+.hc-pm #alphaColumns{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0}.hc-pm #alphaColumns label{display:flex;align-items:center;gap:4px}.hc-pm #alphaReferenceResult{max-height:260px;overflow:auto;overflow-wrap:anywhere}

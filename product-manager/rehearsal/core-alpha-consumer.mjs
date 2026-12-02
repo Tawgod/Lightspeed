@@ -17,7 +17,13 @@ function candidates(b,kind){const d=b.data;if(!d||!statuses.has(d.status)||d.com
 function money(v){if(v==null)return null;if(!decimal(v.amount)||!/^[A-Z]{3}$/.test(v.currency)||!literal(v.basis))throw Error('INVALID_MONEY');return {amount:v.amount,currency:v.currency,basis:v.basis};}
 function product(b,t){const d=b.data;if(!member(d)||!same(d,t))throw Error('TARGET_MISMATCH');const out={productId:d.productId,variantId:d.variantId,revision:b.revision,complete:b.complete,observedAt:b.observedAt};for(const k of ['name','sku','description','categoryId','brandId'])if(Object.hasOwn(d,k)){if(d[k]!==null&&typeof d[k]!=='string')throw Error('INVALID_PRODUCT');out[k]=d[k];}for(const k of ['retail','wholesale'])if(Object.hasOwn(d,k))out[k]=money(d[k]);if(Object.hasOwn(d,'identifiers')){if(!Array.isArray(d.identifiers)||d.identifiers.some(x=>!x||!namespaces.has(x.kind)||!literal(x.value)))throw Error('INVALID_IDENTIFIERS');out.identifiers=d.identifiers.map(x=>({kind:x.kind,value:x.value}));}if(Object.hasOwn(d,'supplierLinks')){if(!Array.isArray(d.supplierLinks)||d.supplierLinks.some(x=>!id(x?.supplierId)))throw Error('INVALID_SUPPLIERS');out.supplierLinks=d.supplierLinks.map(x=>({supplierId:x.supplierId,...(typeof x.supplierCode==='string'?{supplierCode:x.supplierCode}:{}),...(Object.hasOwn(x,'cost')?{cost:money(x.cost)}:{})}));}if(Object.hasOwn(d,'tagIds')){if(!Array.isArray(d.tagIds)||!d.tagIds.every(id))throw Error('INVALID_TAGS');out.tagIds=[...d.tagIds];}return out;}
 export function createCoreAlphaConsumer({get,environment}={}){
- if(typeof get!=='function'||environment!=='test')throw Error('APPROVED_TEST_PORT_REQUIRED');
+ if(environment!=='test')throw Error('APPROVED_TEST_PORT_REQUIRED');
+ return createProductManagerReadConsumer({get});
+}
+// Host injects an already protected shared GET port. This does not establish
+// authorization, session admission, actual source coverage or write capability.
+export function createProductManagerReadConsumer({get}={}){
+ if(typeof get!=='function')throw Error('PROTECTED_READ_PORT_REQUIRED');
  let generation=0,search=null,selected=null,draft=null;
  const clear=()=>{generation++;search=selected=draft=null;};
  async function read(p,epoch){const b=envelope(await get(p));if(epoch!==generation)throw Error('STALE_REQUEST');return b;}
@@ -51,5 +57,5 @@ export function createCoreAlphaConsumer({get,environment}={}){
   }catch(e){if(epoch===generation)clear();throw e;}
  }
  function stage(field,value){if(!selected||!selected.complete||!['retail','wholesale'].includes(field)||!/^\d{1,12}(?:\.\d{1,2})?$/.test(value)||typeof value!=='string'||!selected[field]||!decimal(selected[field].amount))throw Error('PREVIEW_NOT_AVAILABLE');const old=selected[field];if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(old.amount))throw Error('UNSUPPORTED_MONEY_PRECISION');const cents=x=>{let [a,b='']=x.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};if(cents(value)===cents(old.amount))throw Error('NO_CHANGE');draft={status:'PREVIEW_ONLY',executionEnabled:false,capability:'UNVERIFIED',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:selected.variantId,revision:selected.revision,field,original:clone(old),proposed:{...old,amount:value},restoration:{amount:old.amount,requiresSeparateApproval:true},...(field==='wholesale'?{supplierBinding:'UNVERIFIED'}:{})};return clone(draft);}
- return Object.freeze({lookup,select,references,customFields,revalidate,stage,review:()=>clone(draft),undo:()=>{if(!selected){clear();return;}draft=null;},clear});
+ return Object.freeze({lookup,select,references,customFields,revalidate,stage,currentDetail:()=>clone(selected),review:()=>clone(draft),undo:()=>{if(!selected){clear();return;}draft=null;},clear});
 }
