@@ -32,3 +32,20 @@ test('stale response ignored and invalid input not sent',async()=>{
  const pending=lookup.search('slow');assert.equal((await lookup.search('new')).status,'NO_MATCH');release(envelope('EXACT_UNIQUE',[a]));assert.equal(await pending,null);
  assert.equal((await lookup.search('x',{supplierId:'supplier'})).status,'INVALID');assert.equal(calls,2);
 });
+
+test('on-demand detail preserves permitted values and exact identity',async()=>{
+ const calls=[];const lookup=createPublicScannerLookup({request:async(op,q)=>{calls.push([op,q]);return op==='product.read'?{...envelope('VERIFIED_SELECTION',[a]),data:{productId:'p1',variantId:null,sku:'0001',retail:{amount:'12.50',currency:'USD',basis:'EXCLUDING_TAX'},identifiers:[{kind:'CUSTOM',value:'0001'}],secret:'not projected'}}:envelope(op==='catalog.lookup'?'EXACT_UNIQUE':'VERIFIED_SELECTION',[a])}});
+ assert.equal((await lookup.details()).status,'NOT_SELECTED');assert.equal(calls.length,0);
+ await lookup.search('0001');assert.equal(calls.length,2);
+ const d=await lookup.details();assert.equal(d.status,'DETAIL');assert.equal(d.fields.sku,'0001');assert.equal(d.fields.retail.amount,'12.50');assert.equal(d.fields.wholesale,undefined);assert.equal(d.fields.secret,undefined);assert.deepEqual(calls[2],['product.read',{productId:'p1',variantId:''}]);
+});
+test('detail denies wrong target, stale revision and forbidden response',async()=>{
+ for(const response of [{...envelope('VERIFIED_SELECTION',[a]),data:{productId:'p1',variantId:'blue'}},{...envelope('VERIFIED_SELECTION',[a],'r2'),data:a},{version:'hc.alpha.read/1',readOnly:true,error:{code:'FORBIDDEN'}}]){
+ const lookup=createPublicScannerLookup({request:async op=>op==='product.read'?response:envelope(op==='catalog.lookup'?'EXACT_UNIQUE':'VERIFIED_SELECTION',[a])});
+ await lookup.search('0001');assert.equal((await lookup.details()).status,response.error?'DENIED':'INCOMPLETE');
+ }
+});
+test('detail response after reset ignored',async()=>{
+ let release;const lookup=createPublicScannerLookup({request:async op=>op==='product.read'?new Promise(r=>release=r):envelope(op==='catalog.lookup'?'EXACT_UNIQUE':'VERIFIED_SELECTION',[a])});
+ await lookup.search('0001');const pending=lookup.details();lookup.reset();release({...envelope('VERIFIED_SELECTION',[a]),data:a});assert.equal(await pending,null);
+});
