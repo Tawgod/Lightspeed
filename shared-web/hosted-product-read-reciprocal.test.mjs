@@ -5,11 +5,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {request} from 'node:http';
 import {startDevelopmentPinFixture} from '../.timeclock-source/timeclock/management/development-pin-fixture.mjs';
-import {DatabaseSync} from 'node:sqlite';
+import pg from 'pg';
 import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
 import {createHcInstoreTimeclockClient} from '../.security-source/services/security/hcInstoreTimeclockClient.mjs';
-import {createHcContinuousSessionSqlite} from '../.security-source/services/security/hcContinuousSessionSqlite.mjs';
+import {createHcContinuousSessionPg,initializeHcContinuousSessionPgFixture} from '../.security-source/services/security/hcContinuousSessionPg.mjs';
 import {launchHostedProductReadProcess} from './hosted-product-read-process.mjs';
 import {selectHcToolPolicySnapshot} from '../.security-source/services/security/hcToolPolicySnapshot.mjs';
 import {createHcInstoreProductAuthority} from '../.security-source/services/security/hcInstoreProductAuthority.mjs';
@@ -33,7 +33,7 @@ const routes=['/categories','/brands','/tags','/suppliers','/catalog/custom-fiel
 const ops=['catalog.product.read','catalog.reference.read'];
 const role=(reference,identifierKinds)=>({operations:reference?ops:[ops[0]],policy:{reference,identifierKinds,ids:['P','CAT','BR','TAG','SUP','D1'],fields:['productId','variantId','name','retail']}});
 const assigned=toolPolicies=>({revision:'p1',tools:Object.keys(toolPolicies),operations:[...new Set(Object.values(toolPolicies).flatMap(v=>v.operations))],policy:{toolPolicies}});
-test('R1/R2 private shared PIN login and real protected product/reference HTTP, incremental release',async t=>{
+test('R1/R2 private shared PIN login and real protected product HTTP, narrow release through real disposable PG',async t=>{
  const now=Date.now(),at=new Date(now-1000).toISOString(),expiresAt=new Date(now+120000).toISOString(),paths=[];
  let current=true,admitted=true,commissioned=true,lifecycle,host,fixture,withdrawAfter=false;
  const row={id:'REMOTE-P',name:'Fixture kit',sku:'0003',product_codes:[{type:'UPC',code:'0001'},{type:'CUSTOM',code:'0002'}]};
@@ -63,13 +63,17 @@ test('R1/R2 private shared PIN login and real protected product/reference HTTP, 
  const environment={RAILWAY_PROJECT_ID:deployment.projectId,RAILWAY_ENVIRONMENT_ID:deployment.environmentId,PORT:String(port)};
  let sessionClosed=false;
  const ports={verifyCommissioning:()=>commissioned,admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null,openSessionDependencies:async()=>{
+   const u=new URL(process.env.HC_TEST_DATABASE_URL);
+   if(!['postgres:','postgresql:'].includes(u.protocol)||!['127.0.0.1','localhost'].includes(u.hostname)||u.pathname!=='/hc_test'||u.username!=='hc_test'||u.search||u.hash)throw Error('Explicit local disposable hc_test required');
+   const schema='hc_session_fixture_'+randomBytes(16).toString('hex');
    const identityFixture=await startDevelopmentPinFixture({enabled:true,environment:'test',createIdentityClient:createHcInstoreTimeclockClient});
-   const db=new DatabaseSync(':memory:');
-   const close=async()=>{if(sessionClosed)return;sessionClosed=true;try{db.close()}finally{await identityFixture.close()}};
+   const pool=new pg.Pool({connectionString:u.href,max:4});
+   const close=async()=>{if(sessionClosed)return;sessionClosed=true;try{await pool.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE')}finally{try{await pool.end()}finally{await identityFixture.close()}}};
    try{
-    const storage=createHcContinuousSessionSqlite({db,tenant:scope.tenant,environment:'test',isCurrent:()=>!sessionClosed,initialize:true});
+    await initializeHcContinuousSessionPgFixture({pool,schema,tenant:scope.tenant,environment:'test'});
+    const storage=createHcContinuousSessionPg({pool,schema,tenant:scope.tenant,environment:'test',isCurrent:()=>!sessionClosed});
     const states=new Map();let permissionLoads=0;
-    for(const profile of identityFixture.profiles){const state={employeeId:profile.employeeId,expectedVersion:0,status:profile.active?'ACTIVE':'INACTIVE',employmentGeneration:randomBytes(16).toString('hex'),permissionSnapshot:policies[profile.employeeId]??assigned({})};assert.ok(storage.publishState(state));states.set(profile.employeeId,{...state,expectedVersion:1})}
+    for(const profile of identityFixture.profiles){const state={employeeId:profile.employeeId,expectedVersion:0,status:profile.active?'ACTIVE':'INACTIVE',employmentGeneration:randomBytes(16).toString('hex'),permissionSnapshot:policies[profile.employeeId]??assigned({})};assert.ok(await storage.publishState(state));states.set(profile.employeeId,{...state,expectedVersion:1})}
     fixture={fixturePin:identityFixture.fixturePin,metrics:()=>({...identityFixture.metrics(),permissionLoads}),withdrawEmployee:id=>{const prior=states.get(id);return !!prior&&storage.publishState({...prior,status:'INACTIVE',employmentGeneration:randomBytes(16).toString('hex')})}};
     return {identity:identityFixture.identity,store:storage.store,continuousSession:{...storage.continuousSession,loadPermissions:q=>{permissionLoads++;return storage.continuousSession.loadPermissions(q)}},admitLogin:()=>true,readAdmittedProfiles:()=>({verified:true,revision:'fixture-roster',profiles:structuredClone(identityFixture.profiles)}),close};
    }catch(e){await close();throw e}
@@ -99,7 +103,7 @@ test('R1/R2 private shared PIN login and real protected product/reference HTTP, 
  const before=paths.length;assert.equal((await call(scanner+'/categories',{cookie})).status,404);assert.equal(paths.length,before);assert.equal((await call(product+'/categories',{cookie,method:'POST'})).status,405);
  assert.deepEqual(fixture.metrics(),{pinReads:1,statusReads:0,limiterWrites:1,permissionLoads:1});
  withdrawAfter=true;assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,503);withdrawAfter=false;current=true;
- assert.equal(fixture.withdrawEmployee('91001'),true);assert.equal((await call(product+'/catalog/lookup?value=0001',{cookie})).status,401);
+ assert.equal(await fixture.withdrawEmployee('91001'),true);assert.equal((await call(product+'/catalog/lookup?value=0001',{cookie})).status,401);
  t.diagnostic('R1_R2 '+JSON.stringify({metrics:fixture.metrics(),providerGets:paths.length,referenceRoutesReleased:0}));
 });
 
