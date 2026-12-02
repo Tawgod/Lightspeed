@@ -2,7 +2,7 @@ name: Core Alpha inventory journal native PG
 on:
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125]
-    paths: ['.github/workflows/hc-core-alpha-journal-native.yml','tests/alpha-inventory-journal-m10.test.mjs','services/lightspeed/sharedWriter.mjs','services/lightspeed/sharedCatalogWriter.mjs','tests/shared-writer.test.mjs','tests/shared-writer-m12-pg.test.mjs','services/lightspeed/catalogRestorationReader.mjs']
+    paths: ['.github/workflows/hc-core-alpha-journal-native.yml','tests/alpha-inventory-journal-m10.test.mjs','services/lightspeed/sharedWriter.mjs','services/lightspeed/sharedCatalogWriter.mjs','tests/shared-writer.test.mjs','tests/shared-writer-m12-pg.test.mjs','services/lightspeed/catalogRestorationReader.mjs','services/lightspeed/inventoryJournalPorts.mjs','services/lightspeed/postgresCatalogOriginals.mjs','db/shared_writer_remote_ledger.sql']
 permissions:
   contents: read
 jobs:
@@ -89,4 +89,5 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
       - name: Focused shared writer and M12 disposable PG
         run: node --test tests/shared-writer.test.mjs tests/shared-writer-m12-pg.test.mjs
-
+      - name: Focused durable count journal consumer and reopen
+        run: node --test tests/alpha-inventory-journal-m10.test.mjs
