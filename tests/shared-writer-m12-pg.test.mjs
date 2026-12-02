@@ -49,13 +49,14 @@ import {createCatalogRestorationReaderM12} from '../.restoration-catalog-source/
 import {bindHcTransactionSessionGuard} from '../.transaction-security-source/tests/fixtures/hcTransactionSessionGuard.mjs';
 import {createHcInstoreSession} from '../.transaction-security-source/services/security/hcInstoreSession.mjs';
 import {createSharedWriter} from '../services/lightspeed/sharedWriter.mjs';
+import {createPostgresCatalogOriginals} from '../services/lightspeed/postgresCatalogOriginals.mjs';
 import {createPostgresRemoteWriterStore} from '../services/lightspeed/postgresRemoteWriterStore.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
 const context=Object.freeze({});
 const P1='a0000000-0000-4000-8000-000000000001',P2='a0000000-0000-4000-8000-000000000002';
-function rig(f,inputs,{lose=false,durable=false,transactionGuard=false}={}){
+function rig(f,inputs,{lose=false,durable=false,transactionGuard=false,persistentOriginals=false}={}){
  const originals=new Map(),states=new Map(),permissions=new Map(),byDigest=new Map(),ack=new Map(),events=new Map(),rows=new Map();
  let writes=0,gets=0,guard=null,withdraw=()=>{};
  for(const {req,snapshot,providerId} of inputs){
@@ -66,7 +67,8 @@ function rig(f,inputs,{lose=false,durable=false,transactionGuard=false}={}){
   if(d.execution.predecessor!==null&&!rows.has(providerId))rows.set(providerId,{id:providerId,name:snapshot.products[0].values.name,sku:snapshot.products[0].values.sku,price_excluding_tax:Number(snapshot.products[0].values.retail??'0'),version:d.execution.predecessor});
  }
  const clock=()=>now;const authOptions={security,clock,readPolicyVersion:async()=> 'v1',decide:q=>transactionGuard?(guard?guard.decide(q):{allowed:false}):byDigest.get(q.executionDigest)?.decide(q)};
- const readOriginal=({key})=>originals.get(key);
+ const originalPort=()=>createPostgresCatalogOriginals({pool:f.pool,schema:f.schema,tenant,clock,authorize:q=>q.actor?.id===actor.id});
+ const readOriginal=persistentOriginals?async q=>originalPort().readOriginal(q):({key})=>originals.get(key);
  const readFresh=({key})=>{const original=originals.get(key);if(!durable)return original.evidence;const req=original.request,row=rows.get(states.get(key));return evidence(row?existing(req.target,{name:row.name,sku:row.sku,retail:Number(row.price_excluding_tax).toFixed(2)},row.version):empty())};
  const adapter=createSharedCatalogWriter({m12:{tenant,resolveActor:ctx=>ctx===context?actor:null,readOriginal,readFresh,clock,authorizationOptions:authOptions,store:f.store},vendor:{enabled:true,connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
   const path=new URL(url).pathname;
@@ -101,7 +103,8 @@ function rig(f,inputs,{lose=false,durable=false,transactionGuard=false}={}){
   const req={},login=await session.login(req,{employeeId:actor.id,pin:'1234'});assert.equal(login.status,'AUTHENTICATED');
   guard=await bindHcTransactionSessionGuard({enabled:true,environment:'test',session,request:req,token:login.token,resolveTool:()=> 'products',readReviewedIntent:()=>intent,verifyIntent:()=>true,decide:q=>byDigest.get(q.executionDigest)?.decide(q)});withdraw=()=>{admitted=false};return {bound:!!guard,pin,loads};
  }
- return {bind,withdraw:()=>withdraw(),readRestoration,writer,q:requestId=>({context,domain:'catalog',requestId}),counts:()=>({writes,gets}),rows,permissions};
+ async function persist(){for(const original of originals.values())assert.equal((await originalPort().stage({context,actor,original})).state,'verified')}
+ return {bind,persist,withdraw:()=>withdraw(),readRestoration,writer,q:requestId=>({context,domain:'catalog',requestId}),counts:()=>({writes,gets}),rows,permissions};
 }
 const update={req:request(target(),{retail:'12.50'},a),snapshot:existing(target(),{name:'Kit',sku:'0007',retail:'10.00'}),providerId:P1};
 const creation={req:request(target('P2'),{name:'New',sku:'0010'},b),snapshot:empty(),providerId:P2};
@@ -138,7 +141,7 @@ test('operational ledger candidate: verified successor restoration through M12, 
  assert.deepEqual(restorationPlan.request.desired,{retail:'10.00'});assert.equal(restorationPlan.approvalRequired,true);
  assert.throws(()=>deriveCatalogRestoration({tenant,actor,original,receipt:{...receipt,revision:'wrong'},currentEvidence,requestId:'request-003'}));
  const restoration={req:restorationPlan.request,snapshot:currentEvidence.snapshot,providerId:P1};
- const h=rig(f,[update,restoration],{durable:true});const a1=await h.writer.execute(h.q(a));assert.equal(a1.state,'verified');
+ const h=rig(f,[update,restoration],{durable:true,persistentOriginals:true});await h.persist();const a1=await h.writer.execute(h.q(a));assert.equal(a1.state,'verified');
  const persisted=(await f.pool.query('SELECT * FROM '+f.schema+'.commands WHERE key=$1',[a])).rows[0];assert.equal(persisted.acknowledgement.providerId,P1);
  // Recreated store instance independently reads the same durable command receipt.
  const old=await f.make().lookup({tenant,key:a,digest:persisted.digest,approvalDigest:persisted.approval_digest});assert.equal(old.receipt.revision,'vendor-rev-1');
@@ -168,4 +171,16 @@ test('released Security session guard and existing M12 agree on name-only edit; 
  const n={req:request(target(),{name:'Renamed'},a),snapshot:update.snapshot,providerId:P1};
  const h=rig(f,[n],{durable:true,transactionGuard:true});assert.deepEqual(await h.bind(a),{bound:true,pin:1,loads:1});assert.equal((await h.writer.execute(h.q(a))).state,'verified');assert.equal(h.rows.get(P1).name,'Renamed');h.withdraw();assert.equal((await h.writer.execute(h.q(a))).state,'undisclosed');assert.equal(h.counts().writes,1);
  const blocked=rig(f,[{...update,req:{...update.req,requestId:b}}],{durable:true,transactionGuard:true});assert.deepEqual(await blocked.bind(b),{bound:false,pin:1,loads:1});assert.equal((await blocked.writer.execute(blocked.q(b))).state,'undisclosed');assert.equal(blocked.counts().writes,0);
+}));
+
+test('R3 immutable admitted original records persist across new port instances, exact key conflict and actor denial',()=>withOperationalLedger(async f=>{
+ const clock=()=>now,createPort=()=>createPostgresCatalogOriginals({pool:f.pool,schema:f.schema,tenant,clock,authorize:q=>q.actor.id===actor.id});
+ const e=evidence(update.snapshot),d=deriveCatalogIntentM12({tenant,actor,request:update.req,evidence:e});
+ const original={request:update.req,evidence:e,actor,approval:{reference:'review-fixture',executionDigest:hash(d.execution),reviewerId:'employee-reviewer',expiresAt:2100000}};
+ const p=createPort(),r=await p.stage({context,actor,original});assert.equal(r.state,'verified');assert.equal((await p.stage({context,actor,original})).state,'verified');
+ const fresh=createPort();assert.deepEqual(await fresh.readOriginal({tenant,key:a,actor}),original);
+ const changed=structuredClone(original);changed.approval.reference='changed-review';assert.equal((await fresh.stage({context,actor,original:changed})).state,'conflict');
+ assert.equal(await fresh.readOriginal({tenant,key:a,actor:{...actor,id:'91002'}}),null);assert.equal(await fresh.readOriginal({tenant:'wrong',key:a,actor}),null);
+ await assert.rejects(f.pool.query('DELETE FROM '+f.schema+'.catalog_originals'));
+ const stored=await f.pool.query('SELECT count(*)::int AS n FROM '+f.schema+'.catalog_originals');assert.equal(stored.rows[0].n,1);
 }));
