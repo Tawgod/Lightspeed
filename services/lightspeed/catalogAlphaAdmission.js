@@ -2,6 +2,7 @@
 // Test-only: no provider client, policy evaluator, or manifest issuance.
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
+import {validateCatalogMatchText} from './catalogJanuaryLookup.js';
 const baseKeys=['tenant','environment','location','sourceRef'];
 const coverageKeys=['CUSTOM','UPC','EAN','ISBN','ITF','JAN','STORE_TAG','SKU','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','NAME','TARGET'];
 const literal=x=>typeof x==='string'&&x.length<=256&&x.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(x);
@@ -50,6 +51,7 @@ export function createCatalogAlphaAdmission({scope,readCurrentEvidence,clock=Dat
   const map=new Map(),targets=new Set();
   for(const member of m.members){
    need(member?.verified===true&&id(member.providerId)&&id(member.productId)&&(member.variantId===null||id(member.variantId))&&literal(member.name)&&typeof member.active==='boolean'&&digest(member.collectionDigest)&&Array.isArray(member.supplementalIdentifiers)&&!map.has(member.providerId));
+   need(member.matchText===undefined||validateCatalogMatchText(member.matchText));
    const target=JSON.stringify([member.productId,member.variantId]);need(!targets.has(target));targets.add(target);
    // Hash each manifest member too, including normalized field evidence; a
    // changed member under the same evidenceId cannot pass confirmation.
@@ -61,7 +63,7 @@ export function createCatalogAlphaAdmission({scope,readCurrentEvidence,clock=Dat
    const member=map.get(row?.id);need(member&&!seen.has(row.id)&&catalogEvidenceDigest(row)===member.collectionDigest);seen.add(row.id);
    const d=byDetail.get(row.id),proof=member.detail;let detail=null;
    if(d){need(proof?.verified===true&&digest(proof.rowDigest)&&catalogEvidenceDigest(d.data)===proof.rowDigest&&['legacy','2026-10'].includes(proof.format)&&proof.fields&&proof.references);detail={verified:true,observation:d,format:proof.format,fields:proof.fields,references:proof.references}}
-   members.push({verified:true,providerId:member.providerId,productId:member.productId,variantId:member.variantId,name:member.name,active:member.active,supplementalIdentifiers:member.supplementalIdentifiers,detail});
+   members.push({verified:true,providerId:member.providerId,productId:member.productId,variantId:member.variantId,name:member.name,active:member.active,supplementalIdentifiers:member.supplementalIdentifiers,...(member.matchText===undefined?{}:{matchText:member.matchText}),detail});
    fingerprints.push([row.id,catalogEvidenceDigest(member)]);
   }
   // Keep one compact token over the evidence header + sorted member digests.
