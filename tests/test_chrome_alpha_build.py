@@ -53,7 +53,7 @@ class ChromeBuildTest(unittest.TestCase):
                 "files": {p: self.git("rev-parse", revision + ":extension/" + p) for p in files},
                 "reviewedBridgeFiles": sorted(files-builder.BASE_FILES), "integrations": ["settings"],
                 "excluded": ["legacy.js"], "releaseQueueRevision": "a"*40, "reviewRecord": "fictional-test-only",
-                "browserAcceptance": True, "approvedForTestDownload": True}
+                "browserAcceptance": True, "approvedForTestDownload": True, "testedBrowser": "fictional browser record"}
 
     def test_check_uses_committed_inventory_without_archive(self):
         self.write("alpha-popup.mjs", "uncommitted working tree change")
@@ -72,12 +72,15 @@ class ChromeBuildTest(unittest.TestCase):
             self.assertIsNone(z.testzip())
         meta = json.loads((self.root / "one" / (first["filename"] + ".json")).read_text())
         self.assertEqual(meta["version"], "0.4.0")
+        self.assertEqual(meta["releaseId"], "0.4.0-" + self.plan["sourceRevision"][:12])
+        self.assertEqual(meta["compatibility"]["minimumChrome"], 106)
+        self.assertEqual(meta["distributionDecision"], "approved-test-download-only")
         self.assertEqual(meta["sourceRevision"], self.plan["sourceRevision"])
         with self.assertRaises(FileExistsError):
             builder.build(self.repo, self.plan, self.root / "one", False)
 
     def test_gate_and_manifest_version_fail_closed(self):
-        for change in ({"approvedForTestDownload": False}, {"browserAcceptance": False}, {"releaseQueueRevision": ""}):
+        for change in ({"approvedForTestDownload": False}, {"browserAcceptance": False}, {"releaseQueueRevision": ""}, {"testedBrowser": ""}):
             with self.assertRaises(ValueError):
                 builder.build(self.repo, {**self.plan, **change}, self.root / "out", False)
         self.manifest["version"] = "0.3.23"
