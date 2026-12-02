@@ -169,7 +169,7 @@ def run_timeclock(browser, prefix, public_origin):
             frame=page.frame_locator('iframe')
             assert frame.get_by_role('heading',name='Attendance records',exact=True).is_visible()
             frame.get_by_role('button',name='+ Add entry').click()
-            frame.get_by_label('Reason (required)').fill('Fictional browser added entry')
+            frame.locator('[data-tc=editor]').get_by_label('Reason (required)').fill('Fictional browser added entry')
             frame.get_by_role('button',name='Review entry',exact=True).click()
             assert frame.get_by_role('button',name='Save entry',exact=True).is_enabled()
             frame.get_by_role('button',name='Save entry',exact=True).click()

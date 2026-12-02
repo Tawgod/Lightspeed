@@ -26,9 +26,12 @@ def run(browser,prefix):
             nav=page.get_by_role('navigation')
             nav.get_by_role('link',name='Product Manager',exact=True).click()
             f=page.frame_locator('iframe')
-            expect(f.locator('#tableBody tr').first).to_be_visible()
-            f.locator('#search').fill('DEMO-SOURCE-001')
-            expect(f.locator('#tableBody')).to_contain_text('Demo source product 1')
+            first=f.locator('#tableBody tr[data-sku]').first
+            expect(first).to_be_visible()
+            sku=first.get_attribute('data-sku')
+            assert sku
+            f.locator('#search').fill(sku)
+            expect(f.locator('#tableBody tr[data-sku]').first).to_have_attribute('data-sku',sku)
             f.locator('#userSelect').select_option('Taylor')
             expect(f.locator('#bulkBtn')).to_be_disabled()
             nav.get_by_role('link',name='Special Orders',exact=True).click()
