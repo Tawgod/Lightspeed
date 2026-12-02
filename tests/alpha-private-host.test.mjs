@@ -45,7 +45,7 @@ test('R1/R2 private shared PIN login and real protected product/reference HTTP, 
  const provider=createV10JanuaryReadProvider({transport:createLightspeedTransport({...providerOptions,mutationsAllowed:false,readRetries:0}),scope});
  const pointer=createCatalogAlphaManifestPointer({scope,invalidateSource:()=>lifecycle.invalidate(),maxEvents:10,maxRows:10,maxNodes:1000,maxBytes:65536,maxAgeMs:60000});
  lifecycle=createCatalogAlphaLifecycle({scope,provider,readReviewedManifest:pointer.readReviewedManifest,maxRows:10,maxDetails:2,maxConcurrent:2,maxAgeMs:60000});
- assert.equal(pointer.applyEvent({verified:true,scope,sequence:1,kind:'PUBLISH',manifest}).status,'PUBLISHED');assert.equal((await lifecycle.refresh()).status,'PUBLISHED');
+ assert.equal(pointer.applyEvent(freeze({verified:true,scope,sequence:1,kind:'PUBLISH',manifest})).status,'PUBLISHED');assert.equal((await lifecycle.refresh()).status,'PUBLISHED');
  const currentScope=lifecycle.currentScope(),proofs=new Map(refOps.map((op,i)=>{const input=i===5?{id:'P',variantId:null}:{},providerInput=i===5?{id:'REMOTE-P',variantId:null}:{},r=records[i];return [op,freeze({verified:true,operation:op,input,scope:currentScope,providerInput,rawDigest:hash(r.raw),attemptedPathDigests:[hash(r.path)],evidenceId:'reference-'+i,observedAt:at,expiresAt,complete:true,data:r.data})]}));
  const bindings=createAlphaPrivateBindings({origin:'https://private.example.invalid',basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null});
  const policies={'91001':assigned({products:role(true,kinds),scanner:role(false,['UPC']),count:role(false,kinds)}),'91003':assigned({scanner:role(false,['UPC'])})};
