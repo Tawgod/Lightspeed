@@ -18,19 +18,22 @@ function operations(intent){
  const es=intent.executionEffects,ops=new Set(es.map(e=>e.operation));
  if(productKinds.includes(intent.kind)){
   const base='catalog.product.'+(intent.kind==='create'?'create':'update');
-  if(!es.every(e=>e.resourceType==='product'&&Object.hasOwn(fields,e.field)))return null;
+  if(!es.every(e=>e.resourceType==='product'&&Object.hasOwn(fields,e.field)&&Array.isArray(e.relationships)&&(intent.kind==='create'?e.revision===null&&!e.relationships.some(r=>r?.type==='variant'):label(e.revision))))return null;
   for(const e of es){
-   const need=[base,base+'.approve',base+'.execute',...(fields[e.field]?[fields[e.field]]:[]),...(intent.kind==='bulk'?['catalog.product.bulk.edit']:[])];
+   const need=[base,base+'.approve',base+'.execute',...(fields[e.field]?[fields[e.field]]:[])];
    if(!need.includes(e.operation))return null;
    const same=es.filter(x=>equal({...x,operation:null},{...e,operation:null}));
    if(!need.every(op=>same.some(x=>x.operation===op)))return null;
   }
-  if(intent.kind==='bulk')ops.add('catalog.product.bulk.edit');
+  if(intent.kind==='bulk'){
+   if(!exact(intent.batch,['batchId','digest'])||!label(intent.batch.batchId)||!/^[a-f0-9]{64}$/.test(intent.batch.digest))return null;
+   ops.add('catalog.product.bulk.edit');
+  }else if(intent.batch!==null)return null;
   if(intent.kind==='restore'&&!label(intent.restoreReference))return null;
   if(intent.kind!=='restore'&&intent.restoreReference!==null)return null;
  }else{
   const op={countCreate:'inventory.count.session.create',countObserve:'inventory.count.observe',countCorrect:'inventory.count.correct',countClose:'inventory.count.session.close',stockApply:'inventory.count.finalize'}[intent.kind];
-  if(!op||intent.restoreReference!==null||!es.every(e=>e.operation===op))return null;
+  if(!op||intent.restoreReference!==null||intent.batch!==null||!es.every(e=>e.operation===op))return null;
   if(intent.kind==='stockApply'&&!es.every(e=>e.resourceType==='product'&&e.field==='quantity'&&e.quantity!==null&&e.revision!==null))return null;
  }
  return [...ops];
@@ -42,7 +45,7 @@ export async function bindHcTransactionSessionGuard({enabled=false,environment,s
   const tool=await resolveTool(request),chosen=selectHcToolPolicySnapshot(lease.permissionSnapshot,tool);if(chosen.status!=='SELECTED')return null;
   const selected=chosen.snapshot,actor=lease.employee.id,scope=structuredClone(lease.scope);
   const intent=structuredClone(await readReviewedIntent({employeeId:actor,scope,tool}));
-  if(!exact(intent,['kind','restoreReference','evidenceRef','executionDigest','approvalId','executionEffects','readEffects','inspectEffects'])||!label(intent.evidenceRef)||!label(intent.approvalId)||!(/^[a-f0-9]{64}$/).test(intent.executionDigest))return null;
+  if(!exact(intent,['kind','batch','restoreReference','evidenceRef','executionDigest','approvalId','executionEffects','readEffects','inspectEffects'])||!label(intent.evidenceRef)||!label(intent.approvalId)||!(/^[a-f0-9]{64}$/).test(intent.executionDigest))return null;
   const all=[intent.executionEffects,intent.readEffects,intent.inspectEffects];
   if(!all.every(a=>Array.isArray(a)&&a.length>0&&a.length<=500&&a.every(e=>exact(e,effectKeys)&&e.tenant===scope.tenant&&e.environment==='test'&&label(e.operation)&&label(e.location)&&label(e.resourceType)&&label(e.resourceId)&&label(e.field))))return null;
   if((productKinds.includes(intent.kind)?'products':'count')!==tool)return null;
