@@ -21,7 +21,9 @@ def run(browser,prefix):
             page.on('request',lambda req:external.append(req.url) if not req.url.startswith(origin+'/') else None)
             assert page.goto(origin+prefix+'/tools/product-scanner/').status==200
             f=page.frame_locator('iframe')
-            expect(f.locator('#lookup-mode')).to_contain_text('FICTIONAL')
+            try: expect(f.locator('#lookup-mode')).to_contain_text('FICTIONAL')
+            except Exception:
+                print('SCANNER_RENDER_DIAGNOSTIC',errors,external,flush=True);raise
             f.locator('#scan-identifier').fill('000123')
             f.get_by_role('button',name='Find product',exact=True).click()
             expect(f.locator('#lookup-results')).to_contain_text('Fictional model kit')
