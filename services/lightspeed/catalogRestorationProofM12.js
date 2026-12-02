@@ -36,3 +36,39 @@ export function deriveCatalogRestorationProofM12({original,originalApproval,comm
   return Object.freeze({verified:true,domain:'catalog',requestId:b.c.key,originalRequestId:a.c.key,originalDigest:a.digest,restorationDigest:b.digest});
  }catch{return null}
 }
+
+// Bridge the existing compact M7 lookup result to the Catalog relationship proof.
+// Trusted host supplies the same M12 derivation/original/fresh readers used by
+// the writer. No new persistence, policy, approval, reservation or effect.
+export function createCatalogRestorationReaderM12({tenant,resolveActor,readOriginal,readFresh,deriveIntent,store,clock=Date.now}={}){
+ if(!id(tenant)||![resolveActor,readOriginal,readFresh,deriveIntent,store?.lookup,clock].every(f=>typeof f==='function'))throw TypeError('Existing trusted M12 readers required');
+ const copy=x=>{hash(x);return structuredClone(x)};
+ const key=x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{8,150}$/.test(x);
+ return async function readRestoration({context,domain,requestId,originalRequestId}={}){
+  try{
+   if(domain!=='catalog'||!key(requestId)||!key(originalRequestId)||requestId===originalRequestId)return null;
+   const actor=copy(await resolveActor(context));
+   if(!exact(actor,['id','realm','tenant'])||!id(actor.id)||actor.realm!=='employee'||actor.tenant!==tenant)return null;
+   const load=async key=>{
+    const r=copy(await readOriginal({tenant,key,actor:copy(actor)}));
+    if(!exact(r,['request','evidence','approval','actor'])||!same(r.actor,actor)||r.request?.requestId!==key)throw Error('Original intent mismatch');
+    return {r,d:copy(await deriveIntent({tenant,actor:copy(actor),request:copy(r.request),evidence:copy(r.evidence)}))};
+   };
+   const a=await load(originalRequestId),b=await load(requestId);
+   const ai=inspect(a.d),bi=inspect(b.d),now=clock();
+   if(!ai||!bi||!Number.isSafeInteger(now)||!approvalOK(a.r.approval,ai)||!approvalOK(b.r.approval,bi)||b.r.approval.expiresAt<=now)return null;
+   const meta={tenant,key:originalRequestId,digest:hash(a.d.execution),approvalDigest:hash(a.r.approval)};
+   const receipt=async()=>{
+    const row=copy(await store.lookup(copy(meta)));
+    if(!exact(row,['state','digest','approvalDigest','eventId','receipt'])||row.state!=='verified'||row.digest!==meta.digest||row.approvalDigest!==meta.approvalDigest)return null;
+    return {...row,tenant:meta.tenant,key:meta.key};
+   };
+   const committed=await receipt();if(!committed)return null;
+   const fresh=copy(await deriveIntent({tenant,actor:copy(actor),request:copy(b.r.request),evidence:copy(await readFresh({tenant,key:requestId,target:copy(b.d.execution.target),actor:copy(actor)}))}));
+   const proof=deriveCatalogRestorationProofM12({original:a.d,originalApproval:a.r.approval,committed,restoration:b.d,restorationApproval:b.r.approval,fresh});
+   if(!proof||!same(a,await load(originalRequestId))||!same(b,await load(requestId))||!same(committed,await receipt())||!same(actor,await resolveActor(context)) )return null;
+   const after=clock();if(!Number.isSafeInteger(after)||after<now||b.r.approval.expiresAt<=after)return null;
+   return proof;
+  }catch{return null}
+ };
+}
