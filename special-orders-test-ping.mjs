@@ -18,7 +18,7 @@ const eventNames=Object.freeze({
  'receiving.ready':'Receiving ready'
 });
 export const orderNotificationRoute=Object.freeze(Object.fromEntries(orderNotificationEvents.map(event=>[event,event.startsWith('special-order.')?'orders':event.startsWith('gw-preorder.')?'gw-preorders':event.startsWith('preorder.')?'preorders':'receiving'])));
-const id=x=>typeof x==='string'&&/^[1-9]\d{16,19}$/.test(x);
+const id=x=>typeof x==='string'&&/^[1-9]\d{16,19}$/.test(x)&&BigInt(x)<=18446744073709551615n;
 const literal=x=>typeof x==='string'&&x.length>0&&x.length<=128&&/^[A-Za-z0-9_.:-]+$/.test(x);
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&[Object.prototype,null].includes(Object.getPrototypeOf(x));
 const exact=(x,keys)=>plain(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
