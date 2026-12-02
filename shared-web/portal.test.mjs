@@ -197,3 +197,5 @@ for(const basePath of ['/HobbyCorner','']){
   assert.equal((await get('/portal-api/v1/settings/test-send',{method:'POST'})).status,405);
  });
 }
+
+for(const basePath of ['/HobbyCorner',''])test('navigation preference is hash-pinned shell-only '+basePath,async t=>{const server=createPortalServer({publicOrigin:'https://example.invalid',basePath,fixtureOnly:true});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));const response=await fetch('http://127.0.0.1:'+server.address().port+basePath+'/');const html=await response.text();assert.match(html,/id="nav-toggle"[^>]*aria-controls="portal-navigation" aria-expanded="true" hidden/);const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.equal(scripts.length,1);assert.ok(response.headers.get('content-security-policy').includes("'sha256-"+createHash('sha256').update(scripts[0][1]).digest('base64')+"'"));assert.doesNotMatch(response.headers.get('content-security-policy'),/unsafe-inline|unsafe-eval|script-src 'self'/);assert.equal(response.headers.get('set-cookie'),null);});

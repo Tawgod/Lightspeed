@@ -1,6 +1,6 @@
 """Fictional-only Chromium smoke; requires Python Playwright and Chromium."""
 import os, subprocess, time, socket, urllib.request
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,6 +34,22 @@ def run(browser, prefix, public_origin):
             assert page.get_by_role('heading',name='Store Operations Dashboard',exact=True).is_visible()
             assert page.get_by_role('heading',name='Quick Actions',exact=True).is_visible()
             assert page.get_by_role('heading',name='Priority Review',exact=True).is_visible()
+            toggle=page.get_by_role('button',name='Hide navigation',exact=True)
+            expect(toggle).to_be_visible()
+            nav=page.get_by_role('navigation')
+            before=page.locator('main').bounding_box()
+            toggle.focus();toggle.press('Enter')
+            expect(page.get_by_role('button',name='Show navigation',exact=True)).to_have_attribute('aria-expanded','false')
+            expect(nav).to_have_count(0)
+            after=page.locator('main').bounding_box()
+            if width==1280: assert after['width']>=before['width']+200,(before,after)
+            else: assert after['y']<before['y'],(before,after)
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            page.reload()
+            expect(page.get_by_role('button',name='Show navigation',exact=True)).to_be_visible()
+            page.get_by_role('button',name='Show navigation',exact=True).click()
+            expect(nav).to_be_visible()
+            expect(page.get_by_role('button',name='Hide navigation',exact=True)).to_have_attribute('aria-expanded','true')
             page.get_by_role('navigation').get_by_role('link',name='Employee Home',exact=True).click()
             assert page.url == origin+prefix+'/employee/'
             assert page.get_by_role('heading',name='Employee Home',exact=True).is_visible()
@@ -151,6 +167,14 @@ def run_timeclock(browser, prefix, public_origin):
                 print('TIMEclock mount diagnostic', {'errors':errors,'external':external,'frames':[(f.url, f.locator('body').inner_text(timeout=2000)[:400]) for f in page.frames], 'assetStatus':page.request.get(origin+prefix+'/portal-assets/timeclock/frame.html').status},flush=True)
                 raise
             assert frame.get_by_text('Clocked in',exact=True).is_visible()
+            before=page.locator('iframe').bounding_box()
+            page.get_by_role('button',name='Hide navigation',exact=True).click()
+            expect(page.get_by_role('button',name='Show navigation',exact=True)).to_be_visible()
+            after=page.locator('iframe').bounding_box()
+            if width==1280: assert after['width']>=before['width']+200
+            else: assert after['y']<before['y']
+            expect(frame.get_by_text('Clocked in',exact=True)).to_be_visible()
+            page.get_by_role('button',name='Show navigation',exact=True).click()
             frame.get_by_role('button',name='Report',exact=True).first.click()
             frame.get_by_label('What needs correction?').fill('Fictional browser correction')
             frame.get_by_role('button',name='Send request',exact=True).click()
