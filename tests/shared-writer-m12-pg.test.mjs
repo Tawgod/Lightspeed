@@ -44,6 +44,10 @@ const linked=(t,key,supplierId='S1',supplierSku='0009',sku='0007')=>({req:reques
 const create=(t,key,sku,upc)=>({req:request(t,{name:'New',sku,upc},key),snapshot:empty()});
 
 import {createSharedCatalogWriter,deriveCatalogRestoration} from '../services/lightspeed/sharedCatalogWriter.mjs';
+import {createCatalogRestorationReader} from '../services/lightspeed/catalogRestorationReader.mjs';
+import {deriveCatalogRestorationProofM12} from '../.restoration-catalog-source/services/lightspeed/catalogRestorationProofM12.js';
+import {bindHcTransactionSessionGuard} from '../.transaction-security-source/tests/fixtures/hcTransactionSessionGuard.mjs';
+import {createHcInstoreSession} from '../.transaction-security-source/services/security/hcInstoreSession.mjs';
 import {createSharedWriter} from '../services/lightspeed/sharedWriter.mjs';
 import {createPostgresRemoteWriterStore} from '../services/lightspeed/postgresRemoteWriterStore.mjs';
 import {randomUUID} from 'node:crypto';
@@ -51,9 +55,9 @@ import {readFile} from 'node:fs/promises';
 import pg from 'pg';
 const context=Object.freeze({});
 const P1='a0000000-0000-4000-8000-000000000001',P2='a0000000-0000-4000-8000-000000000002';
-function rig(f,inputs,{lose=false,durable=false}={}){
+function rig(f,inputs,{lose=false,durable=false,transactionGuard=false}={}){
  const originals=new Map(),states=new Map(),permissions=new Map(),byDigest=new Map(),ack=new Map(),events=new Map(),rows=new Map();
- let writes=0,gets=0;
+ let writes=0,gets=0,guard=null,withdraw=()=>{};
  for(const {req,snapshot,providerId} of inputs){
   const e=evidence(snapshot),d=deriveCatalogIntentM12({tenant,actor,request:req,evidence:e});
   const approval={reference:'review-fixture',executionDigest:hash(d.execution),reviewerId:'employee-reviewer',expiresAt:2100000};
@@ -61,7 +65,10 @@ function rig(f,inputs,{lose=false,durable=false}={}){
   states.set(req.requestId,providerId);const h=harness({...d,approval},d.facts);permissions.set(req.requestId,h);byDigest.set(approval.executionDigest,h);
   if(d.execution.predecessor!==null&&!rows.has(providerId))rows.set(providerId,{id:providerId,name:snapshot.products[0].values.name,sku:snapshot.products[0].values.sku,price_excluding_tax:Number(snapshot.products[0].values.retail??'0'),version:d.execution.predecessor});
  }
- const clock=()=>now;const adapter=createSharedCatalogWriter({m12:{tenant,resolveActor:ctx=>ctx===context?actor:null,readOriginal:({key})=>originals.get(key),readFresh:({key})=>{const original=originals.get(key);if(!durable)return original.evidence;const req=original.request,row=rows.get(states.get(key));return evidence(row?existing(req.target,{name:row.name,sku:row.sku,retail:Number(row.price_excluding_tax).toFixed(2)},row.version):empty())},clock,authorizationOptions:{security,clock,readPolicyVersion:async()=> 'v1',decide:q=>byDigest.get(q.executionDigest)?.decide(q)},store:f.store},vendor:{enabled:true,connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
+ const clock=()=>now;const authOptions={security,clock,readPolicyVersion:async()=> 'v1',decide:q=>transactionGuard?(guard?guard.decide(q):{allowed:false}):byDigest.get(q.executionDigest)?.decide(q)};
+ const readOriginal=({key})=>originals.get(key);
+ const readFresh=({key})=>{const original=originals.get(key);if(!durable)return original.evidence;const req=original.request,row=rows.get(states.get(key));return evidence(row?existing(req.target,{name:row.name,sku:row.sku,retail:Number(row.price_excluding_tax).toFixed(2)},row.version):empty())};
+ const adapter=createSharedCatalogWriter({m12:{tenant,resolveActor:ctx=>ctx===context?actor:null,readOriginal,readFresh,clock,authorizationOptions:authOptions,store:f.store},vendor:{enabled:true,connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
   const path=new URL(url).pathname;
   if(o.method==='GET'){gets++;const row=rows.get(path.split('/').at(-1));return new Response(JSON.stringify({data:row}));}
   writes++;const eventId=o.headers['X-Request-ID'],body=JSON.parse(o.body);
@@ -82,8 +89,19 @@ function rig(f,inputs,{lose=false,durable=false}={}){
   return {complete:true,eventId,digest,predecessor:event.prior,revision:raw.data.version,target:command.target,values};
  }
  }});
- const writer=createSharedWriter({enabled:true,adapters:{catalog:adapter},authorize:q=>q.context===context,readBatch:()=>({batchId:'batch-001',domain:'catalog',requestIds:inputs.map(x=>x.req.requestId)}),readRestoration:()=>({verified:true,domain:'catalog',requestId:'request-003',originalRequestId:'request-001',originalDigest:'a'.repeat(64),restorationDigest:'b'.repeat(64)})});
- return {writer,q:requestId=>({context,domain:'catalog',requestId}),counts:()=>({writes,gets}),rows,permissions};
+ const readRestoration=durable?createCatalogRestorationReader({tenant,resolveActor:ctx=>ctx===context?actor:null,readOriginal,readFresh,authorizeInspection:q=>q.context===context,authorizationOptions:authOptions,store:f.store,deriveCatalogRestorationProofM12,confirmProviderBinding:({original,restoration})=>states.get(original.execution.key)===states.get(restoration.execution.key)}):()=>({verified:true,domain:'catalog',requestId:'request-003',originalRequestId:'request-001',originalDigest:'a'.repeat(64),restorationDigest:'b'.repeat(64)});
+ const writer=createSharedWriter({enabled:true,adapters:{catalog:adapter},authorize:q=>q.context===context,readBatch:()=>({batchId:'batch-001',domain:'catalog',requestIds:inputs.map(x=>x.req.requestId)}),readRestoration});
+ async function bind(key){
+  const r=originals.get(key),d=deriveCatalogIntentM12({tenant,actor,request:r.request,evidence:r.evidence});
+  const intent={kind:d.proposal.plan.effect,batch:null,restoreReference:null,evidenceRef:d.facts.evidenceRef,executionDigest:hash(d.execution),approvalId:r.approval.reference,executionEffects:d.facts.executionEffects,readEffects:d.facts.readEffects,inspectEffects:d.facts.inspectEffects};
+  const ops=[...new Set([...intent.executionEffects,...intent.readEffects,...intent.inspectEffects].map(x=>x.operation))];
+  const policy={revision:'v1',tools:['products'],operations:ops,policy:{toolPolicies:{products:{operations:ops,policy:{fixture:true}}}}};
+  const state={employeeId:actor.id,status:'ACTIVE',employmentGeneration:'e1',permissionRevision:'v1'},records=new Map();let admitted=true,pin=0,loads=0;
+  const session=createHcInstoreSession({enabled:true,identity:{verifyPin:()=>{pin++;return {status:'VERIFIED',employee:{id:actor.id,active:true,employeeNumber:null}}},checkActive:()=>{throw Error('routine identity forbidden')}},store:{insert:r=>{records.set(r.key,structuredClone(r));return true},get:k=>structuredClone(records.get(k)??null),revoke:()=>true,touch:()=>false},verifyContext:()=>admitted?{tenant,environment:'test',site:'store-fixture',device:'desk',audience:'tools',generation:'g1'}:null,admitLogin:()=>true,now:clock,requestMaxMs:5000,continuousSession:{readState:()=>state,loadPermissions:()=>{loads++;return policy}}});
+  const req={},login=await session.login(req,{employeeId:actor.id,pin:'1234'});assert.equal(login.status,'AUTHENTICATED');
+  guard=await bindHcTransactionSessionGuard({enabled:true,environment:'test',session,request:req,token:login.token,resolveTool:()=> 'products',readReviewedIntent:()=>intent,verifyIntent:()=>true,decide:q=>byDigest.get(q.executionDigest)?.decide(q)});withdraw=()=>{admitted=false};return {bound:!!guard,pin,loads};
+ }
+ return {bind,withdraw:()=>withdraw(),readRestoration,writer,q:requestId=>({context,domain:'catalog',requestId}),counts:()=>({writes,gets}),rows,permissions};
 }
 const update={req:request(target(),{retail:'12.50'},a),snapshot:existing(target(),{name:'Kit',sku:'0007',retail:'10.00'}),providerId:P1};
 const creation={req:request(target('P2'),{name:'New',sku:'0010'},b),snapshot:empty(),providerId:P2};
@@ -125,6 +143,7 @@ test('operational ledger candidate: verified successor restoration through M12, 
  // Recreated store instance independently reads the same durable command receipt.
  const old=await f.make().lookup({tenant,key:a,digest:persisted.digest,approvalDigest:persisted.approval_digest});assert.equal(old.receipt.revision,'vendor-rev-1');
  const exactPlan=deriveCatalogRestoration({tenant,actor,original,receipt:old.receipt,currentEvidence,requestId:'request-003'});assert.equal(exactPlan.executionDigest,restorationPlan.executionDigest);
+ const proof=await h.readRestoration({...h.q('request-003'),originalRequestId:a});assert.equal(proof?.originalDigest,hash(d.execution));assert.equal(proof?.restorationDigest,restorationPlan.executionDigest);
  const restored=await h.writer.restore({...h.q('request-003'),originalRequestId:a});assert.equal(restored.state,'verified');assert.equal(h.rows.get(P1).price_excluding_tax,10);assert.deepEqual(h.counts(),{writes:2,gets:2});
  const replay=await h.writer.execute(h.q(a));assert.equal(replay.state,'verified');assert.equal(h.counts().writes,2);assert.equal((await f.make().lookup({tenant,key:a,digest:persisted.digest,approvalDigest:persisted.approval_digest})).receipt.revision,'vendor-rev-1');
  const current=(await f.pool.query('SELECT key FROM '+f.schema+'.reservations WHERE tenant=$1 AND identity=$2',[tenant,JSON.stringify(['target','P1',null])])).rows[0];assert.equal(current.key,'request-003');
@@ -143,4 +162,10 @@ test('verified predecessor transfer is serialized; stale and foreign target conf
  const e=randomUUID();await s.beginDispatch({...winner,eventId:e});await s.mark({...winner,state:'unknown'});
  assert.equal((await f.make().reserve(meta('request-015',keys('P1','r2')))).state,'conflict');assert.equal((await s.reserve(meta('request-016',keys('P1','r3')))).state,'conflict');
  assert.equal((await f.counts()).commands,2);
+}));
+
+test('released Security session guard and existing M12 agree on name-only edit; missing retail field effect remains denied',()=>withOperationalLedger(async f=>{
+ const n={req:request(target(),{name:'Renamed'},a),snapshot:update.snapshot,providerId:P1};
+ const h=rig(f,[n],{durable:true,transactionGuard:true});assert.deepEqual(await h.bind(a),{bound:true,pin:1,loads:1});assert.equal((await h.writer.execute(h.q(a))).state,'verified');assert.equal(h.rows.get(P1).name,'Renamed');h.withdraw();assert.equal((await h.writer.execute(h.q(a))).state,'undisclosed');assert.equal(h.counts().writes,1);
+ const blocked=rig(f,[{...update,req:{...update.req,requestId:b}}],{durable:true,transactionGuard:true});assert.deepEqual(await blocked.bind(b),{bound:false,pin:1,loads:1});assert.equal((await blocked.writer.execute(blocked.q(b))).state,'undisclosed');assert.equal(blocked.counts().writes,0);
 }));
