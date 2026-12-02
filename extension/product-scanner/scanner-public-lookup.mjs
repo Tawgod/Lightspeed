@@ -1,6 +1,7 @@
 // Scanner consumer of Core hc.alpha.read/1. Request is injected by shared session owner.
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
 const literal=v=>typeof v==='string'&&v.length<=256&&v.trim().length>0&&!/[\u0000-\u001f\u007f]/u.test(v);
+const rankedFields=new Set(['name','description','supplierDescription','brand','manufacturer','identifier']);
 const kinds=new Set(['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN']);
 const same=(a,b)=>!!a&&!!b&&a.productId===b.productId&&a.variantId===b.variantId;
 const valid=x=>x&&id(x.productId)&&Object.hasOwn(x,'variantId')&&(x.variantId===null||id(x.variantId))&&typeof x.name==='string'&&(!Object.hasOwn(x,'active')||typeof x.active==='boolean');
@@ -20,11 +21,12 @@ export function createPublicScannerLookup({request}){
  const set=(status,candidates=[],selected=null,revision=null)=>state=Object.freeze({status,candidates:Object.freeze([...candidates]),selected,revision});
  const reset=()=>{generation++;return set('IDLE')};reset();
  const fail=e=>set(e?.message==='DENIED'?'DENIED':'UNAVAILABLE');
- async function search(value,{mode='identifier',kind=null,supplierId,manufacturerId}={}){
+ async function search(value,{mode='identifier',kind=null,supplierId,manufacturerId,matchFields}={}){
   const g=++generation;set('LOADING');
+  if(matchFields!==undefined&&(mode!=='name'||!Array.isArray(matchFields)||!matchFields.includes('name')||new Set(matchFields).size!==matchFields.length||matchFields.some(f=>!rankedFields.has(f))))return set('INVALID');
   if(!literal(value)||!['identifier','name'].includes(mode)||kind!==null&&!kinds.has(kind)||mode==='name'&&(kind!==null||supplierId!==undefined||manufacturerId!==undefined)||supplierId!==undefined&&(kind!=='SUPPLIER_SKU'||!id(supplierId))||manufacturerId!==undefined&&(kind!=='MANUFACTURER_PART'||!id(manufacturerId)))return set('INVALID');
   try{
-   const r=decode(await request(mode==='name'?'catalog.name':'catalog.lookup',mode==='name'?{q:value,limit:100}:{value,...(kind?{kind}:{}),...(supplierId!==undefined?{supplierId}:{}),...(manufacturerId!==undefined?{manufacturerId}:{})}));
+   const r=decode(await request(mode==='name'?'catalog.name':'catalog.lookup',mode==='name'?{q:value,limit:100,...(matchFields===undefined?{}:{matchFields:matchFields.join(',')})}:{value,...(kind?{kind}:{}),...(supplierId!==undefined?{supplierId}:{}),...(manufacturerId!==undefined?{manufacturerId}:{})}));
    if(g!==generation)return null;
    if(r.status==='UNAVAILABLE')return set('UNAVAILABLE');
    if(!r.complete||r.status==='INCOMPLETE')return set('INCOMPLETE');
