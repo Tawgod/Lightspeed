@@ -1,0 +1,32 @@
+name: Shared Web installable tool development package
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths:
+      - 'shared-web/tool-development-package*'
+      - 'shared-web/tool-session-client*'
+      - 'shared-web/pack-tool-development.sh'
+      - '.github/workflows/hc-web-tool-package.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Build and install private package
+        run: bash shared-web/pack-tool-development.sh "$(git rev-parse HEAD)" /tmp/hc-web-tool-package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shared-web-tool-package
+          path: /tmp/hc-web-tool-package/
+          if-no-files-found: error
+          retention-days: 30
