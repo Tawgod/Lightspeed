@@ -26,7 +26,7 @@ export async function startHostedProductReadWeb({config={},ports={},startCoreHos
      if(!owner?.session||!owner?.browserSession||!fn(owner.close))throw Error('Security owner unavailable');
      return owner;
     }catch(e){await d.close();throw e}
-   },buildProtectedReads:ports.buildProtectedReads,admitTool:ports.admitTool,renderTool:ports.renderTool});
+   },buildProtectedReads:ports.buildProtectedReads,admitTool:ports.admitTool,renderTool:ports.renderTool,...(ports.presentation===undefined?{}:{presentation:ports.presentation})});
   if(!runtime||!fn(runtime.close))throw Error('Core runtime unavailable');
   if(stopRequested){await close();return null}
   return Object.freeze({address:runtime.address,operations:ops,close});
