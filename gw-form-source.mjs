@@ -50,3 +50,18 @@ export function reviewGwSourceCandidates(candidates){
  for(const [map,reason] of [[byKey,'Conflicting external entry identity'],[byName,'Duplicate display name requires review'],[byCode,'Duplicate short code requires review']])for(const indexes of map.values())if(indexes.length>1)mark(indexes,reason);
  return {items:unique.map((item,i)=>reasons.has(i)?{...item,post_enabled:false,disposition:item?.disposition==='DO_NOT_POST'?'DO_NOT_POST':'REVIEW',reasons:[...(Array.isArray(item?.reasons)?item.reasons:[]),...reasons.get(i)]}:item),conflicts};
 }
+// A source-key match wins only when it does not conflict with another stored SKU.
+// Legacy SKU-only migration is allowed solely with exact original source text.
+// Caller must hold the existing campaign/row transaction locks; this is not a writer.
+export function selectGwExistingSource({key,sku,sourceName,externalRows,skuRows}={}){
+ const conflict=()=>{throw err('GW stored product identity requires review; no campaign changes were saved.',409);};
+ if(typeof key!=='string'||!key||typeof sourceName!=='string'||!sourceName||!(sku===null||typeof sku==='string'&&sku)||!Array.isArray(externalRows)||!Array.isArray(skuRows)||externalRows.length>1||skuRows.length>1)conflict();
+ const external=externalRows[0]||null, bySku=skuRows[0]||null;
+ const rowId=r=>r&&((typeof r.id==='string'&&/^[1-9][0-9]*$/.test(r.id))||(Number.isSafeInteger(r.id)&&r.id>0));
+ if(external&&(!rowId(external)||external.external_entry_id!==key))conflict();
+ if(bySku&&(!rowId(bySku)||sku===null||typeof bySku.sku!=='string'||bySku.sku.toUpperCase()!==sku.toUpperCase()))conflict();
+ if(external){if(bySku&&String(bySku.id)!==String(external.id))conflict();return {target:external,reconciled:false};}
+ if(!bySku)return {target:null,reconciled:false};
+ if(bySku.external_entry_id!==null||typeof bySku.gw_source_item_description!=='string'||bySku.gw_source_item_description!==sourceName)conflict();
+ return {target:bySku,reconciled:true};
+}
