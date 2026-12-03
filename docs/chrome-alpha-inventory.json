@@ -1,49 +1,42 @@
 {
   "schemaVersion": 1,
-  "sourceRevision": "6dccef43438c96d4107ba46da79481cd1b1da251",
+  "sourceRevision": "0250910ab193594b23053489d752fa81ac69f516",
   "version": "0.3.23",
-  "mode": "fictional-only",
+  "mode": "permanent-website-shell",
   "files": {
-    "manifest.json": "3a62f8ac8642a5771d1ffe405147795bd05ea986",
-    "alpha-popup.html": "1ff722cab514bd361c2237d5fb54c3890ae31a32",
-    "alpha-popup.mjs": "8a5188ea5e557907d57bc65fec99b9632246b2f1",
-    "alpha-context.js": "c12c3cb2793d74d22fb15403e5abc3526efc4971",
+    "manifest.json": "07e491b64218868941b7eb24c71d36af09f5386f",
+    "alpha-popup.html": "e192009e9f041f5c1ece63775803a403d3384563",
+    "alpha-popup.mjs": "5bac611acd6b3cc851a8066e19f4a54843b490b7",
+    "alpha-context.js": "b9e2c51b413b125b910fe6a8405c9f23776b517f",
     "alpha-capture.mjs": "66fe54191d9d31acf59e1a51f148a4128bb66dd9",
     "popup.css": "4f2050f636d365392a4f05a8ecfe85738a6a1fef",
     "popup-beta.css": "9a5578e917b1dbe742bc7342067524ba5626d30f",
-    "shared-ui/portal-launchers.mjs": "6a8e6753cc382db0133bce77f2febedf014246ca",
+    "shared-ui/portal-launchers.mjs": "dc64b7ea148022898d655d5621555c705ac61231",
     "product-scanner/page-capture.js": "5ef56e63bbeb1a1fd141592242d25d95f400f314",
     "product-scanner/hc-wordmark.webp": "cb38704d60ef46785d9a4a8feedca4dcb98b4f25"
   },
   "reviewedBridgeFiles": [],
   "integrations": [
     {
-      "routeId": "settings",
-      "state": "web-preview-first-reciprocal-test"
+      "routeId": "home",
+      "state": "permanent-public-navigation"
+    },
+    {
+      "routeId": "employee",
+      "state": "permanent-public-navigation"
     },
     {
       "routeId": "downloads",
-      "state": "locked-library"
-    },
-    {
-      "routeId": "products",
-      "state": "shared-web-directory-controlled"
-    },
-    {
-      "routeId": "inventory",
-      "state": "shared-web-directory-controlled"
-    },
-    {
-      "routeId": "timeclock",
-      "state": "shared-web-directory-controlled"
+      "state": "disconnected-shell-awaiting-web-mount"
     }
   ],
   "excluded": [
-    "Legacy popup/content scripts and their production URLs; use Alpha entrypoints",
-    "Split overlay and Register execution until reciprocal completion/host contract accepted",
+    "Obsolete preview origins and legacy popup/content scripts with direct service destinations",
+    "Protected tool routes until Web and Security release current route admission",
+    "Split overlay and native Register effects until reciprocal completion and loaded Chrome acceptance",
     "Supplier capture remains disabled until reviewed sites and Scanner bridge",
-    "Unreviewed Scanner/PO Companion feature-local pages and inactive shared projections",
-    "No real PIN, customer data, provider credentials, notifications or transactions in fictional portal"
+    "Web Downloads HTML fragment is a separate Web mount, not extension package content",
+    "No direct provider connections, business data, credentials, notifications or transactions in launcher"
   ],
   "releaseQueueRevision": null,
   "reviewRecord": null,
