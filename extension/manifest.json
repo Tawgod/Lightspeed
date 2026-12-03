@@ -10,8 +10,7 @@
     "storage"
   ],
   "host_permissions": [
-    "https://*.retail.lightspeed.app/*",
-    "https://hc-january-portal-fixture-preview.up.railway.app/*"
+    "https://*.retail.lightspeed.app/*"
   ],
   "action": {
     "default_title": "Hobby Corner Toolkit",

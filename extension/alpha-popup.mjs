@@ -1,15 +1,12 @@
-import {readFixtureRoutes,renderFixtureNavigation} from './shared-ui/portal-launchers.mjs';
+import {renderPortalNavigation} from './shared-ui/portal-launchers.mjs';
 import {APPROVED_SUPPLIER_ORIGINS,captureLocalPreview} from './alpha-capture.mjs';
 const status=document.getElementById('status');
 const manifest=chrome.runtime.getManifest();
 document.getElementById('build-version').textContent='Version '+(manifest.version_name||manifest.version);
 const nav=document.getElementById('tools');
 const routeStatus=document.getElementById('route-status');
-renderFixtureNavigation(nav);
-readFixtureRoutes().then(routes=>{
-  renderFixtureNavigation(nav,routes);
-  routeStatus.textContent=routes.size?'Shared Web previews — fictional only. No store data or employee PINs.':'Preview directory unavailable; tool links disabled.';
-});
+renderPortalNavigation(nav);
+routeStatus.textContent='Website and Employee Home are available. Other tool connections are not enabled in this build.';
 document.getElementById('detect').addEventListener('click',async()=>{
   try{
     const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
