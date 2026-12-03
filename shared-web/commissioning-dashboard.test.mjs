@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createCommissioningDashboard,startCommissioningDashboard} from './commissioning-dashboard.mjs';
+import {routes} from './portal.mjs';
 for(const basePath of ['/HobbyCorner',''])test('actual data-free dashboard and employee home '+basePath,async t=>{
  const server=createCommissioningDashboard({basePath});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  const get=(path,opts)=>fetch('http://127.0.0.1:'+server.address().port+path,{redirect:'manual',...opts});
@@ -15,3 +16,22 @@ for(const basePath of ['/HobbyCorner',''])test('actual data-free dashboard and e
  if(basePath){assert.equal((await get(basePath)).headers.get('location'),basePath+'/');assert.equal((await get('/')).status,404)}
 });
 test('startup denies old/mixed/unknown target and enabled operational flag',()=>{const env={RAILWAY_PROJECT_ID:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',RAILWAY_ENVIRONMENT_ID:'64f32196-52c6-4f42-a299-406e181adde8',HC_PRIVATE_PRODUCT_READ_ENABLED:'false',PORT:'8080'};for(const overrides of [{RAILWAY_PROJECT_ID:'c9c7d020-6fce-4b53-b308-8e7034c0b046'},{RAILWAY_ENVIRONMENT_ID:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'},{HC_PRIVATE_PRODUCT_READ_ENABLED:'true'},{HC_PRIVATE_PRODUCT_READ_ENABLED:undefined},{PORT:'0'}])assert.throws(()=>startCommissioningDashboard({...env,...overrides}));assert.throws(()=>createCommissioningDashboard({basePath:'//bad'}))});
+
+test('every allocated tool and employee route is reserved under the canonical prefix and closed until admission',async t=>{
+ const basePath='/HobbyCorner',server=createCommissioningDashboard({basePath});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const ids=new Set(),paths=new Set();
+ for(const r of routes){
+  assert.ok(!ids.has(r.id)&&!paths.has(r.path));ids.add(r.id);paths.add(r.path);
+  assert.match(r.path,/^\/(?:[a-z0-9-]+\/)*$/);
+  const canonical=new URL(basePath+r.path,'https://timcorp-projects.com');
+  assert.equal(canonical.origin,'https://timcorp-projects.com');
+  assert.equal(canonical.pathname,basePath+r.path);
+  const reply=await fetch(origin+canonical.pathname,{redirect:'manual'});
+  assert.equal(reply.status,['home','employee'].includes(r.id)?200:503,r.id);
+  assert.equal(reply.headers.get('set-cookie'),null);
+  if(!['home','employee'].includes(r.id))assert.equal((await fetch(origin+canonical.pathname,{method:'POST',body:'{}'})).status,405,r.id);
+ }
+ assert.equal(ids.size,routes.length);
+ t.diagnostic('Reserved '+routes.length+' canonical paths; only dashboard and Employee Home enabled');
+});
