@@ -8,7 +8,8 @@ import {startDevelopmentPinFixture} from '../.timeclock-source/timeclock/managem
 import pg from 'pg';
 import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
-import {createServer as createHttpsServer} from 'node:https';
+import {createServer as createHttpsServer,request as httpsRequest} from 'node:https';
+import {makeHostedDeviceTlsFixture} from './hosted-product-read-tls-fixture.mjs';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -62,12 +63,14 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  const currentScope=lifecycle.currentScope(),reviewed=createCatalogAlphaReviewedReferences({readReviewedManifest:pointer.readReviewedManifest,currentScope:lifecycle.currentScope,maxProofs:6});
 
  let origin='https://private.example.invalid';
- let browserProxy;
+ let browserProxy,directTls;
+ const direct=process.env.HC_HOSTED_DIRECT_TLS==='1';
  const policies={'91001':assigned({products:role(true,kinds),scanner:role(false,['UPC']),count:role(false,kinds)}),'91003':assigned({scanner:role(false,['UPC'])})};
  const makeQuery=(q,p)=>{const allowed=q.searchScope.identifierKinds.every(k=>p.policy.identifierKinds.includes(k));return {grant:{...q,revision:p.revision,allowed,restricted:false,visibility:'FULL_QUERY'},evaluateCandidate:c=>({...c,revision:p.revision,allowed:p.policy.ids.includes(c.target.id),restricted:false,fields:['productId','variantId','name','active'],identifierKinds:p.policy.identifierKinds,supplierIds:[]})}};
  const deployment={projectId:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environmentId:'64f32196-52c6-4f42-a299-406e181adde8'};
  const temporary=createServer();await new Promise((resolve,reject)=>temporary.once('error',reject).listen(0,'127.0.0.1',resolve));const port=temporary.address().port;await new Promise(resolve=>temporary.close(resolve));
- if(process.env.HC_HOSTED_BROWSER==='1'){
+ if(direct){origin='https://localhost:'+port;directTls=await makeHostedDeviceTlsFixture({deployment,origin,isCurrent:()=>admitted,t});}
+ else if(process.env.HC_HOSTED_BROWSER==='1'){
   const dir=mkdtempSync(join(tmpdir(),'hc-hosted-browser-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',join(dir,'key'),'-out',join(dir,'cert')],{stdio:'ignore'});
   browserProxy=createHttpsServer({key:readFileSync(join(dir,'key')),cert:readFileSync(join(dir,'cert'))},(incoming,outgoing)=>{
@@ -80,7 +83,7 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  const config={enabled:true,environment:'test',deployment,origin,basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',listenHost:'127.0.0.1',port,releaseOperations:['catalog.lookup','catalog.name','catalog.selection','product.read']};
  const environment={RAILWAY_PROJECT_ID:deployment.projectId,RAILWAY_ENVIRONMENT_ID:deployment.environmentId,PORT:String(port)};
  let sessionClosed=false;
- const ports={...createPrivateProductPresentation(),verifyCommissioning:()=>commissioned,admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null,openSessionDependencies:async()=>{
+ const ports={...createPrivateProductPresentation(),verifyCommissioning:()=>commissioned,admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null,...(directTls?directTls.ports:{}),openSessionDependencies:async()=>{
    const u=new URL(process.env.HC_TEST_DATABASE_URL);
    if(!['postgres:','postgresql:'].includes(u.protocol)||!['127.0.0.1','localhost'].includes(u.hostname)||u.pathname!=='/hc_test'||u.username!=='hc_test'||u.search||u.hash)throw Error('Explicit local disposable hc_test required');
    const schema='hc_session_fixture_'+randomBytes(16).toString('hex');
@@ -102,12 +105,12 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  }};
  host=await launchHostedProductReadProcess({config,ports,environment});
  t.after(()=>host.close());
- const base='http://127.0.0.1:'+host.address.port+'/HobbyCorner';
- const call=(path,{method='GET',body,cookie,source=origin,headers={}}={})=>new Promise((resolve,reject)=>{const raw=body===undefined?null:JSON.stringify(body);const req=request(base+path,{method,headers:{Host:new URL(origin).host,...(source?{Origin:source}:{}),...(cookie?{Cookie:cookie}:{}),...(raw!==null?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:res.headers['content-type']?.includes('application/json')?JSON.parse(Buffer.concat(chunks).toString()):Buffer.concat(chunks).toString(),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined)});
+ const base=(direct?'https':'http')+'://127.0.0.1:'+host.address.port+'/HobbyCorner';
+ const call=(path,{method='GET',body,cookie,source=origin,headers={},device='store'}={})=>new Promise((resolve,reject)=>{const raw=body===undefined?null:JSON.stringify(body);const req=(direct?httpsRequest:request)(base+path,{method,...(direct?directTls.requestOptions(device):{}),headers:{Host:new URL(origin).host,...(source?{Origin:source}:{}),...(cookie?{Cookie:cookie}:{}),...(raw!==null?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:res.headers['content-type']?.includes('application/json')?JSON.parse(Buffer.concat(chunks).toString()):Buffer.concat(chunks).toString(),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined)});
  const login=(id='91001',extra={})=>call('/private/session/login',{method:'POST',body:{employeeId:id,pin:fixture.fixturePin(id)},...extra});
  const product='/tools/product-manager/api/hc/v1',scanner='/tools/product-scanner/api/hc/v1',count='/tools/inventory-counting/api/hc/v1';
  commissioned=false;assert.equal((await call('/private/session/roster')).status,403);commissioned=true;
- assert.equal((await fetch('http://127.0.0.1:'+host.address.port+'/healthz')).status,200);
+ if(direct){await assert.rejects(call('/',{device:null}));await assert.rejects(call('/',{device:'foreign'}));assert.equal((await call('/',{device:'unenrolled'})).status,403);assert.equal((await call('/',{device:'home'})).status,200);}else assert.equal((await fetch('http://127.0.0.1:'+host.address.port+'/healthz')).status,200);
  admitted=false;assert.equal((await call('/private/session/roster')).status,403);assert.equal((await call('/')).status,403);admitted=true;
  const signIn=await call('/');assert.equal(signIn.status,200);assert.match(signIn.body,/Employee PIN sign-in/);assert.match(signIn.headers['content-security-policy'],/frame-ancestors 'none'/);assert.equal((await call('/login.js')).status,200);assert.equal((await call('/tools/product-manager/mount.js')).status,401);assert.equal((await call('/tools/product-manager/assets/operational/mount.mjs')).status,401);
  assert.equal((await login('91001',{source:'https://evil.invalid'})).status,403);assert.equal((await call(product+'/catalog/lookup?value=0001')).status,401);
@@ -123,6 +126,15 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  for(const path of routes)assert.equal((await call(product+path,{cookie})).status,404);
  const before=paths.length;assert.equal((await call(scanner+'/categories',{cookie})).status,404);assert.equal(paths.length,before);assert.equal((await call(product+'/categories',{cookie,method:'POST'})).status,405);
  assert.deepEqual(fixture.metrics(),{pinReads:1,statusReads:0,limiterWrites:1,permissionLoads:1});
+ if(direct){
+  const homeLogin=await login('91001',{device:'home'});assert.equal(homeLogin.status,200);
+  const homeCookie=homeLogin.headers['set-cookie'][0].split(';')[0];
+  assert.equal((await call('/private/session',{device:'home',cookie:homeCookie})).status,200);
+  assert.equal((await call('/private/session',{device:'home',cookie})).status,401);
+  directTls.revoke('home');assert.equal((await call('/private/session',{device:'home',cookie:homeCookie})).status,403);
+  assert.equal((await call('/private/session',{cookie})).status,200);
+  t.diagnostic('DIRECT_MTLS: distinct store/home device admission and PIN session; foreign/no cert/unenrolled and cross-device cookie/revoked device denied; protected store GET passed');
+ }
  if(browserProxy){await new Promise((resolve,reject)=>{const child=spawn(process.env.HC_HOSTED_PYTHON||'python3',['shared-web/hosted-product-read-browser.py'],{stdio:['pipe','pipe','pipe']});let output='';const timer=setTimeout(()=>{child.kill();reject(Error('Hosted browser timeout'))},60000);child.stdout.on('data',v=>output+=v.toString());child.stderr.resume();child.on('error',e=>{clearTimeout(timer);reject(e)});child.on('close',code=>{clearTimeout(timer);if(code===0&&output.includes('PASS_HOSTED_BROWSER 1280')&&output.includes('PASS_HOSTED_BROWSER 390')){t.diagnostic(output.trim());resolve()}else reject(Error('Hosted browser acceptance failed: '+output.trim()))});child.stdin.end(JSON.stringify({origin,pin:fixture.fixturePin('91001')}))});}
  withdrawAfter=true;assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,503);withdrawAfter=false;current=true;
  assert.equal(await fixture.withdrawEmployee('91001'),true);assert.equal((await call(product+'/catalog/lookup?value=0001',{cookie})).status,401);assert.equal((await call('/tools/product-manager/mount.js',{cookie})).status,401);
