@@ -104,7 +104,7 @@ export function createWorkspace({buildLabelPrintRequest}={}){
   reset(){Object.assign(current(),fresh());},
   // All entries are non-executable observations. Preserve original evidence on
   // restage, even if the user selects another variant with an identical SKU.
-  stage(p){if(bulk)throw Error('Discard the bulk preview first');if(!p||p.status!=='PREVIEW_ONLY'||p.executionEnabled!==false||!['retail','wholesale','name','sku'].includes(p.field))throw Error('PREVIEW_NOT_AVAILABLE');const k=key(p),old=drafts.get(k);if(old&&(old.revision!==p.revision||JSON.stringify(old.original)!==JSON.stringify(p.original)||p.field==='wholesale'&&JSON.stringify(old.originalSupplierLinks)!==JSON.stringify(p.originalSupplierLinks)))throw Error('STALE_REVISION');if(!old&&drafts.size>=50)throw Error('Too many staged previews; remove one first');drafts.set(k,clone(old?{...p,observedAt:old.observedAt}:p));},
+  stage(p){if(bulk)throw Error('Discard the bulk preview first');if(!p||p.status!=='PREVIEW_ONLY'||p.executionEnabled!==false||!['retail','wholesale','name','sku','description','categoryId'].includes(p.field))throw Error('PREVIEW_NOT_AVAILABLE');const k=key(p),old=drafts.get(k);if(old&&(old.revision!==p.revision||JSON.stringify(old.original)!==JSON.stringify(p.original)||p.field==='wholesale'&&JSON.stringify(old.originalSupplierLinks)!==JSON.stringify(p.originalSupplierLinks)))throw Error('STALE_REVISION');if(!old&&drafts.size>=50)throw Error('Too many staged previews; remove one first');drafts.set(k,clone(old?{...p,observedAt:old.observedAt}:p));},
   remove(p){drafts.delete(key(p));},
   list:()=>[...drafts.values()].map(p=>clone(p)),
   hasProposals:()=>!!(drafts.size||creation||bulk),bulk:()=>clone(bulk),discardBulk(){bulk=null;},

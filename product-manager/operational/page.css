@@ -13,3 +13,5 @@
 @media(max-width:900px){.hc-pm .workspace{grid-template-columns:minmax(0,1fr)}.hc-pm .table-wrap{max-height:55vh}}
 .hc-pm #alphaColumns{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0}.hc-pm #alphaColumns label{display:flex;align-items:center;gap:4px}.hc-pm #alphaReferenceResult{max-height:260px;overflow:auto;overflow-wrap:anywhere}
 .hc-pm #alphaColumns{display:grid;gap:5px}.hc-pm #alphaColumns label{display:grid;grid-template-columns:20px minmax(90px,1fr) 32px 32px 75px;gap:4px}.hc-pm #alphaColumns button{padding:4px}.hc-pm #alphaColumns input[type=number]{width:75px}.hc-pm #alphaShelf{max-height:240px;overflow:auto}
+
+.hc-pm textarea{font:inherit;padding:7px;border:1px solid #ccdced;border-radius:7px;color:#14283e;background:white;max-width:100%;width:100%;min-width:0;resize:vertical;white-space:pre-wrap}.hc-pm .pm-staged-value{display:block;color:#1856a2;white-space:normal}.hc-pm #alphaShelf,.hc-pm #alphaReview{white-space:pre-wrap;overflow-wrap:anywhere}
