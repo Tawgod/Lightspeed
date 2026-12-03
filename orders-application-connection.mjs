@@ -5,10 +5,12 @@ const routes=Object.freeze({orders:['ordersList','intake'],preorders:['campaignC
 const fn=x=>typeof x==='function';
 export async function connectOrdersApplication({root,route,scopeRevision,checkCurrent,subscribeInvalidation,ports={},controllers={}}={}){
  if(!root?.querySelector||!root?.querySelectorAll||!fn(root.replaceChildren)||!Object.hasOwn(routes,route)||typeof scopeRevision!=='string'||!scopeRevision||!fn(checkCurrent)||!fn(subscribeInvalidation)||!ports||Object.keys(ports).some(k=>!routes[route].includes(k)||!fn(ports[k]))||Object.keys(ports).some(k=>!fn(controllers[k])))throw TypeError('Admitted Orders host and compatible capability ports required');
- let disposed=false,unsubscribe;const mounts=[],listeners=[];
+ let disposed=false,unsubscribe;const mounts=[],listeners=[],withdrawals=new Set();
  const dispose=()=>{
   if(disposed)return;disposed=true;
   for(const [node,type,handler] of listeners)try{node.removeEventListener(type,handler)}catch{}
+  for(const fn of [...withdrawals])try{fn()}catch{}
+  withdrawals.clear();
   for(const mount of mounts.reverse())try{mount.dispose()}catch{}
   root.replaceChildren();if(fn(unsubscribe))unsubscribe();
  };
@@ -55,7 +57,7 @@ export async function connectOrdersApplication({root,route,scopeRevision,checkCu
   if(ports.campaignCatalog&&!disposed){
    const p=panel('campaignEditor');connected.add(p);
    // Shared root owns the one withdrawal listener; child teardown is explicit.
-   attach('campaignCatalog',{root:p,scopeRevision,dispatch:r=>dispatch('campaignCatalog',r),subscribeInvalidation:fn=>()=>{}});
+   attach('campaignCatalog',{root:p,scopeRevision,dispatch:r=>dispatch('campaignCatalog',r),subscribeInvalidation:fn=>{if(typeof fn!=='function')throw TypeError('Withdrawal listener required');if(disposed){fn();return ()=>{}}withdrawals.add(fn);return ()=>withdrawals.delete(fn)}});
   }
   if(ports.receiving&&!disposed){
    const p=panel('specialOrderReceivingReview');connected.add(p);
