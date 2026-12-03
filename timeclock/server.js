@@ -245,6 +245,17 @@ async function resolveEmployee(identifier) {
   return result.rows[0];
 }
 
+// Existing Bot-authenticated caller only. Never infer a link from a name or PIN.
+async function employeeByDiscordId(discordUserId) {
+  const id=typeof discordUserId==='string'?discordUserId.trim():'';
+  if(!/^[1-9][0-9]{0,19}$/.test(id)||BigInt(id)>18446744073709551615n){
+    const err=new Error('Valid Discord user ID is required.');err.status=400;throw err;
+  }
+  const result=await pool.query('SELECT id,name,pto_eligible FROM employees WHERE discord_user_id=$1 AND active IS TRUE LIMIT 2',[id]);
+  if(result.rows.length!==1){const err=new Error('Discord user is not linked to an active employee.');err.status=404;throw err;}
+  return result.rows[0];
+}
+
 async function assignEmployeePin({ employeeId, discordUserId, pin, actor }) {
   const id = employeeId == null || employeeId === '' ? null : Number(employeeId);
   const cleanDiscordId = String(discordUserId || '').trim();
@@ -353,7 +364,7 @@ async function assignEmployeePin({ employeeId, discordUserId, pin, actor }) {
 }
 
 async function listTimeEntries({ date, employeeId, period }) {
-  const params = [TIMEZONE];
+  const params = [];
   const where = [];
   let startDate = null;
   let endDate = null;
@@ -362,16 +373,16 @@ async function listTimeEntries({ date, employeeId, period }) {
     const current = currentPayPeriod();
     startDate = current.start;
     endDate = current.end;
-    params.push(startDate, endDate);
+    params.push(TIMEZONE,startDate,endDate);
     where.push(`(te.clock_in AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date`);
   } else if (date) {
-    params.push(date);
+    params.push(TIMEZONE,date);
     where.push(`(te.clock_in AT TIME ZONE $1)::date = $2::date`);
   }
 
   if (employeeId) {
-    params.push(Number(employeeId));
-    where.push(`te.employee_id = ${params.length}`);
+    params.push(employeeId);
+    where.push(`te.employee_id = $${params.length}::bigint`);
   }
 
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
