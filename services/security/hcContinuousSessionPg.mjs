@@ -34,8 +34,8 @@ export function createHcContinuousSessionPg({pool,schema,tenant,environment,isCu
 }
 // Operational runtime only: the same engine, not the fixture initializer or a
 // second policy/session store. No control-plane writer exposed to this role.
-const targetProject='c9c7d020-6fce-4b53-b308-8e7034c0b046';
-const targetEnvironment='7efa9be9-b138-4d1b-872e-9ebba461c5fe';
+const targetProject='120de974-f2e8-46be-9a00-8eb8b1be4cc4';
+const targetEnvironment='8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c';
 const dbName=x=>typeof x==='string'&&/^[a-z_][a-z0-9_]{0,62}$/.test(x);
 export const hcSessionLockProtocol='hc.secure.session/1';
 export function createHcOperationalSessionPgRuntime({enabled=false,environment,deployment,tenant,pool,review,verifyTransport,verifyControlPlane,isCurrent}={}){
