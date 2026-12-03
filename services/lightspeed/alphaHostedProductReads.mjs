@@ -11,10 +11,10 @@ const reply=(res,status,code)=>{res.writeHead(status,{'Content-Type':'applicatio
 // Security, Catalog, Timeclock and Web factories, with no fictional fallback.
 // verifyCommissioning is the owner-provided current ingress/identity/source
 // and deployment admission check, not a boolean from the browser or env flag.
-export async function startCoreHostedProductReads({enabled=false,environment='test',deployment,origin,basePath,tenant,audience,admitHost,verifyCommissioning,buildSession,buildProtectedReads,admitTool,renderTool,presentation,releaseOperations,listenHost='::1',port=0}={}){
+export async function startCoreHostedProductReads({enabled=false,environment='test',deployment,origin,basePath,tenant,audience,admitHost,verifyCommissioning,buildSession,buildProtectedReads,admitTool,renderTool,presentation,createTransportServer=createServer,releaseOperations,listenHost='::1',port=0}={}){
  if(environment!=='test'||typeof enabled!=='boolean')throw TypeError('Private development only');
  if(!enabled)return null;
- if(deployment?.projectId!==projectId||deployment?.environmentId!==environmentId||!Array.isArray(releaseOperations)||!releaseOperations.length||releaseOperations.some(op=>!eligible.has(op))||new Set(releaseOperations).size!==releaseOperations.length||![admitHost,verifyCommissioning,buildSession,buildProtectedReads,admitTool,renderTool].every(f=>typeof f==='function')||!['::1','127.0.0.1','::'].includes(listenHost)||!Number.isInteger(port)||port<0||port>65535)throw TypeError('Exact private release configuration required');
+ if(deployment?.projectId!==projectId||deployment?.environmentId!==environmentId||!Array.isArray(releaseOperations)||!releaseOperations.length||releaseOperations.some(op=>!eligible.has(op))||new Set(releaseOperations).size!==releaseOperations.length||![admitHost,verifyCommissioning,buildSession,buildProtectedReads,admitTool,renderTool,createTransportServer].every(f=>typeof f==='function')||!['::1','127.0.0.1','::'].includes(listenHost)||!Number.isInteger(port)||port<0||port>65535)throw TypeError('Exact private release configuration required');
  const ops=Object.freeze([...releaseOperations]);
  const facts=Object.freeze({projectId,environmentId,origin,tenant,audience,listenHost,operations:ops});
  if(await verifyCommissioning(facts)!==true)throw Error('Private commissioning unavailable');
@@ -29,11 +29,15 @@ export async function startCoreHostedProductReads({enabled=false,environment='te
   const protectedRead=createAlphaRuntime({enabled:true,environment:'test',releaseOperations:ops,protectedReads});
   const handler=createAlphaPrivateHost({enabled:true,environment:'test',bindings,session:owner.session,browserSession:owner.browserSession,protectedRead,admitTool,renderTool,presentation});
   if(await verifyCommissioning(facts)!==true)throw Error('Commissioning withdrawn');
-  server=createServer(async(req,res)=>{
+  // The reviewed Security ingress may create the single TLS server. Core owns
+  // listen/close and never starts a second cleartext listener. Default HTTP is
+  // preserved for the existing isolated fixture path, not direct TLS admission.
+  server=createTransportServer(async(req,res)=>{
    if(req.url==='/healthz'&&req.method==='GET'){let current=false;try{current=ready&&await verifyCommissioning(facts)===true}catch{}return reply(res,current?200:503,current?'ready':'unavailable');}
    if(!ready)return reply(res,503,'unavailable');
    return handler(req,res);
   });
+  if(!server||typeof server.once!=='function'||typeof server.listen!=='function'||typeof server.close!=='function'||typeof server.address!=='function'||server.listening!==false)throw Error('Unstarted reviewed transport server required');
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,listenHost,resolve)});
   ready=true;
   return Object.freeze({address:server.address(),operations:ops,close});
