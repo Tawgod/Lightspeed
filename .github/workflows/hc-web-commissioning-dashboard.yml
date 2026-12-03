@@ -27,8 +27,8 @@ jobs:
         run: |
           docker build -f shared-web/Dockerfile.commissioning-dashboard -t hc-dashboard:test .
           docker run --rm -d --name hc-dashboard -p 127.0.0.1:18080:8080 -e PORT=8080 -e RAILWAY_PROJECT_ID=bb6eb74e-5990-44d0-abb5-d65ed89e4154 -e RAILWAY_ENVIRONMENT_ID=64f32196-52c6-4f42-a299-406e181adde8 -e HC_PRIVATE_PRODUCT_READ_ENABLED=false hc-dashboard:test
-          trap 'docker stop hc-dashboard >/dev/null 2>&1 || true' EXIT
-          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/healthz
+          trap 'docker logs hc-dashboard 2>&1 || true; docker stop hc-dashboard >/dev/null 2>&1 || true' EXIT
+          curl --fail --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:18080/healthz
           curl --fail http://127.0.0.1:18080/HobbyCorner/ | grep -F 'Tool Dashboard' >/dev/null
           curl --fail http://127.0.0.1:18080/HobbyCorner/employee/ | grep -F 'Employee Home' >/dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/readyz)" = 503
