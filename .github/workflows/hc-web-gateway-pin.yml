@@ -31,6 +31,23 @@ jobs:
         run: |
           test "$(git -C .security-source rev-parse HEAD)" = c1596e811483c4b5faa24956f4a40b1fcca3eaec
           node --test .security-source/tests/hc-gateway-pin-admission.test.mjs .security-source/tests/hc-gateway-pin-handler.test.mjs shared-web/gateway-pin-runtime.test.mjs shared-web/commissioning-dashboard.test.mjs
+      - name: Exact reviewed authority build fence
+        run: |
+          set +e
+          bash shared-web/prepare-gateway-pin-runtime.sh "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 /tmp/hc-pin-runtime
+          result=$?
+          set -e
+          test "$result" = 3
+          test ! -e /tmp/hc-pin-runtime
+      - name: Install isolated Chromium
+        run: |
+          python3 -m venv /tmp/hc-pin-browser
+          /tmp/hc-pin-browser/bin/pip install playwright==1.51.0
+          /tmp/hc-pin-browser/bin/python -m playwright install --with-deps chromium
+      - name: Browser on local signed HTTPS gateway
+        env:
+          HC_PIN_BROWSER_PYTHON: /tmp/hc-pin-browser/bin/python
+        run: node --test shared-web/gateway-pin-runtime.test.mjs
       - name: Dashboard-only Docker release regression
         run: |
           docker build -f shared-web/Dockerfile.commissioning-dashboard -t hc-pin-dashboard:test .
