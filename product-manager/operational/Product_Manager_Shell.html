@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Zw4l2cdq+6flG46AFCZOrH78kDxTLdcJaONxCzK/imo='; style-src 'sha256-TNtL2beXIuhu4Y/h0Bk6DRNRUKyQ0YXPsN0WBI2d8Oc='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>Product Manager | Hobby Corner — disconnected shell</title><style>/* Shared Web V5 palette; scope every rule to owner page. No shell styles. */
+.hc-pm{font:15px system-ui,sans-serif;color:#14283e;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.hc-pm *{box-sizing:border-box}.hc-pm [hidden]{display:none!important}
+.hc-pm .toolbar,.hc-pm .searchbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px;background:#e6f0fb;border-bottom:1px solid #ccdced}
+.hc-pm button,.hc-pm input,.hc-pm select{font:inherit;padding:7px;border:1px solid #ccdced;border-radius:7px;color:#14283e;background:white;max-width:100%;min-width:0}
+.hc-pm button{cursor:pointer}.hc-pm button:disabled{cursor:not-allowed;opacity:.6}.hc-pm button.primary{background:#1856a2;color:white}
+.hc-pm :focus-visible{outline:2px solid #3489e9;outline-offset:2px}
+.hc-pm .workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:12px;margin-top:12px;min-width:0}
+.hc-pm .grid-section,.hc-pm aside{min-width:0;border:1px solid #ccdced;border-radius:12px;background:white;overflow:hidden}
+.hc-pm .table-wrap{overflow:auto;max-width:100%;max-height:65vh;min-height:220px}
+.hc-pm table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}.hc-pm th,.hc-pm td{padding:9px;border-bottom:1px solid #ccdced;text-align:left;max-width:360px;overflow:hidden;text-overflow:ellipsis}.hc-pm th{position:sticky;top:0;background:#e6f0fb;color:#102b48}.hc-pm tr.selected{background:#e6f0fb}
+.hc-pm .panel-title{padding:12px;background:#e6f0fb;border-bottom:1px solid #ccdced}.hc-pm .panel-content{padding:12px}.hc-pm .detail-row{display:grid;grid-template-columns:minmax(80px,1fr) minmax(0,1.3fr);gap:8px;padding:6px 0;border-bottom:1px solid #ccdced}.hc-pm .stack{display:grid;gap:8px}.hc-pm .detail-section{margin-top:16px}.hc-pm h3{font-size:18px;color:#102b48;margin:6px 0}.hc-pm .search-input{min-width:0;flex:1}.hc-pm .search-input input{width:100%}
+@media(max-width:900px){.hc-pm .workspace{grid-template-columns:minmax(0,1fr)}.hc-pm .table-wrap{max-height:55vh}}
+.hc-pm #alphaColumns{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0}.hc-pm #alphaColumns label{display:flex;align-items:center;gap:4px}.hc-pm #alphaReferenceResult{max-height:260px;overflow:auto;overflow-wrap:anywhere}
+.hc-pm #alphaColumns{display:grid;gap:5px}.hc-pm #alphaColumns label{display:grid;grid-template-columns:20px minmax(90px,1fr) 32px 32px 75px;gap:4px}.hc-pm #alphaColumns button{padding:4px}.hc-pm #alphaColumns input[type=number]{width:75px}.hc-pm #alphaShelf{max-height:240px;overflow:auto}
+
+.hc-pm textarea{font:inherit;padding:7px;border:1px solid #ccdced;border-radius:7px;color:#14283e;background:white;max-width:100%;width:100%;min-width:0;resize:vertical;white-space:pre-wrap}.hc-pm .pm-staged-value{display:block;color:#1856a2;white-space:normal}.hc-pm #alphaShelf,.hc-pm #alphaReview{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Data-free shell uses the identical operational grid and page body. */
+.hc-pm .hc-pm-shell-notice{padding:12px 16px;margin:0 0 12px;border:1px solid #d8bb76;border-radius:8px;background:#fff6dc;color:#493a13;line-height:1.5}
+.hc-pm .panel-content label{display:grid;gap:4px;margin:4px 0}.hc-pm .panel-content details{border:1px solid #ccdced;border-radius:7px;padding:8px;margin:8px 0}.hc-pm .panel-content summary{cursor:pointer;font-weight:600}.hc-pm #alphaCodeChoices button{margin:3px}.hc-pm .table-wrap{min-height:200px}.hc-pm input:disabled,.hc-pm select:disabled,.hc-pm textarea:disabled{background:#f3f5f8;color:#526273}
+
+.hc-pm dialog{width:min(680px,calc(100% - 24px));max-height:90vh;overflow:auto;padding:16px;border:1px solid #ccdced;border-radius:12px;color:#14283e;background:white}.hc-pm dialog::backdrop{background:#102b4890}.hc-pm .pm-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.hc-pm .pm-dialog-field{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid #ccdced}.hc-pm .pm-dialog-field span,.hc-pm .pm-dialog-field p{font-size:14px;margin:0;white-space:pre-wrap}.hc-pm .pm-dialog-field button{justify-self:start}
+</style></head>
+<body><main id="pm-shell"><p>Loading Product Manager shell. Shared services are not connected.</p></main><script>'use strict';
+(()=>{
+const reader=(()=>{
+
+// Product Manager consumer of Core hc.alpha.read/1. No provider, session issuer,
+// endpoint mount, credentials, production URL, or mutation. Inject approved GET port.
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+const literal=x=>typeof x==='string'&&x.length<=256&&x.trim().length>0&&!/[\x00-\x1f\x7f]/.test(x);
+const member=x=>x&&id(x.productId)&&Object.hasOwn(x,'variantId')&&(x.variantId===null||id(x.variantId));
+const same=(a,b)=>a.productId===b.productId&&a.variantId===b.variantId;
+const clone=structuredClone;
+const namespaces=new Set(['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','SUPPLIER_SKU','MANUFACTURER_PART','ALIAS','CUSTOM','ITF','JAN']);
+// Current protected Core exact lookup only admits explicit unscoped namespaces.
+const lookupNamespaces=new Set([...namespaces].filter(k=>k!=='SUPPLIER_SKU'&&k!=='MANUFACTURER_PART'));
+const statuses=new Set(['EXACT_UNIQUE','AMBIGUOUS','NO_MATCH','INCOMPLETE','UNAVAILABLE','CANDIDATES','VERIFIED_SELECTION']);
+const path=(p,q={})=>'/api/hc/v1/'+p+(Object.keys(q).length?'?'+new URLSearchParams(q):'');
+const targetParams=t=>({productId:t.productId,variantId:t.variantId??''});
+const decimal=x=>typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x);
+function envelope(r){if(r?.status!==200){throw Error(r?.status===403?'DENIED':r?.status===401?'SESSION_REQUIRED':'UNAVAILABLE');}const b=r.body;if(b?.version!=='hc.alpha.read/1'||b.readOnly!==true||!literal(b.revision)||typeof b.complete!=='boolean'||typeof b.observedAt!=='string'||!Number.isFinite(Date.parse(b.observedAt))||new Date(b.observedAt).toISOString()!==b.observedAt||!Object.hasOwn(b,'data'))throw Error('INVALID_ENVELOPE');return b;}
+function candidates(b,kind){const d=b.data;if(!d||!statuses.has(d.status)||d.complete!==b.complete||!Array.isArray(d.candidates)||d.candidates.some(c=>!member(c)||!literal(c.name)||('active'in c&&typeof c.active!=='boolean'))||new Set(d.candidates.map(c=>JSON.stringify([c.productId,c.variantId]))).size!==d.candidates.length)throw Error('INVALID_LOOKUP');if(d.status==='AMBIGUOUS'&&d.candidates.length<2||(d.status==='EXACT_UNIQUE'||d.status==='VERIFIED_SELECTION')&&(!b.complete||d.candidates.length!==1)||d.status==='NO_MATCH'&&(!b.complete||d.candidates.length)||['INCOMPLETE','UNAVAILABLE'].includes(d.status)&&b.complete||kind==='name'&&['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(d.status)||kind!=='selection'&&d.status==='VERIFIED_SELECTION')throw Error('INVALID_LOOKUP');return {status:d.status,complete:b.complete,revision:b.revision,candidates:d.candidates.map(c=>({productId:c.productId,variantId:c.variantId,name:c.name,...('active'in c?{active:c.active}:{})}))};}
+function money(v){if(v==null)return null;if(!decimal(v.amount)||!/^[A-Z]{3}$/.test(v.currency)||!literal(v.basis))throw Error('INVALID_MONEY');return {amount:v.amount,currency:v.currency,basis:v.basis};}
+function product(b,t){const d=b.data;if(!member(d)||!same(d,t))throw Error('TARGET_MISMATCH');const out={productId:d.productId,variantId:d.variantId,revision:b.revision,complete:b.complete,observedAt:b.observedAt};for(const k of ['name','sku','description','categoryId','brandId'])if(Object.hasOwn(d,k)){if(d[k]!==null&&typeof d[k]!=='string')throw Error('INVALID_PRODUCT');out[k]=d[k];}for(const k of ['retail','wholesale'])if(Object.hasOwn(d,k))out[k]=money(d[k]);if(Object.hasOwn(d,'identifiers')){if(!Array.isArray(d.identifiers)||d.identifiers.some(x=>!x||!namespaces.has(x.kind)||!literal(x.value)))throw Error('INVALID_IDENTIFIERS');out.identifiers=d.identifiers.map(x=>({kind:x.kind,value:x.value}));}if(Object.hasOwn(d,'supplierLinks')){if(!Array.isArray(d.supplierLinks)||d.supplierLinks.some(x=>!id(x?.supplierId)))throw Error('INVALID_SUPPLIERS');out.supplierLinks=d.supplierLinks.map(x=>({supplierId:x.supplierId,...(typeof x.supplierCode==='string'?{supplierCode:x.supplierCode}:{}),...(Object.hasOwn(x,'cost')?{cost:money(x.cost)}:{})}));}if(Object.hasOwn(d,'tagIds')){if(!Array.isArray(d.tagIds)||!d.tagIds.every(id))throw Error('INVALID_TAGS');out.tagIds=[...d.tagIds];}return out;}
+// First CR-05 product.read only. Host independently admits this target;
+// this consumer does not confer lookup membership, edit or label authority.
+function createReviewedProductReadConsumer({get,target}={}){
+ if(typeof get!=='function'||!target||Object.getPrototypeOf(target)!==Object.prototype||Reflect.ownKeys(target).length!==2||!['productId','variantId'].every(k=>Object.hasOwn(Object.getOwnPropertyDescriptor(target,k)??{},'value'))||!member(target))throw Error('REVIEWED_TARGET_REQUIRED');
+ const admitted=Object.freeze({productId:target.productId,variantId:target.variantId});
+ let closed=false,attempted=false;
+ async function read(){
+  if(closed||attempted)throw Error('REVIEWED_READ_NOT_AVAILABLE');
+  attempted=true;
+  const response=await get(path('products/'+admitted.productId,{variantId:admitted.variantId??''}));
+  if(closed)throw Error('STALE_REQUEST');
+  return clone(product(envelope(response),admitted));
+ }
+ return Object.freeze({target:admitted,read,dispose(){closed=true;}});
+}
+function createCoreAlphaConsumer({get,environment}={}){
+ if(environment!=='test')throw Error('APPROVED_TEST_PORT_REQUIRED');
+ return createProductManagerReadConsumer({get});
+}
+// Host injects an already protected shared GET port. This does not establish
+// authorization, session admission, actual source coverage or write capability.
+function createProductManagerReadConsumer({get}={}){
+ if(typeof get!=='function')throw Error('PROTECTED_READ_PORT_REQUIRED');
+ let generation=0,search=null,selected=null,draft=null,categoryProof=null;
+ const clear=()=>{generation++;search=selected=draft=categoryProof=null;};
+ async function read(p,epoch){const b=envelope(await get(p));if(epoch!==generation)throw Error('STALE_REQUEST');return b;}
+ async function lookup({kind,value,namespace}={}){clear();const epoch=generation;if(!literal(value)||!['exact','name'].includes(kind)||(kind==='exact'?!lookupNamespaces.has(namespace):namespace!==undefined))throw Error('INVALID_QUERY');const b=await read(kind==='exact'?path('catalog/lookup',{value,...(namespace?{kind:namespace}:{})}):path('catalog/search',{q:value,limit:'100'}),epoch);search=candidates(b,kind);return clone(search);}
+ async function select(t){const prior=search;selected=draft=categoryProof=null;const epoch=++generation;if(!member(t)||!prior||!prior.candidates.some(c=>same(c,t))||!['EXACT_UNIQUE','CANDIDATES','AMBIGUOUS'].includes(prior.status))throw Error('EXPLICIT_CANDIDATE_REQUIRED');try{const v=await read(path('catalog/selection',targetParams(t)),epoch),result=candidates(v,'selection');if(v.revision!==prior.revision||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(result.status)||!same(result.candidates[0],t))throw Error('SELECTION_NOT_VERIFIED');const b=await read(path('products/'+t.productId,{variantId:t.variantId??''}),epoch);if(b.revision!==v.revision)throw Error('STALE_REVISION');selected=product(b,t);return clone(selected);}catch(e){if(epoch===generation)clear();throw e;}}
+ function parseReferences(b){
+  if(!Array.isArray(b.data)||b.data.some(x=>!id(x?.id)||!literal(x.name))||new Set(b.data.map(x=>x.id)).size!==b.data.length)throw Error('INVALID_REFERENCE');
+  return {revision:b.revision,complete:b.complete,items:b.data.map(x=>({id:x.id,name:x.name,...(id(x.parentId)?{parentId:x.parentId}:{})}))};
+ }
+ async function references(kind){
+  if(!['categories','brands','tags','suppliers'].includes(kind))throw Error('INVALID_REFERENCE');
+  const epoch=generation;if(kind==='categories')categoryProof=null;
+  try{const b=await read(path(kind),epoch);if(epoch!==generation)throw Error('STALE_REQUEST');if((selected&&selected.revision!==b.revision)||(search&&search.revision!==b.revision))throw Error('STALE_REVISION');const r=parseReferences(b);
+   if(kind==='categories'&&selected?.complete&&r.complete)categoryProof={epoch,revision:r.revision,productId:selected.productId,variantId:selected.variantId,ids:r.items.map(i=>i.id)};
+   return r;
+  }catch(e){if(epoch===generation)clear();throw e;}
+ }
+ async function confirmCategoryIds(proposals,revision,epoch){
+  const ids=proposals.filter(p=>p.field==='categoryId').map(p=>p.proposed);
+  const b=await read(path('categories'),epoch),r=parseReferences(b);
+  if(epoch!==generation)throw Error('STALE_REQUEST');
+  if(!r.complete||r.revision!==revision||ids.some(x=>!id(x)||!r.items.some(i=>i.id===x)))throw Error('STALE_REVISION');
+ }
+ // Existing Core C2 custom-field routes. Values are independently authorized and
+ // must never be inferred from definitions or absent values. No field writes here.
+ async function customFields(kind){
+  if(!['definitions','values'].includes(kind)||kind==='values'&&!selected)throw Error('EXPLICIT_SELECTION_REQUIRED');
+  const target=selected,epoch=generation;
+  try{const b=await read(kind==='definitions'?path('catalog/custom-fields'):path('products/'+target.productId+'/custom-fields',{variantId:target.variantId??''}),epoch);
+   if((target&&target.revision!==b.revision)||(search&&search.revision!==b.revision))throw Error('STALE_REVISION');
+   if(!Array.isArray(b.data)||b.data.some(x=>!id(x?.definitionId))||new Set(b.data.map(x=>x.definitionId)).size!==b.data.length)throw Error('INVALID_CUSTOM_FIELDS');
+   const items=b.data.map(x=>{
+    if(kind==='values'){if(!Object.hasOwn(x,'value')||!(x.value===null||typeof x.value==='boolean'||typeof x.value==='string'&&x.value.length<=16384&&!x.value.includes('\0')))throw Error('INVALID_CUSTOM_FIELDS');return {definitionId:x.definitionId,value:x.value};}
+    const out={definitionId:x.definitionId};for(const k of ['name','title','type'])if(Object.hasOwn(x,k)){if(typeof x[k]!=='string'||x[k].length>16384||x[k].includes('\0'))throw Error('INVALID_CUSTOM_FIELDS');out[k]=x[k];}return out;
+   });return {revision:b.revision,complete:b.complete,observedAt:b.observedAt,...(kind==='values'?{productId:target.productId,variantId:target.variantId}:{}),items};
+  }catch(e){if(epoch===generation)clear();throw e;}
+ }
+ // Refresh the exact selected target and original monetary observation immediately
+ // before review. This is a read-only evidence check, not a writer admission or token.
+ async function revalidate(){
+  if(!draft||!selected)throw Error('PREVIEW_NOT_AVAILABLE');
+  const prior=selected,proposal=clone(draft);selected=draft=categoryProof=null;const epoch=++generation;
+  try{const v=await read(path('catalog/selection',targetParams(prior)),epoch),r=candidates(v,'selection');
+   if(v.revision!==prior.revision||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(r.status)||!same(r.candidates[0],prior))throw Error('STALE_REVISION');
+   const b=await read(path('products/'+prior.productId,{variantId:prior.variantId??''}),epoch),d=product(b,prior);
+   if(!d.complete||d.revision!==prior.revision||d.observedAt<prior.observedAt||JSON.stringify(d[proposal.field])!==JSON.stringify(proposal.original)||proposal.field==='wholesale'&&JSON.stringify(d.supplierLinks)!==JSON.stringify(prior.supplierLinks))throw Error('STALE_REVISION');
+   if(proposal.field==='categoryId'){await confirmCategoryIds([proposal],d.revision,epoch);if(epoch!==generation)throw Error('STALE_REQUEST');}selected=d;draft={...proposal,revalidatedAt:d.observedAt};return clone(draft);
+  }catch(e){if(epoch===generation)clear();throw e;}
+ }
+ // Read-only whole-shelf check. Each explicitly staged canonical target is read
+ // once via selection/detail. No partial success, no execution authority, no retry.
+ async function revalidateShelf(entries){
+  const prior=search;
+  if(!prior||!Array.isArray(entries)||!entries.length||entries.length>50)throw Error('PREVIEW_NOT_AVAILABLE');
+  const proposals=clone(entries),groups=new Map(),keys=new Set();
+  for(const p of proposals){
+   if(!member(p)||p.status!=='PREVIEW_ONLY'||p.executionEnabled!==false||!['retail','wholesale','identifiers','name','sku','description','categoryId'].includes(p.field)||p.revision!==prior.revision||!prior.candidates.some(c=>same(c,p))||typeof p.observedAt!=='string'||!Number.isFinite(Date.parse(p.observedAt))||new Date(p.observedAt).toISOString()!==p.observedAt||!Object.hasOwn(p,'original'))throw Error('PREVIEW_NOT_AVAILABLE');
+   const k=JSON.stringify([p.productId,p.variantId]),f=JSON.stringify([p.productId,p.variantId,p.field]);if(keys.has(f))throw Error('PREVIEW_NOT_AVAILABLE');keys.add(f);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p);
+  }
+  const epoch=++generation;selected=draft=categoryProof=null;
+  try{const checked=[];
+   if(proposals.some(p=>p.field==='categoryId')){await confirmCategoryIds(proposals,prior.revision,epoch);if(epoch!==generation)throw Error('STALE_REQUEST');}
+   for(const group of groups.values()){
+    const t=group[0],v=await read(path('catalog/selection',targetParams(t)),epoch),r=candidates(v,'selection');
+    if(v.revision!==prior.revision||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(r.status)||!same(r.candidates[0],t))throw Error('STALE_REVISION');
+    const b=await read(path('products/'+t.productId,{variantId:t.variantId??''}),epoch),d=product(b,t);
+    if(!d.complete||d.revision!==prior.revision)throw Error('STALE_REVISION');
+    for(const p of group){if(d.observedAt<p.observedAt||JSON.stringify(d[p.field])!==JSON.stringify(p.original)||p.field==='wholesale'&&JSON.stringify(d.supplierLinks)!==JSON.stringify(p.originalSupplierLinks))throw Error('STALE_REVISION');checked.push({...p,revalidatedAt:d.observedAt});}
+   }
+   return clone(checked);
+  }catch(e){if(epoch===generation)clear();throw e;}
+ }
+ // Label queue entries are explicit prior selected observations, not lookup
+ // candidates. Recheck each selected identity and saved label fields through Core.
+ async function revalidateLabelTargets(entries){
+  const prior=search;
+  if(!prior||!Array.isArray(entries)||!entries.length||entries.length>50)throw Error('PREVIEW_NOT_AVAILABLE');
+  const queue=clone(entries),keys=new Set();
+  for(const t of queue){const k=JSON.stringify([t?.productId,t?.variantId]);if(!member(t)||keys.has(k)||t.revision!==prior.revision||!prior.candidates.some(c=>same(c,t))||!t.complete||typeof t.observedAt!=='string'||!Number.isFinite(Date.parse(t.observedAt))||!literal(t.sku)||!literal(t.name)||!t.retail)throw Error('PREVIEW_NOT_AVAILABLE');keys.add(k);}
+  const epoch=++generation;selected=draft=categoryProof=null;
+  try{const checked=[];for(const t of queue){
+   const v=await read(path('catalog/selection',targetParams(t)),epoch),r=candidates(v,'selection');
+   if(v.revision!==prior.revision||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(r.status)||!same(r.candidates[0],t))throw Error('STALE_REVISION');
+   const b=await read(path('products/'+t.productId,{variantId:t.variantId??''}),epoch),d=product(b,t);
+   if(!d.complete||d.revision!==t.revision||d.observedAt<t.observedAt||d.sku!==t.sku||d.name!==t.name||JSON.stringify(d.retail)!==JSON.stringify(t.retail))throw Error('STALE_REVISION');
+   checked.push({...d,quantity:t.quantity});
+  }return clone(checked);}catch(e){if(epoch===generation)clear();throw e;}
+ }
+ function buildProposal(selected,field,value){
+  // Description/category effects have not been released by the shared writer.
+  if(['description','categoryId'].includes(field)){
+   if(!selected?.complete||selected.variantId!==null||typeof selected[field]!=='string'||typeof value!=='string')throw Error('FIELD_PREVIEW_NOT_AVAILABLE');
+   if(field==='description'&&(value.length>16384||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)))throw Error('INVALID_DESCRIPTION');
+   if(field==='categoryId'&&!id(value))throw Error('CATEGORY_REFERENCE_REQUIRED');
+   if(value===selected[field])throw Error('NO_CHANGE');
+   return {status:'PREVIEW_ONLY',executionEnabled:false,capability:'UNSUPPORTED_EFFECT_PREVIEW_ONLY',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:null,revision:selected.revision,observedAt:selected.observedAt,field,original:selected[field],proposed:value,restoration:{value:selected[field],requiresSeparateApproval:true}};
+  }
+  if(['name','sku'].includes(field)){
+   if(!selected?.complete||selected.variantId!==null||!literal(selected[field])||!literal(value)||value.trim()!==value||selected[field].trim()!==selected[field])throw Error('STANDALONE_TEXT_REQUIRED');
+   if(value===selected[field])throw Error('NO_CHANGE');
+   return {status:'PREVIEW_ONLY',executionEnabled:false,capability:'STANDALONE_CANDIDATE',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:null,revision:selected.revision,observedAt:selected.observedAt,field,original:selected[field],proposed:value,restoration:{value:selected[field],requiresSeparateApproval:true}};
+  }
+  if(!selected||!selected.complete||!['retail','wholesale'].includes(field)||!/^\d{1,12}(?:\.\d{1,2})?$/.test(value)||typeof value!=='string'||!selected[field]||!decimal(selected[field].amount))throw Error('PREVIEW_NOT_AVAILABLE');const old=selected[field];if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(old.amount))throw Error('UNSUPPORTED_MONEY_PRECISION');const cents=x=>{let [a,b='']=x.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};if(cents(value)===cents(old.amount))throw Error('NO_CHANGE');return {status:'PREVIEW_ONLY',executionEnabled:false,capability:'UNVERIFIED',authorization:'NOT_ESTABLISHED',productId:selected.productId,variantId:selected.variantId,revision:selected.revision,observedAt:selected.observedAt,field,original:clone(old),proposed:{...old,amount:value},restoration:{amount:old.amount,requiresSeparateApproval:true},...(field==='wholesale'?{supplierBinding:'UNVERIFIED',originalSupplierLinks:clone(selected.supplierLinks)}:{})};}
+ // Bulk preview is a bounded read-only observation of explicitly checked
+ // canonical candidates. It is not a shared writer batch or an authorization.
+ async function previewBulk({targets,field,value}={}){
+  const prior=search;
+  if(!prior||!Array.isArray(targets)||!targets.length||targets.length>20||!['retail','wholesale'].includes(field)||typeof value!=='string'||!/^\d{1,12}(?:\.\d{1,2})?$/.test(value))throw Error('INVALID_BULK_PREVIEW');
+  const seen=new Set(),list=clone(targets);
+  for(const t of list){const k=JSON.stringify([t?.productId,t?.variantId]);if(!member(t)||seen.has(k)||!prior.candidates.some(x=>same(x,t))||!['EXACT_UNIQUE','AMBIGUOUS','CANDIDATES'].includes(prior.status))throw Error('EXPLICIT_CANDIDATE_REQUIRED');seen.add(k);}
+  const epoch=++generation;selected=draft=categoryProof=null;
+  try{
+   const items=[];
+   for(const t of list){
+    const v=await read(path('catalog/selection',targetParams(t)),epoch),r=candidates(v,'selection');
+    if(v.revision!==prior.revision||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(r.status)||!same(r.candidates[0],t))throw Error('STALE_REVISION');
+    const b=await read(path('products/'+t.productId,{variantId:t.variantId??''}),epoch),d=product(b,t);
+    if(!d.complete||d.revision!==prior.revision)throw Error('STALE_REVISION');
+    let p;try{p=buildProposal(d,field,value);}catch(e){if(e?.message!=='NO_CHANGE')throw e;}
+    const name=prior.candidates.find(x=>same(x,t)).name;
+    items.push(p?{...p,name}:{status:'UNCHANGED',executionEnabled:false,productId:d.productId,variantId:d.variantId,revision:d.revision,observedAt:d.observedAt,field,original:clone(d[field]),proposed:clone(d[field]),name,...(field==='wholesale'?{supplierBinding:'UNVERIFIED',originalSupplierLinks:clone(d.supplierLinks)}:{})});
+   }
+   // A common numeric amount is only meaningful with a common monetary basis.
+   if(items.some(p=>p.original.currency!==items[0].original.currency||p.original.basis!==items[0].original.basis))throw Error('MIXED_PRICE_BASIS');
+   return {status:'BULK_PREVIEW_ONLY',executionEnabled:false,field,value,revision:prior.revision,items};
+  }catch(e){if(epoch===generation)clear();throw e;}
+ }
+ async function revalidateBulk(review){
+  if(review?.status!=='BULK_PREVIEW_ONLY'||review.executionEnabled!==false||!Array.isArray(review.items))throw Error('INVALID_BULK_PREVIEW');
+  const before=clone(review),after=await previewBulk({targets:before.items.map(({productId,variantId})=>({productId,variantId})),field:before.field,value:before.value});
+  if(after.revision!==before.revision||after.items.length!==before.items.length||after.items.some((p,i)=>{const old=before.items[i];return !same(p,old)||p.field!==old.field||p.status!==old.status||p.revision!==old.revision||p.observedAt<old.observedAt||JSON.stringify(p.original)!==JSON.stringify(old.original)||JSON.stringify(p.proposed)!==JSON.stringify(old.proposed)||JSON.stringify(p.originalSupplierLinks)!==JSON.stringify(old.originalSupplierLinks)})){clear();throw Error('STALE_REVISION');}
+  return after;
+ }
+ function stage(field,value){
+  if(field==='categoryId'&&(!categoryProof||categoryProof.epoch!==generation||categoryProof.revision!==selected?.revision||!same(categoryProof,selected)||!categoryProof.ids.includes(value)))throw Error('CATEGORY_REFERENCE_REQUIRED');
+  draft=buildProposal(selected,field,value);return clone(draft);
+ }
+ return Object.freeze({lookup,select,references,customFields,revalidate,revalidateShelf,revalidateLabelTargets,previewBulk,revalidateBulk,stage,currentDetail:()=>clone(selected),review:()=>clone(draft),undo:()=>{if(!selected){clear();return;}draft=null;},clear});
+}
+
+return Object.freeze({createProductManagerReadConsumer,createReviewedProductReadConsumer});
+})();
+const view=(()=>{
+
+// Feature-local DOM binding. No network, session issuer, or writer.
+// A commissioned host must inject the approved Core consumer and clear on session change.
+function bindCoreAlphaView(root,consumer,{extended=false,workspace=null,renderLabelPdf,disconnected=false}={}){
+ if(disconnected&&(consumer!==null||!extended||!workspace||renderLabelPdf!==undefined))throw Error('DATA_FREE_SHELL_REQUIRED');
+ if(!disconnected&&!consumer)throw Error('PROTECTED_CONSUMER_REQUIRED');
+ const el=id=>{const x=root.querySelector('#'+id);if(!x)throw Error('Missing view element '+id);return x;};
+ const doc=root.ownerDocument;const nodes=Object.fromEntries(['alphaQuery','alphaExact','alphaName','alphaStatus','alphaRows','alphaDetails','alphaField','alphaAmount','alphaStage','alphaUndo','alphaReview','alphaClear','alphaNamespace','alphaFilter','alphaSort','alphaActiveOnly','alphaCount'].map(id=>[id,el(id)]));
+ const extra=extended?Object.fromEntries(['alphaReferenceKind','alphaLoadReference','alphaReferenceResult','alphaRevalidate','alphaWriteStatus','alphaColumns',...(workspace?['alphaLayout','alphaLayoutName','alphaRenameLayout','alphaResetLayout','alphaLayoutStatus','alphaShelf','alphaRevalidateShelf','alphaShelfStatus','alphaLabelQty','alphaLabelRow','alphaLabelCol','alphaPrepareLabels','alphaQueueLabel','alphaLabelQueue','alphaPrepareLabelBatch','alphaRenderLabelBatch','alphaPdfLink','alphaLabelPreview','alphaCodeAction','alphaCodeKind','alphaCodeExisting','alphaCodeValue','alphaCodeStage','alphaCodeStatus','alphaCodeChoices','alphaEditPopup','alphaEditDialog','alphaEditDialogTitle','alphaEditDialogFields','alphaEditDialogClose','alphaCreateName','alphaCreateSku','alphaCreateRetail','alphaCreatePreview','alphaCreateDiscard','alphaCreateStatus','alphaBulkCount','alphaBulkVisible','alphaBulkClear','alphaBulkField','alphaBulkValue','alphaBulkPrepare','alphaBulkRecheck','alphaBulkDiscard','alphaBulkStatus','alphaBulkReview','alphaFilterField1','alphaFilterOp1','alphaFilterValue1','alphaFilterField2','alphaFilterOp2','alphaFilterValue2','alphaFilterCombine','alphaCheckedOnly','alphaFilterReset','alphaFilterStatus','alphaDescription']:[])].map(id=>[id,el(id)])):null;
+ let epoch=0,searchGeneration=0,rowGeneration=0,detail=null,disposed=false,result=null,extraEpoch=0;
+ const hiddenColumns=new Set();const columnLabels=['Product','Product ID','Variant','Active','Selection','Primary SKU','Retail','Wholesale','Category ID','Brand ID','Identifiers','Detail evidence','Description','Tag IDs','Supplier links'];
+ let draggedColumn=null,visibleTargets=[];const bulkTargets=new Map();
+ let busy=false,shelfGeneration=0,pdfUrl=null,pdfEpoch=0,popupGeneration=0;const layoutControls=[];
+ const urls=doc?.defaultView?.URL;
+ const rendererAvailable=typeof renderLabelPdf==='function'&&typeof urls?.createObjectURL==='function'&&typeof urls?.revokeObjectURL==='function';
+ function clearPdf(){pdfEpoch++;if(pdfUrl){urls.revokeObjectURL(pdfUrl);pdfUrl=null;}if(extra&&workspace)extra.alphaPdfLink.replaceChildren();}
+
+ function applyColumns(){if(!extra)return;const layout=workspace?.layout();const apply=row=>{const cells=Array.from(row.children);if(!cells.length)return;cells.forEach((cell,i)=>{if(cell.pmColumn===undefined)cell.pmColumn=i;const j=cell.pmColumn;cell.hidden=layout?layout.hidden.includes(j):hiddenColumns.has(j);if(cell.style&&layout){const w=layout.widths[j];cell.style.width=w?`${w}px`:'';cell.style.minWidth=w?`${w}px`:'';cell.style.maxWidth=w?`${w}px`:'';}});if(layout&&cells.length===columnLabels.length){const ordered=layout.order.map(j=>cells.find(c=>c.pmColumn===j));if(ordered.some((c,i)=>c!==cells[i])){row.replaceChildren();for(const cell of ordered)row.append(cell);}}};for(const row of nodes.alphaRows.children)apply(row);const head=root.querySelector('thead tr');if(head){apply(head);bindColumnDrag(head);}}
+ // Keep pointer rearrangement local to this mount and active layout. The existing
+ // keyboard column controls remain available; no data retrieval or write occurs.
+ function bindColumnDrag(head){
+  if(!workspace)return;
+  const current=cell=>!disposed&&root.querySelector('thead tr')===head&&Array.from(head.children).includes(cell)&&!cell.hidden;
+  for(const cell of Array.from(head.children)){
+   const column=cell.pmColumn, movable=column!==0&&column!==4&&columnLabels[column]!==undefined;
+   const admitted=()=>draggedColumn&&draggedColumn.head===head&&draggedColumn.slot===workspace.slot()&&current(draggedColumn.cell)&&current(cell);
+   cell.draggable=movable;
+   if(movable)cell.title='Drag to reorder; keyboard controls are in Columns';
+   cell.ondragstart=e=>{draggedColumn=null;if(!movable||!current(cell)||!e.dataTransfer){e.preventDefault();return;}draggedColumn={head,cell,column,slot:workspace.slot()};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(column));};
+   cell.ondragover=e=>{if(!admitted())return;e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='move';};
+   cell.ondrop=e=>{if(!admitted())return;e.preventDefault();const from=draggedColumn.column;draggedColumn=null;const order=workspace.layout().order,at=order.indexOf(from),to=order.indexOf(column);if(at<0||to<0||at===to)return;const step=to>at?1:-1;for(let i=at;i!==to;i+=step)workspace.move(from,step);applyColumns();extra.alphaLayoutStatus.textContent='Column moved in this layout.';};
+   cell.ondragend=()=>{if(draggedColumn?.cell===cell)draggedColumn=null;};
+  }
+ }
+ function detachColumnDrag(){
+  draggedColumn=null;
+  if(!workspace)return;
+  const head=root.querySelector('thead tr');
+  for(const cell of Array.from(head?.children??[])){cell.ondragstart=cell.ondragover=cell.ondrop=cell.ondragend=null;cell.draggable=false;}
+ }
+ function closeEditor(){
+  if(!workspace)return;popupGeneration++;
+  const dialog=extra.alphaEditDialog;
+  if(dialog.open&&typeof dialog.close==='function')dialog.close();
+  extra.alphaEditDialogFields.replaceChildren();extra.alphaEditDialogTitle.textContent='Edit verified product';
+ }
+ function openEditor(){
+  if(disposed||disconnected||busy||!detail?.complete||workspace.bulk()||extra.alphaEditPopup.disabled)return;
+  const dialog=extra.alphaEditDialog;if(typeof dialog.showModal!=='function')return;
+  closeEditor();const d=detail,serial=++popupGeneration;
+  const live=()=>!disposed&&!busy&&detail===d&&serial===popupGeneration&&dialog.open&&!workspace.bulk();
+  extra.alphaEditDialogTitle.textContent='Edit '+(d.name??d.productId)+' · '+d.productId+' / '+(d.variantId??'nonvariant');
+  const host=extra.alphaEditDialogFields;
+  for(const [field,label] of [['name','Product name'],['sku','Primary SKU'],['retail','Retail'],['wholesale','Wholesale / cost'],['description','Description']]){
+   const row=text('div','',host);row.className='pm-dialog-field';text('strong',label,row);
+   text('span','Saved: '+formatProposal(d[field]),row);
+   const prior=stagedField(d,field),input=text(field==='description'?'textarea':'input','',row);if(field!=='description')input.type='text';input.inputMode=['retail','wholesale'].includes(field)?'decimal':'text';input.value=fieldInput(field,prior?.proposed??d[field]);input.setAttribute?.('aria-label',label+' proposal');
+   const stageButton=text('button','Stage preview',row);stageButton.type='button';
+   const message=text('p',prior?'Staged preview, not saved.':'',row);message.setAttribute?.('role','status');
+   input.disabled=stageButton.disabled=!editable(d,field);
+   if(input.disabled)message.textContent='Unavailable for this product or field.';
+   const submit=()=>{if(!live()||input.disabled)return;
+    nodes.alphaField.value=field;syncAmount();if(field==='description')extra.alphaDescription.value=input.value;else nodes.alphaAmount.value=input.value;
+    if(stageValue(field,input.value)){message.textContent='Staged preview — review before execution.';input.removeAttribute?.('aria-invalid');}
+    else if(live()){message.textContent=nodes.alphaStatus.textContent;input.setAttribute?.('aria-invalid','true');input.focus?.();}
+   };
+   stageButton.onclick=submit;input.oninput=()=>{if(live()){message.textContent='Unstaged input';input.removeAttribute?.('aria-invalid');}};
+   input.onkeydown=e=>{if(!live()||e.isComposing)return;if(e.key==='Enter'&&(field!=='description'||e.ctrlKey||e.metaKey)){e.preventDefault();submit();}else if(e.key==='Escape'){e.preventDefault();closeEditor();extra.alphaEditPopup.focus?.();}};
+  }
+  text('p','Category, supplier, tags, custom fields and identifiers use the verified reference and identifier sections. Unsupported shared effects remain previews or unavailable.',host);
+  dialog.showModal();
+ }
+ function renderIdentifierChoices(shelf){
+  const box=extra.alphaCodeChoices;box.replaceChildren();
+  if(!detail?.complete||!Array.isArray(detail.identifiers)){text('p','Select a product with a complete identifier collection.',box);return;}
+  const t=detail,p=workspace.list().find(x=>x.productId===t.productId&&x.variantId===t.variantId&&x.field==='identifiers');
+  const codes=p?.proposed??t.identifiers;
+  text('p',p?'Staged identifier collection (not saved)':'Saved identifier collection',box);
+  if(!codes.length)text('p','No codes in this collection. Use Add to stage one.',box);
+  for(const code of codes){
+   const line=text('div','',box);text('span',code.kind+': '+code.value+' ',line);
+   if(!['CUSTOM','UPC','EAN','ISBN'].includes(code.kind))continue;
+   const unique=codes.filter(c=>c.kind===code.kind&&c.value===code.value).length===1;
+   for(const [action,label] of [['replace','Edit'],['remove','Remove']]){
+    const b=text('button',label,line);b.type='button';b.disabled=busy||!!workspace.bulk()||!unique;
+    b.onclick=()=>{if(disposed||busy||shelf!==shelfGeneration||detail!==t||b.disabled)return;extra.alphaCodeAction.value=action;extra.alphaCodeKind.value=code.kind;extra.alphaCodeExisting.value=code.value;extra.alphaCodeValue.value='';extra.alphaCodeStatus.textContent='Exact code selected. '+(action==='replace'?'Enter replacement and stage.':'Stage removal to review.');if(action==='replace')extra.alphaCodeValue.focus?.();};
+   }
+  }
+ }
+ function renderShelf(){if(!workspace)return;clearPdf();const shelf=shelfGeneration+=1;extra.alphaEditPopup.disabled=disconnected||busy||!detail?.complete||!!workspace.bulk()||typeof extra.alphaEditDialog.showModal!=='function';renderIdentifierChoices(shelf);extra.alphaLabelPreview.textContent=workspace.labelsAvailable?'Select a verified product with no staged previews.':'Shared Avery adapter unavailable.';extra.alphaPrepareLabels.disabled=!workspace.labelsAvailable||!detail||busy||workspace.hasProposals();extra.alphaCodeStage.disabled=busy||!!workspace.bulk()||!detail?.complete||!Array.isArray(detail?.identifiers);extra.alphaQueueLabel.disabled=extra.alphaPrepareLabels.disabled;const labels=workspace.labelList();extra.alphaPrepareLabelBatch.disabled=busy||!workspace.labelsAvailable||!labels.length||workspace.hasProposals();extra.alphaRenderLabelBatch.disabled=!rendererAvailable||extra.alphaPrepareLabelBatch.disabled;extra.alphaPdfLink.textContent=rendererAvailable?'':'Approved PDF renderer unavailable.';extra.alphaLabelQueue.replaceChildren();text('p',`${labels.length} selected label product(s)`,extra.alphaLabelQueue);for(const t of labels){const row=text('div','',extra.alphaLabelQueue);text('span',`${t.name} · ${t.productId}/${t.variantId??'nonvariant'} · ${t.quantity} labels`,row);const b=text('button','Remove',row);b.type='button';b.disabled=busy;b.onclick=()=>{if(disposed||busy||shelf!==shelfGeneration)return;workspace.removeLabel(t);renderShelf();};}extra.alphaShelf.replaceChildren();const entries=workspace.list();extra.alphaRevalidateShelf.disabled=busy||!entries.length;extra.alphaShelfStatus.textContent='';text('p',`${entries.length} individual preview(s) — execution disabled`,extra.alphaShelf);for(const p of entries){const row=text('div','',extra.alphaShelf);row.className='detail-row';text('span',`${p.productId} / ${p.variantId??'nonvariant'} · ${p.field}: ${p.field==='identifiers'?`${p.operations.map(op=>`${op.action} ${op.kind} ${op.existing??''} → ${op.value??'(remove)'}`).join(' · ')} (global duplicate check unverified)`:formatProposal(p.original)+' → '+formatProposal(p.proposed)}`,row);const b=text('button','Remove',row);b.type='button';b.disabled=busy;b.onclick=()=>{if(disposed||busy||shelf!==shelfGeneration)return;workspace.remove(p);const active=consumer.review();if(active&&active.productId===p.productId&&active.variantId===p.variantId&&active.field===p.field){consumer.undo();nodes.alphaReview.textContent='';nodes.alphaUndo.disabled=true;extra.alphaRevalidate.disabled=true;syncAmount();}renderShelf();renderRows();};}}
+ function renderLayout(){if(!workspace)return;draggedColumn=null;const l=workspace.layout();extra.alphaLayout.replaceChildren();workspace.profiles().forEach((name,i)=>{const option=text('option',name,extra.alphaLayout);option.value=String(i);});extra.alphaLayout.value=String(workspace.slot());extra.alphaLayoutName.value=l.name;for(const {i,cb,width} of layoutControls){cb.checked=!l.hidden.includes(i);width.value=String(l.widths[i]??'');}applyColumns();}
+ function resetExtra(){extraEpoch++;if(extra){extra.alphaReferenceResult.replaceChildren();extra.alphaLoadReference.disabled=!detail;extra.alphaRevalidate.disabled=true;}}
+ const allowedNamespaces=new Set(['STORE_TAG','SKU','UPC','EAN','ISBN','GTIN','ALIAS','CUSTOM','ITF','JAN']);
+ const status=s=>nodes.alphaStatus.textContent=s;
+ const clearDetails=()=>{closeEditor();detail=null;if(workspace){extra.alphaCodeExisting.value='';extra.alphaCodeValue.value='';extra.alphaCodeStatus.textContent='';}nodes.alphaDetails.textContent='Select an explicitly verified product.';nodes.alphaReview.textContent='';nodes.alphaAmount.value='';if(workspace)extra.alphaDescription.value='';nodes.alphaStage.disabled=true;nodes.alphaUndo.disabled=true;resetExtra();renderShelf();};
+ const clear=()=>{draggedColumn=null;epoch++;searchGeneration++;rowGeneration++;busy=false;bulkTargets.clear();visibleTargets=[];workspace?.clear();if(workspace){for(const k of ['alphaCreateName','alphaCreateSku','alphaCreateRetail'])extra[k].value='';extra.alphaCreateStatus.textContent='';extra.alphaBulkValue.value='';extra.alphaBulkStatus.textContent='';extra.alphaFilterStatus.textContent='';extra.alphaCheckedOnly.checked=false;}consumer?.clear();result=null;nodes.alphaRows.replaceChildren();nodes.alphaCount.textContent='';clearDetails();renderShelf();renderBulk();status(disconnected?'Not connected — no catalog requested.':'No product selected.');if(disconnected){nodes.alphaDetails.textContent='Product details will appear after authorized product retrieval. No records are loaded.';nodes.alphaCount.textContent='Catalog not loaded';extra.alphaWriteStatus.textContent='Security, Core API and shared writer are not connected. No product changes can be saved.';extra.alphaReferenceResult.textContent='Reference data not connected.';extra.alphaLabelPreview.textContent='Avery renderer and verified product data not connected.';extra.alphaPdfLink.textContent='PDF output unavailable.';extra.alphaCreateStatus.textContent='Creation requires current employee authorization and the shared writer.';}};
+ const error=e=>({DENIED:'Access denied or session no longer valid.',SESSION_REQUIRED:'Shared sign-in required.',STALE_REVISION:'Product revision changed. Search again.',STALE_REQUEST:'Request superseded.',INVALID_QUERY:'Enter a nonblank identifier or name.',PREVIEW_NOT_AVAILABLE:'Use a nonnegative amount with up to two decimals; verified complete price required.',FIELD_PREVIEW_NOT_AVAILABLE:'A complete selected nonvariant candidate with an observed original is required.',INVALID_DESCRIPTION:'Description must be at most 16,384 characters with no unsupported control characters.',CATEGORY_REFERENCE_REQUIRED:'Load complete current categories and choose an exact category reference.',INVALID_BULK_PREVIEW:'Choose 1–20 explicit products, a price field and a valid nonnegative amount; discard conflicting proposals first.',MIXED_PRICE_BASIS:'Selected products have different currency or price basis; prepare separate reviews.',EXPLICIT_CANDIDATE_REQUIRED:'Select exact current product candidates again.',NO_CHANGE:'Value is unchanged; any earlier staged preview is retained.',UNSUPPORTED_MONEY_PRECISION:'Saved money precision is not supported by this editor.',PDF_INVALID:'The shared renderer did not return a valid bounded PDF response. Re-select labels to try again.',STANDALONE_TEXT_REQUIRED:'A complete nonvariant candidate and literal original/new text are required; shared standalone proof still pending.'}[e?.message]||'Product data unavailable or invalid. Search again.');
+ const text=(tag,value,parent)=>{const x=doc.createElement(tag);x.textContent=String(value);parent.append(x);return x;};
+ const value=v=>v===undefined?'Not supplied':v===null?'Unknown':String(v);
+ const money=v=>v===undefined?'Not supplied':v===null?'Unknown':`${v.currency} ${v.amount} (${v.basis})`;
+ const formatProposal=v=>typeof v==='string'?v:money(v);
+ function show(d){detail=d;nodes.alphaDetails.replaceChildren();for(const [k,v] of [['Name',value(d.name)],['Primary SKU',value(d.sku)],['Product ID',d.productId],['Variant ID',d.variantId===null?'Verified nonvariant':d.variantId],['Revision',d.revision],['Observed at',d.observedAt],['Coverage',d.complete?'Complete envelope':'Incomplete envelope'],['Retail',money(d.retail)],['Wholesale',money(d.wholesale)],['Category ID',value(d.categoryId)],['Brand ID',value(d.brandId)],['Description',value(d.description)],['Tag IDs',d.tagIds===undefined?'Not supplied':d.tagIds.join(', ')||'None returned']]){const row=text('div','',nodes.alphaDetails);row.className='detail-row';text('label',k,row);text('span',v,row);}
+ text('h3','Product identifiers (read only)',nodes.alphaDetails);if(d.identifiers===undefined)text('p','Not supplied',nodes.alphaDetails);else if(!d.identifiers.length)text('p','No codes in returned projection',nodes.alphaDetails);else for(const c of d.identifiers)text('p',`${c.kind}: ${c.value}`,nodes.alphaDetails);
+ text('h3','Supplier links',nodes.alphaDetails);if(d.supplierLinks===undefined)text('p','Not supplied',nodes.alphaDetails);else if(!d.supplierLinks.length)text('p','No supplier links in returned projection',nodes.alphaDetails);else for(const s of d.supplierLinks)text('p',`${s.supplierId} · ${value(s.supplierCode)} · ${money(s.cost)}`,nodes.alphaDetails);
+ syncAmount();if(extra)extra.alphaLoadReference.disabled=false;renderShelf();}
+ function stagedField(d,field){return workspace?.list().find(p=>p.productId===d?.productId&&p.variantId===d?.variantId&&p.revision===d?.revision&&p.field===field);}
+ function fieldInput(field,value){return ['name','sku','description','categoryId'].includes(field)?(value??''):(value?.amount??'');}
+ function editable(d,field){const m=d?.[field];return !workspace?.bulk()&&!!d?.complete&&(['description','categoryId'].includes(field)?!!workspace&&d.variantId===null&&typeof m==='string':!!m&&(['name','sku'].includes(field)?d.variantId===null:['retail','wholesale'].includes(field)));}
+ function syncAmount(){const field=nodes.alphaField.value,m=detail?.[field],input=fieldInput(field,stagedField(detail,field)?.proposed??m);nodes.alphaAmount.value=input;nodes.alphaAmount.inputMode=['name','sku','categoryId'].includes(field)?'text':'decimal';nodes.alphaStage.disabled=!editable(detail,field)||field==='categoryId';
+  if(workspace){const multiline=field==='description';nodes.alphaAmount.hidden=multiline;nodes.alphaAmount.disabled=field==='categoryId';extra.alphaDescription.hidden=!multiline;extra.alphaDescription.value=multiline?input:'';}
+ }
+ // Only the explicitly selected current projection may be edited. No implicit
+ // selection, reads, writes, or application of a proposal on blur.
+ function inlineCell(cell,d,field,generation){
+  if(!workspace||!editable(d,field))return;
+  const current=()=>!disposed&&!busy&&generation===rowGeneration&&detail===d&&!cell.hidden;
+  const label=field==='sku'?'Primary SKU':field==='retail'?'Retail':field==='wholesale'?'Wholesale':field==='description'?'Description':'Name';
+  const prior=stagedField(d,field);
+  if(prior){const mark=text('small','Staged preview: '+formatProposal(prior.proposed),cell);mark.className='pm-staged-value';}
+  const edit=text('button','Edit',cell);edit.type='button';edit.setAttribute?.('aria-label','Edit '+label+' for selected product');
+  edit.onclick=()=>{
+   if(!current()||!Array.from(cell.children).includes(edit))return;
+   cell.replaceChildren();const input=text(field==='description'?'textarea':'input','',cell);if(field!=='description')input.type='text';input.inputMode=['name','sku','description'].includes(field)?'text':'decimal';input.value=fieldInput(field,prior?.proposed??d[field]);input.setAttribute?.('aria-label',label+' proposal');
+   const save=text('button','Stage',cell),cancel=text('button','Cancel',cell),message=text('span','',cell);save.type=cancel.type='button';message.setAttribute?.('role','status');
+   const live=()=>current()&&Array.from(cell.children).includes(input);
+   const submit=()=>{if(!live())return;nodes.alphaField.value=field;syncAmount();if(field==='description')extra.alphaDescription.value=input.value;else nodes.alphaAmount.value=input.value;nodes.alphaStage.disabled=false;if(!stageValue(field,input.value)&&live()){message.textContent=nodes.alphaStatus.textContent;input.setAttribute?.('aria-invalid','true');input.focus?.();}};
+   const discard=()=>{if(!live())return;syncAmount();renderRows();status('Uncommitted input cancelled.');};
+   save.onclick=submit;cancel.onclick=discard;input.oninput=()=>{message.textContent='';input.removeAttribute?.('aria-invalid');};
+   input.onkeydown=e=>{if(!live()||e.isComposing)return;if(e.key==='Enter'&&(field!=='description'||e.ctrlKey||e.metaKey)){e.preventDefault();submit();}else if(e.key==='Escape'){e.preventDefault();discard();}};
+   input.focus?.();input.select?.();
+  };
+ }
+ async function choose(t){busy=false;renderShelf();const n=++epoch;clearDetails();renderRows();status('Verifying product selection…');try{const d=await consumer.select(t);if(disposed||n!==epoch)return;if(d.productId!==t.productId||d.variantId!==t.variantId||d.revision!==result?.revision)throw Error('TARGET_MISMATCH');show(d);renderRows();status('Verified selection — preview only.');}catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}}
+ function renderRows(){
+  const rendered=++rowGeneration;nodes.alphaRows.replaceChildren();visibleTargets=[];if(!result){nodes.alphaCount.textContent=disconnected?'Catalog not loaded':'';if(workspace)extra.alphaFilterStatus.textContent='';renderBulk();return;}
+  const r=result,searchId=searchGeneration,q=nodes.alphaFilter.value.toLowerCase();
+  let visible=r.candidates.filter(t=>(!nodes.alphaActiveOnly.checked||t.active===true)&&[t.name,t.productId,t.variantId??''].some(v=>v.toLowerCase().includes(q)));
+  if(workspace){
+   if(extra.alphaCheckedOnly.checked)visible=visible.filter(t=>bulkTargets.has(bulkKey(t)));
+   const rules=[1,2].map(i=>({field:extra['alphaFilterField'+i].value||'',op:extra['alphaFilterOp'+i].value||'contains',value:extra['alphaFilterValue'+i].value}));
+   try{const filtered=workspace.filterCandidates(visible,detail?.revision===r.revision?detail:null,{rules,combine:extra.alphaFilterCombine.value||'and'});visible=filtered.matched;extra.alphaFilterStatus.textContent=filtered.unknownCount?filtered.unknownCount+' candidate(s) excluded because required fields are not verified. Clear detail filters to select other products.':'';}
+   catch{visible=[];extra.alphaFilterStatus.textContent='Invalid filter. Choose a field and value; greater/less require a valid price. Clear filters to show candidates.';}
+  }
+  const sort=nodes.alphaSort.value;
+  if(sort==='nameAsc'||sort==='nameDesc')visible.sort((a,b)=>(sort==='nameDesc'?-1:1)*a.name.localeCompare(b.name));
+  if(sort==='idAsc')visible.sort((a,b)=>a.productId.localeCompare(b.productId));
+  visibleTargets=visible;nodes.alphaCount.textContent=`${visible.length} of ${r.candidates.length} returned candidates${r.complete?'':' (incomplete evidence)'}`;
+  for(const t of visible){
+   const row=text('tr','',nodes.alphaRows);
+   // Search candidates are not detail records. Only the currently verified exact pair may
+   // show its on-demand projection; never reuse a SKU, name or productId-only match.
+   const d=detail?.productId===t.productId&&detail?.variantId===t.variantId&&detail?.revision===r.revision?detail:null;
+   if(d)row.className='selected';
+   for(const v of [t.name,t.productId,t.variantId===null?'Nonvariant':t.variantId,t.active===undefined?'Unknown':t.active?'Active':'Inactive'])text('td',v,row);
+   const cell=text('td','',row);const b=text('button',d?'Refresh selection':'Select',cell);b.disabled=!['EXACT_UNIQUE','AMBIGUOUS','CANDIDATES'].includes(r.status);b.onclick=()=>{if(!disposed&&searchId===searchGeneration&&!b.disabled&&result===r)return choose(t);};
+   if(workspace){const cb=text('input','',cell);cb.type='checkbox';cb.checked=bulkTargets.has(bulkKey(t));cb.disabled=busy||!!workspace.bulk()||b.disabled;cb.setAttribute?.('aria-label','Include '+t.name+' ('+t.productId+'/'+(t.variantId??'nonvariant')+') in bulk preview');cb.onchange=()=>{if(disposed||busy||workspace.bulk()||rendered!==rowGeneration)return;if(cb.checked&&bulkTargets.size>=20&&!bulkTargets.has(bulkKey(t))){cb.checked=false;extra.alphaBulkStatus.textContent='Maximum 20 checked products.';return;}if(cb.checked)bulkTargets.set(bulkKey(t),{productId:t.productId,variantId:t.variantId});else bulkTargets.delete(bulkKey(t));if(extra.alphaCheckedOnly.checked)renderRows();else renderBulk();};}
+   // Withheld != null != known zero. No demo inventory/cost/name fallback and no extra
+   // provider reads on sorting/filtering. All rows except the current projection stay unverified.
+   for(const v of d?[value(d.sku),money(d.retail),money(d.wholesale),value(d.categoryId),value(d.brandId),d.identifiers===undefined?'Not supplied':d.identifiers.map(c=>`${c.kind}: ${c.value}`).join(' · ')||'None returned',d.complete?'Verified detail':'Incomplete detail']:[...Array(6).fill('Not loaded'),'Select to verify'])text('td',v,row);
+   if(extra)for(const v of d?[value(d.description),d.tagIds===undefined?'Not supplied':d.tagIds.join(', ')||'None returned',d.supplierLinks===undefined?'Not supplied':d.supplierLinks.map(x=>`${x.supplierId}: ${value(x.supplierCode)} · ${money(x.cost)}`).join(' | ')||'None returned']:Array(3).fill('Not loaded'))text('td',v,row);
+   if(d&&workspace)for(const [index,field] of [[0,'name'],[5,'sku'],[6,'retail'],[7,'wholesale'],[12,'description']])inlineCell(row.children[index],d,field,rendered);
+  }
+  applyColumns();renderBulk();
+ }
+ async function search(kind){if(disposed||disconnected)return;const query=nodes.alphaQuery.value,namespace=nodes.alphaNamespace.value;clear();const n=epoch; if(kind==='exact'&&!allowedNamespaces.has(namespace)){status('Choose an identifier type before exact lookup.');return;}status('Searching shared catalog…');try{const r=await consumer.lookup({kind,value:query,...(kind==='exact'?{namespace}:{})});if(disposed||n!==epoch)return;result=r;status(`${r.status} · ${r.candidates.length} candidate(s)${r.complete?'':' · incomplete evidence'}`);renderRows();}catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}}
+
+ const bulkKey=t=>JSON.stringify([t.productId,t.variantId]);
+ function renderBulk(){
+  if(!workspace)return;
+  const review=workspace.bulk(),locked=busy||!!review,conflicting=workspace.list().length>0||!!workspace.creation();
+  extra.alphaBulkCount.textContent=bulkTargets.size+' checked product(s) — includes hidden rows; maximum 20';
+  extra.alphaBulkVisible.disabled=locked||!visibleTargets.length||!['EXACT_UNIQUE','AMBIGUOUS','CANDIDATES'].includes(result?.status);
+  extra.alphaBulkClear.disabled=locked||!bulkTargets.size;
+  extra.alphaBulkField.disabled=extra.alphaBulkValue.disabled=disconnected||locked;
+  extra.alphaBulkPrepare.disabled=locked||conflicting||!bulkTargets.size;
+  extra.alphaBulkRecheck.disabled=busy||!review;extra.alphaBulkDiscard.disabled=busy||!review;
+  extra.alphaBulkReview.replaceChildren();
+  if(conflicting)text('p','Remove individual or creation previews before preparing a separate bulk review.',extra.alphaBulkReview);
+  if(review){
+   const changed=review.items.filter(p=>p.status==='PREVIEW_ONLY').length;
+   text('p',review.items.length+' reviewed products · '+changed+' proposed change(s) · '+(review.items.length-changed)+' unchanged. PREVIEW ONLY — execution disabled.',extra.alphaBulkReview);
+   for(const p of review.items){const row=text('div','',extra.alphaBulkReview);row.className='detail-row';text('span',p.name+' · '+p.productId+'/'+(p.variantId??'nonvariant'),row);text('span',formatProposal(p.original)+' → '+formatProposal(p.proposed)+(p.status==='UNCHANGED'?' (unchanged)':' (preview)')+(p.field==='wholesale'?' — supplier binding unverified':''),row);}
+  }
+ }
+ async function prepareBulk(recheck=false){
+  if(disposed||busy||!workspace||recheck&&!workspace.bulk()||!recheck&&(workspace.hasProposals()||!bulkTargets.size))return;
+  const field=extra.alphaBulkField.value,value=extra.alphaBulkValue.value,previous=workspace.bulk();
+  if(!recheck&&(!['retail','wholesale'].includes(field)||!/^\d{1,12}(?:\.\d{1,2})?$/.test(value))){extra.alphaBulkStatus.textContent=error(Error('INVALID_BULK_PREVIEW'));return;}
+  const targets=[...bulkTargets.values()],n=++epoch;
+  busy=true;clearDetails();renderRows();extra.alphaBulkStatus.textContent='Verifying every checked product through shared reads…';
+  try{
+   const review=recheck?await consumer.revalidateBulk(previous):await consumer.previewBulk({targets,field,value});
+   if(disposed||n!==epoch)return;
+   workspace.setBulk(review);busy=false;renderShelf();renderRows();extra.alphaBulkStatus.textContent=recheck?'All reviewed originals revalidated. No execution.':'Bulk review prepared; separate authorization and durable writer unavailable.';
+  }catch(e){if(!disposed&&n===epoch){clear();extra.alphaBulkStatus.textContent=error(e);status(error(e));}}
+ }
+ function stageValue(field,value){
+  if(busy||disposed||!editable(detail,field))return false;
+  let p;try{
+   p=consumer.stage(field,value);
+   if(p.productId!==detail.productId||p.variantId!==detail.variantId||p.revision!==detail.revision||p.field!==field)throw Error('TARGET_MISMATCH');
+   workspace?.stage(p);renderShelf();
+   nodes.alphaReview.textContent=`PREVIEW ONLY — ${p.field}: ${formatProposal(p.original)} → ${formatProposal(p.proposed)}. Product ${p.productId}, variant ${p.variantId??'nonvariant'}, revision ${p.revision}. ${p.capability==='UNSUPPORTED_EFFECT_PREVIEW_ONLY'?'Shared effect not released; preview only.':'Capability and authorization unverified.'} Restore ${p.restoration.amount??p.restoration.value} only with separate approval.`;
+   nodes.alphaUndo.disabled=false;if(extra)extra.alphaRevalidate.disabled=false;status('Proposal staged. No change executed.');if(workspace)renderRows();return true;
+  }catch(e){
+   if(['STALE_REVISION','TARGET_MISMATCH'].includes(e?.message)){clear();}
+   else if(p&&workspace){consumer.undo();nodes.alphaReview.textContent='';nodes.alphaUndo.disabled=true;extra.alphaRevalidate.disabled=true;}
+   // Validation failures before a new proposal leave the last valid review
+   // intact, and the attempted text stays in the editor for correction.
+   status(error(e));return false;
+  }
+ }
+ function stage(){const field=nodes.alphaField.value;if(field==='categoryId')return false;return stageValue(field,workspace&&field==='description'?extra.alphaDescription.value:nodes.alphaAmount.value);}
+ function undo(){if(disposed||disconnected||busy)return;const p=consumer.review();if(p)workspace?.remove(p);renderShelf();extraEpoch++;if(extra)extra.alphaRevalidate.disabled=true;consumer.undo();nodes.alphaReview.textContent='';nodes.alphaUndo.disabled=true;syncAmount();if(workspace)renderRows();status('Proposal discarded.');}
+ nodes.alphaExact.onclick=()=>search('exact');nodes.alphaName.onclick=()=>search('name');nodes.alphaQuery.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();return search('exact');}};nodes.alphaFilter.oninput=renderRows;nodes.alphaSort.onchange=renderRows;nodes.alphaActiveOnly.onchange=renderRows;nodes.alphaField.onchange=syncAmount;nodes.alphaStage.onclick=stage;nodes.alphaUndo.onclick=undo;nodes.alphaClear.onclick=clear;nodes.alphaAmount.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Enter'){e.preventDefault();stage();}if(e.key==='Escape'){e.preventDefault();syncAmount();status('Uncommitted input cancelled.');}};
+ if(extra){
+  for(const [i,label] of columnLabels.entries()){if(i===0||i===4)continue;const wrapper=text('label','',extra.alphaColumns),cb=text('input','',wrapper);cb.type='checkbox';cb.checked=true;cb.disabled=i===0||i===4;cb.onchange=()=>{if(disposed)return;if(workspace)workspace.visible(i,cb.checked);else cb.checked?hiddenColumns.delete(i):hiddenColumns.add(i);applyColumns();};text('span',label,wrapper);if(workspace){for(const [step,title] of [[-1,'←'],[1,'→']]){const b=text('button',title,wrapper);b.type='button';b.setAttribute?.('aria-label',`Move ${label} ${step<0?'left':'right'}`);b.onclick=()=>{if(!disposed){workspace.move(i,step);applyColumns();}};}const width=text('input','',wrapper);width.type='number';width.min='72';width.max='360';width.placeholder='Width';width.setAttribute?.('aria-label',`${label} width in pixels`);width.onchange=()=>{if(disposed)return;try{workspace.width(i,Number(width.value));applyColumns();extra.alphaLayoutStatus.textContent='Width updated.';}catch(e){extra.alphaLayoutStatus.textContent=e.message;renderLayout();}};layoutControls.push({i,cb,width});}}
+  if(workspace){extra.alphaEditPopup.onclick=openEditor;extra.alphaEditDialogClose.onclick=()=>{closeEditor();extra.alphaEditPopup.focus?.();};extra.alphaEditDialog.oncancel=e=>{e.preventDefault();closeEditor();extra.alphaEditPopup.focus?.();};extra.alphaLayout.onchange=()=>{workspace.use(Number(extra.alphaLayout.value));renderLayout();};extra.alphaRenameLayout.onclick=()=>{try{workspace.rename(extra.alphaLayoutName.value);renderLayout();extra.alphaLayoutStatus.textContent='Layout renamed for this session.';}catch(e){extra.alphaLayoutStatus.textContent=e.message;}};extra.alphaResetLayout.onclick=()=>{workspace.reset();renderLayout();extra.alphaLayoutStatus.textContent='Current layout reset.';};renderLayout();extra.alphaCodeStage.onclick=()=>{if(disposed||busy||extra.alphaCodeStage.disabled)return;try{const p=workspace.previewIdentifier(detail,{action:extra.alphaCodeAction.value,kind:extra.alphaCodeKind.value,existing:extra.alphaCodeExisting.value,value:extra.alphaCodeValue.value});renderShelf();renderBulk();extra.alphaCodeExisting.value='';extra.alphaCodeValue.value='';extra.alphaCodeStatus.textContent=p.status==='UNCHANGED'?'Identifier collection returned to the original; preview discarded.':p.operations.length+' identifier change(s) staged — no code changed; global duplicate and writer checks pending.';}catch(e){if(e?.message==='STALE_REVISION'){clear();}extra.alphaCodeStatus.textContent=e.message;}};extra.alphaPrepareLabels.onclick=()=>{if(disposed||busy||extra.alphaPrepareLabels.disabled)return;try{const request=workspace.prepareLabels(detail,{quantity:extra.alphaLabelQty.value,startRow:extra.alphaLabelRow.value,startCol:extra.alphaLabelCol.value});extra.alphaLabelPreview.textContent='PREVIEW ONLY — '+JSON.stringify(request);}catch(e){extra.alphaLabelPreview.textContent=e.message;}};extra.alphaQueueLabel.onclick=()=>{if(disposed||busy||extra.alphaQueueLabel.disabled)return;try{workspace.queueLabel(detail,extra.alphaLabelQty.value);renderShelf();extra.alphaLabelPreview.textContent='Selected label list updated; prices must be rechecked.';}catch(e){extra.alphaLabelPreview.textContent=e.message;}};extra.alphaPrepareLabelBatch.onclick=async()=>{if(disposed||busy||extra.alphaPrepareLabelBatch.disabled)return;const entries=workspace.labelList(),position={startRow:extra.alphaLabelRow.value,startCol:extra.alphaLabelCol.value},n=++epoch;busy=true;clearDetails();renderRows();extra.alphaLabelPreview.textContent='Rechecking selected label products…';try{const checked=await consumer.revalidateLabelTargets(entries);if(disposed||n!==epoch)return;if(position.startRow!==extra.alphaLabelRow.value||position.startCol!==extra.alphaLabelCol.value){busy=false;renderShelf();extra.alphaLabelPreview.textContent='Sheet position changed; prepare again.';return;}const request=workspace.prepareLabelBatch(checked,position);busy=false;renderShelf();extra.alphaLabelPreview.textContent='PREVIEW ONLY — '+JSON.stringify(request);}catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}};for(const n of [extra.alphaLabelQty,extra.alphaLabelRow,extra.alphaLabelCol])n.oninput=()=>{clearPdf();extra.alphaLabelPreview.textContent='Prepare updated preview.';};
+  // Explicit render action, not a mutation or automatic print. The approved host
+  // must independently verify current canonical targets and use the existing
+  // Avery renderer; never trust this browser preview as server evidence.
+  extra.alphaRenderLabelBatch.onclick=async()=>{
+   if(disposed||busy||extra.alphaRenderLabelBatch.disabled||!rendererAvailable)return;
+   const entries=workspace.labelList(),position={startRow:extra.alphaLabelRow.value,startCol:extra.alphaLabelCol.value},n=++epoch;
+   busy=true;clearDetails();renderRows();extra.alphaLabelPreview.textContent='Rechecking selected label products…';
+   const generation=pdfEpoch;
+   const unchanged=()=>!disposed&&n===epoch&&generation===pdfEpoch&&position.startRow===extra.alphaLabelRow.value&&position.startCol===extra.alphaLabelCol.value;
+   try{
+    const checked=await consumer.revalidateLabelTargets(entries);
+    if(!unchanged()){if(!disposed&&n===epoch){busy=false;renderShelf();}return;}
+    const request=workspace.prepareLabelBatch(checked,position);
+    const selections=checked.map(d=>({productId:d.productId,variantId:d.variantId,revision:d.revision,qty:Number(d.quantity)}));
+    const pdf=await renderLabelPdf({request,selections});
+    if(!unchanged()){if(!disposed&&n===epoch){busy=false;renderShelf();}return;}
+    if(!(pdf instanceof Blob)||!/^application\/pdf$/i.test(pdf.type)||pdf.size<5||pdf.size>32*1024*1024||new TextDecoder().decode(await pdf.slice(0,5).arrayBuffer())!=='%PDF-')throw Error('PDF_INVALID');
+    if(!unchanged()){if(!disposed&&n===epoch){busy=false;renderShelf();}return;}
+    busy=false;renderShelf();pdfUrl=urls.createObjectURL(pdf);const link=text('a','Open PDF preview / print',extra.alphaPdfLink);link.href=pdfUrl;link.target='_blank';link.rel='noopener noreferrer';
+    extra.alphaLabelPreview.textContent='PDF ready. Review before printing.';
+   }catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}
+  };}
+  if(workspace)extra.alphaRevalidateShelf.onclick=async()=>{if(disposed||busy||extra.alphaRevalidateShelf.disabled)return;const entries=workspace.list(),n=++epoch;busy=true;clearDetails();renderRows();extra.alphaShelfStatus.textContent='Rechecking all staged originals…';try{const checked=await consumer.revalidateShelf(entries);if(disposed||n!==epoch)return;busy=false;renderShelf();extra.alphaShelfStatus.textContent=`${checked.length} staged original(s) revalidated — read-only, execution remains disabled.`;status('All staged originals rechecked. Select a product to load details.');}catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}};
+  if(workspace){
+   extra.alphaDescription.onkeydown=e=>{if(disposed||e.isComposing||nodes.alphaField.value!=='description')return;if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();stage();}else if(e.key==='Escape'){e.preventDefault();syncAmount();status('Uncommitted input cancelled.');}};
+   for(const id of ['alphaFilterField1','alphaFilterOp1','alphaFilterField2','alphaFilterOp2','alphaFilterCombine','alphaCheckedOnly'])extra[id].onchange=renderRows;
+   for(const id of ['alphaFilterValue1','alphaFilterValue2'])extra[id].oninput=renderRows;
+   extra.alphaFilterReset.onclick=()=>{if(disposed)return;nodes.alphaFilter.value='';nodes.alphaActiveOnly.checked=false;extra.alphaCheckedOnly.checked=false;extra.alphaFilterCombine.value='and';for(const i of [1,2]){extra['alphaFilterField'+i].value='';extra['alphaFilterOp'+i].value='contains';extra['alphaFilterValue'+i].value='';}renderRows();};
+   extra.alphaBulkVisible.onclick=()=>{if(disposed||busy||workspace.bulk()||extra.alphaBulkVisible.disabled)return;const next=new Map(bulkTargets);for(const t of visibleTargets)next.set(bulkKey(t),{productId:t.productId,variantId:t.variantId});if(next.size>20){extra.alphaBulkStatus.textContent='Maximum 20 checked products; narrow the filter.';return;}bulkTargets.clear();for(const [k,t] of next)bulkTargets.set(k,t);renderRows();};
+   extra.alphaBulkClear.onclick=()=>{if(disposed||busy||workspace.bulk())return;bulkTargets.clear();renderRows();};
+   extra.alphaBulkPrepare.onclick=()=>prepareBulk();extra.alphaBulkRecheck.onclick=()=>prepareBulk(true);
+   extra.alphaBulkDiscard.onclick=()=>{if(disposed||busy)return;workspace.discardBulk();syncAmount();renderShelf();renderRows();extra.alphaBulkStatus.textContent='Bulk preview discarded. No change executed.';};
+   extra.alphaCreatePreview.onclick=()=>{if(disposed||disconnected||busy)return;try{const p=workspace.previewCreation({name:extra.alphaCreateName.value,sku:extra.alphaCreateSku.value,retail:extra.alphaCreateRetail.value});renderShelf();renderBulk();extra.alphaCreateStatus.textContent='PREVIEW ONLY — '+JSON.stringify(p.desired)+'. Shared canonical allocation, duplicate check, tax basis and durable approval required.';}catch(e){workspace.discardCreation();renderShelf();extra.alphaCreateStatus.textContent=e.message;}};extra.alphaCreateDiscard.onclick=()=>{if(disposed||disconnected||busy)return;workspace.discardCreation();for(const k of ['alphaCreateName','alphaCreateSku','alphaCreateRetail'])extra[k].value='';renderShelf();renderBulk();extra.alphaCreateStatus.textContent='Creation candidate discarded.';};for(const k of ['alphaCreateName','alphaCreateSku','alphaCreateRetail'])extra[k].oninput=()=>{if(disposed)return;workspace.discardCreation();renderShelf();renderBulk();extra.alphaCreateStatus.textContent='Review updated candidate.';};}
+  extra.alphaWriteStatus.textContent='Core R3 released for integration: standalone create/name/SKU/retail. Execution unavailable until shared stage, approvals and actual runtime are commissioned; wholesale, variants and identifier effects remain unsupported.';
+  extra.alphaLoadReference.onclick=async()=>{if(disposed||!detail)return;const n=epoch,x=++extraEpoch,t=detail,kind=extra.alphaReferenceKind.value;extra.alphaReferenceResult.textContent='Loading verified reference data…';try{const r=kind==='definitions'||kind==='values'?await consumer.customFields(kind):await consumer.references(kind);if(disposed||n!==epoch||x!==extraEpoch)return;if(r.revision!==t.revision||kind==='values'&&(r.productId!==t.productId||r.variantId!==t.variantId))throw Error('STALE_REVISION');extra.alphaReferenceResult.replaceChildren();text('p',r.complete?'Complete returned coverage':'Incomplete returned coverage',extra.alphaReferenceResult);for(const item of r.items){const key=item.id??item.definitionId;const label=kind==='values'?value(item.value):value(item.title??item.name);const line=text('p',`${key}: ${label}`,extra.alphaReferenceResult);if(workspace&&kind==='categories'&&r.complete&&editable(t,'categoryId')){const chooseCategory=text('button','Stage category preview',line);chooseCategory.type='button';chooseCategory.onclick=()=>{if(disposed||busy||n!==epoch||x!==extraEpoch||detail!==t||!Array.from(extra.alphaReferenceResult.children).includes(line))return;nodes.alphaField.value='categoryId';syncAmount();if(stageValue('categoryId',item.id))syncAmount();};}}if(!r.items.length)text('p','No entries returned.',extra.alphaReferenceResult);}catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}};
+  extra.alphaRevalidate.onclick=async()=>{if(disposed||!detail||extra.alphaRevalidate.disabled)return;const n=++epoch,t=detail;busy=true;renderShelf();clearDetails();renderRows();const currentExtra=extraEpoch;nodes.alphaReview.textContent='Rechecking original observation…';try{const p=await consumer.revalidate();if(disposed||n!==epoch||currentExtra!==extraEpoch)return;if(p.productId!==t.productId||p.variantId!==t.variantId||p.revision!==t.revision)throw Error('TARGET_MISMATCH');const refreshed=consumer.currentDetail();if(!refreshed||refreshed.productId!==t.productId||refreshed.variantId!==t.variantId||refreshed.revision!==t.revision)throw Error('TARGET_MISMATCH');busy=false;renderShelf();show(refreshed);renderRows();nodes.alphaReview.textContent=`REVALIDATED PREVIEW — ${p.field}: ${formatProposal(p.original)} → ${formatProposal(p.proposed)}. Checked ${p.revalidatedAt}. Execution remains disabled.`;nodes.alphaUndo.disabled=false;extra.alphaRevalidate.disabled=false;status('Original value revalidated. No change executed.');}catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}};
+ }
+ clear();
+ if(disconnected){
+  // Explicit presentation mode, never selected by an API failure. No session,
+  // read consumer, network callback, label adapter or writer exists in this mode.
+  for(const n of [nodes.alphaQuery,nodes.alphaNamespace,nodes.alphaExact,nodes.alphaName,nodes.alphaField,nodes.alphaAmount,nodes.alphaStage,nodes.alphaUndo,extra.alphaDescription,extra.alphaEditPopup,extra.alphaReferenceKind,extra.alphaLoadReference,extra.alphaCodeAction,extra.alphaCodeKind,extra.alphaCodeExisting,extra.alphaCodeValue,extra.alphaCodeStage,extra.alphaCreateName,extra.alphaCreateSku,extra.alphaCreateRetail,extra.alphaCreatePreview,extra.alphaCreateDiscard,extra.alphaLabelQty,extra.alphaLabelRow,extra.alphaLabelCol])n.disabled=true;
+  nodes.alphaExact.onclick=nodes.alphaName.onclick=nodes.alphaQuery.onkeydown=null;
+  extra.alphaCreateStatus.textContent='Creation requires current employee authorization and the shared writer.';
+ }
+ return Object.freeze({clear,dispose(){disposed=true;detachColumnDrag();clear();if(workspace)extra.alphaEditDialog.oncancel=null;for(const n of [...Object.values(nodes),...Object.values(extra??{})]){n.onclick=n.onkeydown=n.onchange=n.oninput=null;}}});
+}
+
+return Object.freeze({bindCoreAlphaView});
+})();
+const workspace=(()=>{
+
+// Feature-local, session-lifetime UI state. No persistence, authority or mutations.
+const columnLabels=Object.freeze(['Product','Product ID','Variant','Active','Selection','Primary SKU','Retail','Wholesale','Category ID','Brand ID','Identifiers','Detail evidence','Description','Tag IDs','Supplier links']);
+const indexes=columnLabels.map((_,i)=>i), fixed=new Set([0,4]);
+const fresh=()=>({order:[...indexes],hidden:[],widths:{}});
+const key=p=>JSON.stringify([p.productId,p.variantId,p.field]);
+const clone=structuredClone;
+
+// Filtering is local to already returned candidates and the current complete
+// selected projection. Unknown/withheld fields never match negative or empty
+// predicates; a filter is not catalog search, identity resolution or authority.
+const gridFields=new Set(['name','productId','variantId','active','sku','retail','wholesale','categoryId','brandId','description','identifiers','tagIds','supplierIds']);
+const filterOps=new Set(['contains','notContains','equals','notEquals','empty','notEmpty','gt','lt']);
+const numericFields=new Set(['retail','wholesale']);
+const filterDecimal=x=>typeof x==='string'&&/^-?\d{1,24}(?:\.\d{1,12})?$/.test(x);
+function compareDecimal(a,b){const parse=x=>{const neg=x.startsWith('-'),[whole,fraction='']=(neg?x.slice(1):x).split('.');return (neg?-1n:1n)*BigInt(whole+fraction.padEnd(12,'0'));};const x=parse(a),y=parse(b);return x===y?0:x>y?1:-1;}
+function knownField(candidate,detail,field){
+ if(field==='variantId')return candidate.variantId===null?'':candidate.variantId;
+ if(field==='active')return typeof candidate.active==='boolean'?(candidate.active?'active':'inactive'):undefined;
+ if(['name','productId'].includes(field))return candidate[field];
+ if(!detail?.complete||detail.productId!==candidate.productId||detail.variantId!==candidate.variantId)return undefined;
+ if(numericFields.has(field))return filterDecimal(detail[field]?.amount)?detail[field].amount:undefined;
+ if(field==='identifiers')return Array.isArray(detail.identifiers)?detail.identifiers.map(x=>x.value):undefined;
+ if(field==='supplierIds')return Array.isArray(detail.supplierLinks)?detail.supplierLinks.map(x=>x.supplierId):undefined;
+ return detail[field]??undefined;
+}
+function gridPredicate(candidate,detail,{field,op,value}){
+ const raw=knownField(candidate,detail,field);
+ if(raw===undefined||raw===null)return null;
+ if(op==='empty'||op==='notEmpty'){const empty=raw===''||Array.isArray(raw)&&raw.length===0;return op==='empty'?empty:!empty;}
+ if(op==='gt'||op==='lt')return filterDecimal(raw)?(op==='gt'?compareDecimal(raw,value)>0:compareDecimal(raw,value)<0):null;
+ const list=Array.isArray(raw)?raw:[raw],human=['name','description','active'].includes(field);
+ const normalize=x=>human?x.toLowerCase():x;
+ const needle=normalize(value);
+ const equal=x=>numericFields.has(field)&&filterDecimal(x)&&filterDecimal(value)?compareDecimal(x,value)===0:normalize(x)===needle;
+ const contains=x=>normalize(x).includes(needle);
+ const match=list.some(x=>typeof x==='string'&&(['equals','notEquals'].includes(op)?equal(x):contains(x)));
+ return ['notEquals','notContains'].includes(op)?!match:match;
+}
+function filterCandidates(candidates,detail,{rules=[],combine='and'}={}){
+ if(!Array.isArray(rules)||rules.length>2||!['and','or'].includes(combine))throw Error('INVALID_GRID_FILTER');
+ const active=rules.filter(r=>r.field!=='');
+ for(const r of active){
+  if(!gridFields.has(r.field)||!filterOps.has(r.op)||(!['empty','notEmpty'].includes(r.op)&&(typeof r.value!=='string'||!r.value.length||r.value.length>256))||(['gt','lt'].includes(r.op)&&(!numericFields.has(r.field)||!filterDecimal(r.value))))throw Error('INVALID_GRID_FILTER');
+ }
+ let unknownCount=0;const matched=[];
+ for(const t of candidates){
+  const flags=active.map(rule=>gridPredicate(t,detail,rule));
+  const answer=!flags.length?true:combine==='and'?(flags.includes(false)?false:flags.includes(null)?null:true):(flags.includes(true)?true:flags.includes(null)?null:false);
+  if(answer===true)matched.push(t);else if(answer===null)unknownCount++;
+ }
+ return {matched,unknownCount};
+}
+
+function createWorkspace({buildLabelPrintRequest}={}){
+ let slot=0;const profiles=Array.from({length:4},(_,i)=>({name:i?'Layout '+i:'Default',...fresh()}));let drafts=new Map(),labelQueue=new Map(),creation=null,bulk=null;
+ const current=()=>profiles[slot];const valid=i=>Number.isInteger(i)&&indexes.includes(i);
+ const integer=(v,min,max)=>typeof v==='string'&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
+ function item(d,quantity){if(!d?.complete||!d.sku||!d.name||d.retail?.currency!=='USD'||!/^\d{1,12}(?:\.\d{1,2})?$/.test(d.retail?.amount??'')||!integer(quantity,1,1000))throw Error('Verified SKU, name, current USD retail and valid quantity required');const [whole,fraction='']=d.retail.amount.split('.');return {sku:d.sku,name:d.name,price:`$${whole}.${fraction.padEnd(2,'0')}`,qty:Number(quantity),soQty:0,customerName:''};}
+ function prepare(rows,{startRow,startCol}={}){if(typeof buildLabelPrintRequest!=='function')throw Error('Shared Avery adapter unavailable');if(drafts.size||creation||bulk)throw Error('Remove staged proposals first');if(!integer(startRow,1,10)||!integer(startCol,1,3))throw Error('Enter valid starting position');const items=rows.map(d=>item(d,d.quantity));return buildLabelPrintRequest({sourceId:'SELECTED_PRODUCTS',templateId:'Avery_5960',startRow:Number(startRow),startCol:Number(startCol),items});}
+ return Object.freeze({
+  // A proposed new product has no canonical ID yet. Only the shared host may allocate
+  // and independently admit its target and immutable M12 stage/approval.
+  previewCreation({name,sku,retail}={}){
+   if(bulk)throw Error('Discard the bulk preview first');
+   const text=v=>typeof v==='string'&&v.length>0&&v.length<=256&&v.trim()===v&&!/[\x00-\x1f\x7f]/.test(v);
+   if(!text(name)||!text(sku)||typeof retail!=='string'||retail!==''&&!/^(0|[1-9]\d{0,9})(\.\d{1,2})?$/.test(retail))throw Error('Enter a literal name, SKU and optional valid retail price');
+   creation={status:'PREVIEW_ONLY',executionEnabled:false,operation:'create',desired:{name,sku,...(retail===''?{}:{retail})},target:'UNALLOCATED',duplicateCheck:'UNVERIFIED',priceBasis:'UNVERIFIED'};return clone(creation);
+  },
+  creation:()=>clone(creation),discardCreation(){creation=null;},
+  labelsAvailable:typeof buildLabelPrintRequest==='function',
+  prepareLabels(detail,{quantity,startRow,startCol}={}){
+   return prepare([{...detail,quantity}],{startRow,startCol});
+  },
+  queueLabel(detail,quantity){
+   if(typeof buildLabelPrintRequest!=='function'||drafts.size||creation||bulk)throw Error('Shared Avery adapter and no staged proposals required');
+   item(detail,quantity);const k=JSON.stringify([detail.productId,detail.variantId]);if(!labelQueue.has(k)&&labelQueue.size>=50)throw Error('Maximum 50 selected products');
+   // An explicit requeue replaces this exact target and quantity, not a SKU match.
+   if([...labelQueue].some(([key,t])=>key!==k&&t.sku===detail.sku))throw Error('Same SKU on distinct selected variants; label identity is ambiguous');const next=new Map(labelQueue);const {productId,variantId,revision,observedAt,complete,sku,name,retail}=detail;next.set(k,clone({productId,variantId,revision,observedAt,complete,sku,name,retail,quantity}));if([...next.values()].reduce((n,x)=>n+Number(x.quantity),0)>1000)throw Error('Maximum 1000 labels per request');labelQueue=next;
+  },
+  labelList:()=>[...labelQueue.values()].map(x=>clone(x)),
+  removeLabel(t){labelQueue.delete(JSON.stringify([t.productId,t.variantId]));},
+  prepareLabelBatch(checked,position){
+   if(!Array.isArray(checked)||checked.length!==labelQueue.size||checked.some((d,i)=>{const q=[...labelQueue.values()][i];return d.productId!==q.productId||d.variantId!==q.variantId||d.revision!==q.revision||d.observedAt<q.observedAt||d.sku!==q.sku||d.name!==q.name||JSON.stringify(d.retail)!==JSON.stringify(q.retail)||d.quantity!==q.quantity;}))throw Error('Label queue changed; prepare again');
+   return prepare(checked,position);
+  },
+  previewIdentifier(detail,{action,kind,existing,value}={}){
+   if(bulk)throw Error('Discard the bulk preview first');
+   const literal=x=>typeof x==='string'&&x.length<=256&&x.trim().length>0&&!/[\x00-\x1f\x7f]/.test(x);
+   if(!detail?.complete||!Array.isArray(detail.identifiers)||!['CUSTOM','UPC','EAN','ISBN'].includes(kind)||!['add','remove','replace'].includes(action))throw Error('Verified identifier collection and editable type required');
+   // Accumulate on the staged collection, never overwrite the saved original.
+   const k=key({...detail,field:'identifiers'}),old=drafts.get(k),before=clone(detail.identifiers);
+   if(old&&(old.revision!==detail.revision||detail.observedAt<old.observedAt||JSON.stringify(old.original)!==JSON.stringify(before)))throw Error('STALE_REVISION');
+   const current=clone(old?.proposed??before),matches=current.flatMap((c,i)=>c.kind===kind&&c.value===existing?[i]:[]);
+   if(action!=='add'&&(!literal(existing)||matches.length!==1))throw Error('Select one exact existing code');
+   if(action!=='remove'&&(!literal(value)||current.some(c=>c.kind===kind&&c.value===value)))throw Error('Enter a new literal code not already present in this collection');
+   if(old?.operations.length>=20)throw Error('Maximum 20 staged identifier changes per product; discard this preview to start again');
+   const after=clone(current);if(action==='remove')after.splice(matches[0],1);else if(action==='replace')after[matches[0]]={kind,value};else after.push({kind,value});
+   const operation={action,kind,...(action==='add'?{}:{existing}),...(action==='remove'?{}:{value})};
+   const p={status:'PREVIEW_ONLY',executionEnabled:false,productId:detail.productId,variantId:detail.variantId,revision:detail.revision,observedAt:old?.observedAt??detail.observedAt,field:'identifiers',original:before,proposed:after,operation,operations:[...(old?.operations??[]),operation],globalDuplicateCheck:'UNVERIFIED'};
+   if(JSON.stringify(before)===JSON.stringify(after)){drafts.delete(k);return clone({...p,status:'UNCHANGED'});}
+   if(!old&&drafts.size>=50)throw Error('Too many staged previews; remove one first');drafts.set(k,clone(p));return clone(p);
+  },
+  filterCandidates,
+  layout:()=>clone(current()),profiles:()=>profiles.map(p=>p.name),slot:()=>slot,
+  use(i){if(!Number.isInteger(i)||i<0||i>=profiles.length)throw Error('Invalid layout');slot=i;},
+  rename(name){if(typeof name!=='string'||!name.trim()||name.trim().length>40)throw Error('Enter a layout name of 1–40 characters');current().name=name.trim();},
+  visible(i,on){if(!valid(i)||fixed.has(i))return;const h=new Set(current().hidden);on?h.delete(i):h.add(i);current().hidden=[...h];},
+  move(i,step){if(!valid(i)||![1,-1].includes(step))return;const a=current().order,at=a.indexOf(i),to=at+step;if(to<0||to>=a.length)return;[a[at],a[to]]=[a[to],a[at]];},
+  width(i,value){if(!valid(i)||!Number.isInteger(value)||value<72||value>360)throw Error('Column width must be 72–360 pixels');current().widths[i]=value;},
+  reset(){Object.assign(current(),fresh());},
+  // All entries are non-executable observations. Preserve original evidence on
+  // restage, even if the user selects another variant with an identical SKU.
+  stage(p){if(bulk)throw Error('Discard the bulk preview first');if(!p||p.status!=='PREVIEW_ONLY'||p.executionEnabled!==false||!['retail','wholesale','name','sku','description','categoryId'].includes(p.field))throw Error('PREVIEW_NOT_AVAILABLE');const k=key(p),old=drafts.get(k);if(old&&(old.revision!==p.revision||JSON.stringify(old.original)!==JSON.stringify(p.original)||p.field==='wholesale'&&JSON.stringify(old.originalSupplierLinks)!==JSON.stringify(p.originalSupplierLinks)))throw Error('STALE_REVISION');if(!old&&drafts.size>=50)throw Error('Too many staged previews; remove one first');drafts.set(k,clone(old?{...p,observedAt:old.observedAt}:p));},
+  remove(p){drafts.delete(key(p));},
+  list:()=>[...drafts.values()].map(p=>clone(p)),
+  hasProposals:()=>!!(drafts.size||creation||bulk),bulk:()=>clone(bulk),discardBulk(){bulk=null;},
+  setBulk(review){if(drafts.size||creation||review?.status!=='BULK_PREVIEW_ONLY'||review.executionEnabled!==false||!Array.isArray(review.items)||!review.items.length||review.items.length>20||!['retail','wholesale'].includes(review.field)||review.items.some(p=>!['PREVIEW_ONLY','UNCHANGED'].includes(p.status)||p.executionEnabled!==false||p.field!==review.field||p.revision!==review.revision))throw Error('INVALID_BULK_PREVIEW');bulk=clone(review);return clone(bulk);},
+  clear(){drafts.clear();labelQueue.clear();creation=bulk=null;}
+ });
+}
+
+return Object.freeze({createWorkspace});
+})();
+const body=(()=>{
+
+// Static owner markup; mounted by the approved host only.
+const pageBody="<section class=\"hc-pm\" aria-label=\"Product Manager\"><div class=\"toolbar\"><span>Shared product workspace. Search and explicitly select a product to load verified details. Unavailable fields are not inferred. Select a verified row and use Edit in a supported cell to stage a preview.</span><button type=\"button\" id=\"alphaClear\">Clear selection and draft</button></div><div class=\"workspace\"><main class=\"grid-section\"><div class=\"searchbar\"><label class=\"search-input\"><span>⌕</span><input id=\"alphaQuery\" autocomplete=\"off\" placeholder=\"Enter identifier or product name\"></label><label>Identifier type <select id=\"alphaNamespace\"><option value=\"\">Choose type</option><option value=\"SKU\">SKU</option><option value=\"CUSTOM\">Custom</option><option value=\"UPC\">UPC</option><option value=\"EAN\">EAN</option><option value=\"ISBN\">ISBN</option><option value=\"GTIN\">GTIN</option><option value=\"ITF\">ITF</option><option value=\"JAN\">JAN</option><option value=\"STORE_TAG\">Store tag</option><option value=\"ALIAS\">Alias</option></select></label><button type=\"button\" id=\"alphaExact\">Exact lookup</button><button type=\"button\" id=\"alphaName\">Name search</button><span id=\"alphaStatus\" role=\"status\"></span></div><div class=\"toolbar\"><label>Filter returned candidates <input id=\"alphaFilter\" autocomplete=\"off\"></label><label>Sort <select id=\"alphaSort\"><option value=\"source\">Source order</option><option value=\"nameAsc\">Name A–Z</option><option value=\"nameDesc\">Name Z–A</option><option value=\"idAsc\">Product ID A–Z</option></select></label><label><input id=\"alphaActiveOnly\" type=\"checkbox\"> Active only</label><span id=\"alphaCount\" role=\"status\"></span><details><summary>Advanced filters</summary><div class=\"stack\"><p>Filters apply only to returned candidates. Detail-only filters use the currently verified complete product; unknown values never satisfy negative or empty filters.</p><div><label>Field 1 <select id=\"alphaFilterField1\"><option value=\"\">No condition</option><option value=\"name\">Product name</option><option value=\"productId\">Product ID</option><option value=\"variantId\">Variant ID</option><option value=\"active\">Active status</option><option value=\"sku\">Primary SKU (selected detail)</option><option value=\"retail\">Retail (selected detail)</option><option value=\"wholesale\">Wholesale (selected detail)</option><option value=\"categoryId\">Category ID (selected detail)</option><option value=\"brandId\">Brand ID (selected detail)</option><option value=\"description\">Description (selected detail)</option><option value=\"identifiers\">Identifier values (selected detail)</option><option value=\"tagIds\">Tag IDs (selected detail)</option><option value=\"supplierIds\">Supplier IDs (selected detail)</option></select></label><label>Condition <select id=\"alphaFilterOp1\"><option value=\"contains\">Contains</option><option value=\"notContains\">Does not contain</option><option value=\"equals\">Equals</option><option value=\"notEquals\">Does not equal</option><option value=\"empty\">Is empty</option><option value=\"notEmpty\">Is not empty</option><option value=\"gt\">Greater than (price)</option><option value=\"lt\">Less than (price)</option></select></label><label>Value <input id=\"alphaFilterValue1\" autocomplete=\"off\"></label></div><label>Combine <select id=\"alphaFilterCombine\"><option value=\"and\">AND</option><option value=\"or\">OR</option></select></label><div><label>Field 2 <select id=\"alphaFilterField2\"><option value=\"\">No condition</option><option value=\"name\">Product name</option><option value=\"productId\">Product ID</option><option value=\"variantId\">Variant ID</option><option value=\"active\">Active status</option><option value=\"sku\">Primary SKU (selected detail)</option><option value=\"retail\">Retail (selected detail)</option><option value=\"wholesale\">Wholesale (selected detail)</option><option value=\"categoryId\">Category ID (selected detail)</option><option value=\"brandId\">Brand ID (selected detail)</option><option value=\"description\">Description (selected detail)</option><option value=\"identifiers\">Identifier values (selected detail)</option><option value=\"tagIds\">Tag IDs (selected detail)</option><option value=\"supplierIds\">Supplier IDs (selected detail)</option></select></label><label>Condition <select id=\"alphaFilterOp2\"><option value=\"contains\">Contains</option><option value=\"notContains\">Does not contain</option><option value=\"equals\">Equals</option><option value=\"notEquals\">Does not equal</option><option value=\"empty\">Is empty</option><option value=\"notEmpty\">Is not empty</option><option value=\"gt\">Greater than (price)</option><option value=\"lt\">Less than (price)</option></select></label><label>Value <input id=\"alphaFilterValue2\" autocomplete=\"off\"></label></div><label><input type=\"checkbox\" id=\"alphaCheckedOnly\"> Checked products only</label><button type=\"button\" id=\"alphaFilterReset\">Clear filters</button><p id=\"alphaFilterStatus\" role=\"status\"></p></div></details><details><summary>Columns</summary><div class=\"stack\"><label>Layout <select id=\"alphaLayout\"></select></label><label>Name <input id=\"alphaLayoutName\" maxlength=\"40\"></label><button type=\"button\" id=\"alphaRenameLayout\">Rename layout</button><button type=\"button\" id=\"alphaResetLayout\">Reset current layout</button><div id=\"alphaColumns\"></div><span id=\"alphaLayoutStatus\" role=\"status\"></span></div></details></div><div class=\"table-wrap\"><table><thead><tr><th>Product</th><th>Product ID</th><th>Variant</th><th>Active</th><th>Selection</th><th>Primary SKU</th><th>Retail</th><th>Wholesale</th><th>Category ID</th><th>Brand ID</th><th>Identifiers</th><th>Detail evidence</th><th>Description</th><th>Tag IDs</th><th>Supplier links</th></tr></thead><tbody id=\"alphaRows\"></tbody></table></div></main><aside><div class=\"panel-title\"><strong>Product details</strong></div><div class=\"panel-content\"><div id=\"alphaDetails\"></div><button type=\"button\" id=\"alphaEditPopup\" disabled>Edit product details</button><dialog id=\"alphaEditDialog\" aria-labelledby=\"alphaEditDialogTitle\"><div class=\"pm-dialog-header\"><h3 id=\"alphaEditDialogTitle\">Edit verified product</h3><button type=\"button\" id=\"alphaEditDialogClose\">Close</button></div><p>Stage individual field previews. Closing discards unstaged inputs only. No changes are saved to Lightspeed here.</p><div id=\"alphaEditDialogFields\"></div></dialog><div class=\"detail-section stack\"><details><summary>Additional product fields</summary><p>Supplier relationships, brands, tags, custom fields, images, dimensions and replenishment fields require their independently released shared projections and effects. Unavailable fields are never inferred or editable from this shell.</p><div class=\"detail-row\"><span>Product image</span><span>Not connected</span></div><div class=\"detail-row\"><span>Supplier / sourcing</span><span>See verified supplier links and references</span></div><div class=\"detail-row\"><span>Dimensions / reorder settings</span><span>Read and edit contract pending</span></div></details><h3>References and custom fields</h3><label>Read <select id=\"alphaReferenceKind\"><option value=\"categories\">Categories</option><option value=\"brands\">Brands</option><option value=\"tags\">Tags</option><option value=\"suppliers\">Suppliers</option><option value=\"definitions\">Custom field definitions</option><option value=\"values\">Selected custom field values</option></select></label><button type=\"button\" id=\"alphaLoadReference\" disabled>Load reference data</button><div id=\"alphaReferenceResult\" role=\"status\"></div></div><div class=\"detail-section stack\"><h3>Individual proposal</h3><label>Field <select id=\"alphaField\"><option value=\"retail\">Retail</option><option value=\"wholesale\">Wholesale (preview only)</option><option value=\"name\">Name (standalone candidate)</option><option value=\"sku\">Primary SKU (standalone candidate)</option><option value=\"description\">Description (preview only)</option><option value=\"categoryId\">Category (choose from verified references)</option></select></label><label>Proposed value <input id=\"alphaAmount\" inputmode=\"decimal\"><textarea id=\"alphaDescription\" rows=\"5\" maxlength=\"16384\" hidden></textarea></label><p>For descriptions, Enter inserts a line break and Ctrl+Enter stages. Category previews require loading complete category references. Shared description/category write effects are not released.</p><button type=\"button\" id=\"alphaStage\" class=\"primary\" disabled>Stage preview</button><button type=\"button\" id=\"alphaUndo\" disabled>Undo proposal</button><p id=\"alphaReview\" role=\"status\"></p><button type=\"button\" id=\"alphaRevalidate\" disabled>Revalidate original</button><button type=\"button\" disabled>Execute — not available</button><button type=\"button\" disabled>Create product — unavailable</button><details><summary>Prepare standalone creation</summary><label>Name <input id=\"alphaCreateName\" autocomplete=\"off\"></label><label>Primary SKU <input id=\"alphaCreateSku\" autocomplete=\"off\"></label><label>Optional retail <input id=\"alphaCreateRetail\" inputmode=\"decimal\"></label><button type=\"button\" id=\"alphaCreatePreview\">Review creation candidate</button><button type=\"button\" id=\"alphaCreateDiscard\">Discard creation</button><p id=\"alphaCreateStatus\" role=\"status\"></p></details><details><summary>Bulk price review (preview only)</summary><p id=\"alphaBulkCount\" role=\"status\"></p><button type=\"button\" id=\"alphaBulkVisible\" disabled>Check visible rows</button><button type=\"button\" id=\"alphaBulkClear\" disabled>Clear checked rows</button><label>Field <select id=\"alphaBulkField\"><option value=\"retail\">Retail</option><option value=\"wholesale\">Wholesale (supplier binding unverified)</option></select></label><label>Common proposed amount <input id=\"alphaBulkValue\" inputmode=\"decimal\"></label><button type=\"button\" id=\"alphaBulkPrepare\" disabled>Prepare checked product review</button><button type=\"button\" id=\"alphaBulkRecheck\" disabled>Revalidate reviewed originals</button><button type=\"button\" id=\"alphaBulkDiscard\" disabled>Discard bulk preview</button><p id=\"alphaBulkStatus\" role=\"status\"></p><div id=\"alphaBulkReview\"></div><button type=\"button\" disabled>Execute bulk edit — unavailable</button></details><p id=\"alphaWriteStatus\" role=\"status\"></p><h3>Identifier proposal</h3><p>Stage multiple exact code changes (up to 20 per product). Subsequent changes use the staged collection; original identifiers remain unchanged. Remove the preview to discard all changes. Shared cross-product duplicate validation and execution are unavailable.</p><div id=\"alphaCodeChoices\"></div><label>Action <select id=\"alphaCodeAction\"><option value=\"add\">Add</option><option value=\"replace\">Edit</option><option value=\"remove\">Remove</option></select></label><label>Type <select id=\"alphaCodeKind\"><option value=\"CUSTOM\">Custom</option><option value=\"UPC\">UPC</option><option value=\"EAN\">EAN</option><option value=\"ISBN\">ISBN</option></select></label><label>Existing exact value (edit/remove) <input id=\"alphaCodeExisting\" autocomplete=\"off\"></label><label>New exact value (add/edit) <input id=\"alphaCodeValue\" autocomplete=\"off\"></label><button type=\"button\" id=\"alphaCodeStage\" disabled>Stage identifier preview</button><p id=\"alphaCodeStatus\" role=\"status\"></p><h3>Staged product previews</h3><p>Keep individual proposals for explicitly selected products in this search. A new search, session change or invalid evidence clears the list. This is not an authorized bulk request.</p><button type=\"button\" id=\"alphaRevalidateShelf\" disabled>Revalidate all staged originals</button><p id=\"alphaShelfStatus\" role=\"status\"></p><div id=\"alphaShelf\"></div><div class=\"detail-section stack\"><h3>Avery labels</h3><label>Quantity <input id=\"alphaLabelQty\" type=\"number\" min=\"1\" max=\"1000\" value=\"1\"></label><label>Start row <input id=\"alphaLabelRow\" type=\"number\" min=\"1\" max=\"10\" value=\"1\"></label><label>Start column <input id=\"alphaLabelCol\" type=\"number\" min=\"1\" max=\"3\" value=\"1\"></label><button type=\"button\" id=\"alphaPrepareLabels\" disabled>Prepare selected label preview</button><button type=\"button\" id=\"alphaQueueLabel\" disabled>Add selected product and quantity to label list</button><div id=\"alphaLabelQueue\"></div><button type=\"button\" id=\"alphaPrepareLabelBatch\" disabled>Recheck and prepare label list</button><div id=\"alphaLabelPreview\" role=\"status\"></div><button type=\"button\" id=\"alphaRenderLabelBatch\" disabled>Recheck and render label list (PDF)</button><div id=\"alphaPdfLink\" role=\"status\"></div></div></div></div></aside></div></section>";
+
+return Object.freeze({pageBody});
+})();
+const mount=(()=>{
+const {createProductManagerReadConsumer,createReviewedProductReadConsumer}=reader;const {bindCoreAlphaView}=view;const {createWorkspace}=workspace;const {pageBody}=body;
+// Owner page body mount for the future private shared portal. No standalone server,
+// login, vendor client, credentials, writes, fake rows or production fallback.
+// Narrow CR-05 presentation; no lookup, reference, label, write or retry path.
+function bindReviewedProductRead(root,consumer){
+ const doc=root.ownerDocument;let disposed=false;
+ const add=(parent,tag,value)=>{const n=doc.createElement(tag);n.textContent=String(value);parent.append(n);return n;};
+ const section=add(root,'section','');section.className='hc-pm';
+ add(section,'h2','Product Manager — bounded read');
+ add(section,'p','One independently admitted product/variant. Catalog search, editing and printing are unavailable in this release.');
+ add(section,'p','Reviewed target: '+consumer.target.productId+' / '+(consumer.target.variantId??'nonvariant'));
+ const button=add(section,'button','Read reviewed product');button.type='button';button.id='pmReviewedRead';
+ const status=add(section,'p','No product read yet.');status.id='pmReviewedStatus';status.setAttribute?.('role','status');
+ const details=add(section,'div','');details.id='pmReviewedDetails';
+ const display=v=>v===undefined?'Not supplied':v===null?'Unknown':String(v);
+ const money=v=>v===undefined?'Not supplied':v===null?'Unknown':v.currency+' '+v.amount+' ('+v.basis+')';
+ const collection=(v,format)=>v===undefined?'Not supplied':v.length?v.map(format).join(' · '):'None returned';
+ button.onclick=async()=>{
+  if(disposed||button.disabled)return;
+  button.disabled=true;details.replaceChildren();status.textContent='Reading the reviewed product…';
+  try{
+   const d=await consumer.read();if(disposed)return;
+   const fields=[['Product ID',d.productId],['Variant',d.variantId??'Verified nonvariant'],['Revision',d.revision],['Observed at',d.observedAt],['Coverage',d.complete?'Complete returned projection':'Partial returned projection — other fields not verified'],['Name',display(d.name)],['Primary SKU',display(d.sku)],['Retail',money(d.retail)],['Wholesale',money(d.wholesale)],['Description',display(d.description)],['Category ID',display(d.categoryId)],['Brand ID',display(d.brandId)],['Identifiers',collection(d.identifiers,c=>c.kind+': '+c.value)],['Tag IDs',collection(d.tagIds,display)],['Supplier links',collection(d.supplierLinks,s=>s.supplierId+' · '+display(s.supplierCode)+' · '+money(s.cost))]];
+   for(const [label,value] of fields){const row=add(details,'div','');row.className='detail-row';add(row,'span',label);add(row,'span',value);}
+   status.textContent='Reviewed product read returned. Read-only; no catalog-wide coverage or write authority established.';
+  }catch(e){if(disposed)return;details.replaceChildren();status.textContent=['DENIED','SESSION_REQUIRED'].includes(e?.message)?'Access denied or shared session unavailable.':'Reviewed product read unavailable or invalid.';status.textContent+=' Re-admit and reopen the tool before another attempt.';}
+ };
+ return Object.freeze({dispose(){disposed=true;consumer.dispose();button.disabled=true;button.onclick=null;details.replaceChildren();status.textContent='Read closed.';}});
+}
+const mountedRoots=new WeakSet();
+const productManagerRoute=Object.freeze({id:'products',owner:'Product Manager',path:'/tools/product-manager/'});
+// Proposed feature-local composition seam for Web/Core/Security review, not an
+// authorized browser/session contract. get must use current request-bound Core
+// authority. onSessionInvalidated must notify on logout, expiry/revocation or
+// scope/identity changes; the host remounts after independent admission.
+function mountProductManager({root,get,onSessionInvalidated,buildLabelPrintRequest,renderLabelPdf,reviewedReadTarget}={}){
+ if(!root||typeof root.querySelector!=='function'||typeof root.replaceChildren!=='function'||typeof get!=='function'||typeof onSessionInvalidated!=='function')throw Error('PROTECTED_HOST_REQUIRED');
+ if(mountedRoots.has(root))throw Error('PRODUCT_MANAGER_ALREADY_MOUNTED');
+ mountedRoots.add(root);
+ let view,unsubscribe,closed=false;
+ const close=()=>{if(closed)return;closed=true;try{view?.dispose();}finally{mountedRoots.delete(root);root.replaceChildren();if(typeof unsubscribe==='function')unsubscribe();}};
+ try{
+  const protectedGet=async path=>{if(closed)throw Error('SESSION_REQUIRED');const response=await get(path);if(closed)throw Error('SESSION_REQUIRED');return response;};
+  if(reviewedReadTarget!==undefined){
+   // Explicit host-selected mode; no user-supplied target input or fallback.
+   const narrow=createReviewedProductReadConsumer({get:protectedGet,target:reviewedReadTarget});
+   root.replaceChildren();view=bindReviewedProductRead(root,narrow);
+  }else{
+   // Only reviewed static owner markup; never interpolate provider data as HTML.
+   root.innerHTML=pageBody;
+   view=bindCoreAlphaView(root,createProductManagerReadConsumer({get:protectedGet}),{extended:true,workspace:createWorkspace({buildLabelPrintRequest}),renderLabelPdf:typeof renderLabelPdf==='function'?async request=>{if(closed)throw Error('SESSION_REQUIRED');const pdf=await renderLabelPdf(request);if(closed)throw Error('SESSION_REQUIRED');return pdf;}:undefined});
+  }
+  unsubscribe=onSessionInvalidated(close);
+  if(typeof unsubscribe!=='function')throw Error('SESSION_INVALIDATION_REQUIRED');
+  if(closed)unsubscribe();
+  return Object.freeze({dispose:close});
+ }catch(e){close();throw e;}
+}
+
+// Explicit data-free public presentation. Not an authenticated mount or a
+// fallback from failure. Host must dispose and perform independent admission
+// before mounting the protected workspace. No connection configuration here.
+function mountProductManagerShell(options={}){
+ if(!options||Object.getPrototypeOf(options)!==Object.prototype||Reflect.ownKeys(options).length!==1||!Object.hasOwn(Object.getOwnPropertyDescriptor(options,'root')??{},'value'))throw Error('DATA_FREE_SHELL_REQUIRED');
+ const {root}=options;
+ if(!root||typeof root.querySelector!=='function'||typeof root.replaceChildren!=='function')throw Error('SHELL_ROOT_REQUIRED');
+ if(mountedRoots.has(root))throw Error('PRODUCT_MANAGER_ALREADY_MOUNTED');
+ mountedRoots.add(root);let view,closed=false;
+ const close=()=>{if(closed)return;closed=true;try{view?.dispose();}finally{mountedRoots.delete(root);root.replaceChildren();}};
+ try{
+  root.innerHTML=pageBody;
+  const doc=root.ownerDocument,notice=doc.createElement('section');notice.className='hc-pm-shell-notice';notice.setAttribute?.('role','status');
+  notice.textContent='Product Manager — application shell. Employee authentication and live catalog connection are not enabled. No simulated or actual product records are loaded. You can configure the table layout; search, editing, creation and printing require the shared services.';
+  // Root is an exclusive owner container; no external HTML or user data.
+  const top=root.querySelector('.hc-pm');if(typeof top?.prepend!=='function')throw Error('SHELL_ROOT_REQUIRED');top.prepend(notice);
+  view=bindCoreAlphaView(root,null,{extended:true,workspace:createWorkspace(),disconnected:true});
+  return Object.freeze({dispose:close});
+ }catch(e){close();throw e;}
+}
+
+return Object.freeze({mountProductManagerShell});
+})();
+const {mountProductManagerShell}=mount;
+// Standalone static entrypoint for the same data-free owner shell.
+// Serve only reviewed static assets via Shared Web (or a local static server).
+// No fetch, session, storage, fixture, remote URL or product data.
+const root=document.querySelector('#pm-shell');
+const shell=mountProductManagerShell({root});
+addEventListener('pagehide',()=>shell.dispose(),{once:true});
+
+})();
+</script></body></html>
