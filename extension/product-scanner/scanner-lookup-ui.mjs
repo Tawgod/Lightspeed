@@ -29,8 +29,8 @@ export function mountScannerLookup(root,operations){
     detail.addEventListener('click',async()=>{if(disposed||g!==epoch||detail.disabled)return;detail.disabled=true;panel.textContent='Loading product details…';try{
      const response=await lookup.details();if(disposed||g!==epoch)return;
      panel.replaceChildren();
-     if(!['DETAIL','PARTIAL_DETAIL'].includes(response?.status)){panel.textContent='Product details '+(response?.status==='DENIED'?'denied.':'unavailable or changed; rescan.');return;}
-     if(response.status==='PARTIAL_DETAIL'){const note=root.createElement('p');note.textContent='Incomplete product details — read only. Unlisted fields are unknown or unavailable; do not use this view to stage changes.';panel.append(note);}
+     if(!['DETAIL','DETAIL_PARTIAL'].includes(response?.status)){panel.textContent='Product details '+(response?.status==='DENIED'?'denied.':'unavailable or changed; rescan.');return;}
+     if(response.status==='DETAIL_PARTIAL'){const note=root.createElement('p');note.textContent='Incomplete product details — read only. Unlisted fields are unknown or unavailable; do not use this view to stage changes.';panel.append(note);}
      for(const [key,value] of Object.entries(response.fields)){
       const line=root.createElement('p');line.textContent=key+': '+(Array.isArray(value)?value.map(x=>x.kind+' '+x.value).join(', '):typeof value==='object'?value.currency+' '+value.amount+' ('+value.basis+')':value);panel.append(line);
      }

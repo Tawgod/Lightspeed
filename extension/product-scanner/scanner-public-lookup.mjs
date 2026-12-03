@@ -65,7 +65,7 @@ export function createPublicScannerLookup({request}){
    if(Array.isArray(d.identifiers)&&d.identifiers.length<=500&&d.identifiers.every(x=>x&&kinds.has(x.kind)&&literal(x.value)))fields.identifiers=Object.freeze(d.identifiers.map(x=>Object.freeze({kind:x.kind,value:x.value})));
    // A partial, authorized projection is display-only, never a complete record or a staging input.
    if(!r.complete&&!Object.keys(fields).length)return {status:'INCOMPLETE'};
-   return Object.freeze({status:r.complete?'DETAIL':'PARTIAL_DETAIL',fields:Object.freeze(fields)});
+   return Object.freeze({status:r.complete?'DETAIL':'DETAIL_PARTIAL',fields:Object.freeze(fields)});
   }catch{return g===generation&&state===previous?{status:'UNAVAILABLE'}:null;}
  }
  return Object.freeze({search,select,reset,details});

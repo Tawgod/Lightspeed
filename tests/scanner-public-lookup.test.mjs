@@ -52,7 +52,7 @@ test('detail response after reset ignored',async()=>{
 test('authorized partial detail displays only projected fields, never complete or writable',async()=>{
  const response={...envelope('VERIFIED_SELECTION',[a],'r1',false),data:{productId:'p1',variantId:null,name:'Model',retail:{amount:'0.00',currency:'USD',basis:'EXCLUDING_TAX'},wholesale:null,secret:'not projected'}};
  const lookup=createPublicScannerLookup({request:async op=>op==='product.read'?response:envelope(op==='catalog.lookup'?'EXACT_UNIQUE':'VERIFIED_SELECTION',[a])});
- await lookup.search('0001');const d=await lookup.details();assert.equal(d.status,'PARTIAL_DETAIL');assert.deepEqual(d.fields,{name:'Model',retail:{amount:'0.00',currency:'USD',basis:'EXCLUDING_TAX'}});assert.equal(d.complete,undefined);assert.equal(d.writeAllowed,undefined);
+ await lookup.search('0001');const d=await lookup.details();assert.equal(d.status,'DETAIL_PARTIAL');assert.deepEqual(d.fields,{name:'Model',retail:{amount:'0.00',currency:'USD',basis:'EXCLUDING_TAX'}});assert.equal(d.complete,undefined);assert.equal(d.writeAllowed,undefined);
 });
 test('partial detail still rejects stale, wrong target, malformed observation and denied responses',async()=>{
  const good={...envelope('VERIFIED_SELECTION',[a],'r1',false),data:{productId:'p1',variantId:null,name:'Model'}};
