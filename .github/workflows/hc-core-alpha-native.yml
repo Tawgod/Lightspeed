@@ -25,12 +25,13 @@ jobs:
           node --version
       - uses: actions/checkout@v4
         with:
-          ref: 38292314a5532d1c6e8f4dab472925c2574fe16c
+          ref: 1275fa2d4b9e7d824acb773cccd8549da092d860
           path: .catalog-source
           persist-credentials: false
       - name: Verify Catalog exact dependency blobs
         run: |
-          test "$(git -C .catalog-source rev-parse HEAD)" = 38292314a5532d1c6e8f4dab472925c2574fe16c
+          test "$(git -C .catalog-source rev-parse HEAD)" = 1275fa2d4b9e7d824acb773cccd8549da092d860
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetOnly.mjs)" = e755ee67e72874642806d9695e7904b6701be715
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 68fc2766a63abe40ae8426d1f5b8b34e7a1d4757
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetMapping.js)" = 227c24e43441b2fcb760013205b5eed57f7382fb
           test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = 07d5924c49359fdf03f740e9d3ee6c56b4b4c67e
