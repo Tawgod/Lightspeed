@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 6a508507dc543f936875e47860458e7dd50fb734
+          ref: 09e128ed4651c4a7415ce2490dea1d05adb8151f
           path: .pm-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -77,7 +77,7 @@ jobs:
           test "$(git -C .core-source hash-object services/lightspeed/alphaHostedProductReads.mjs)" = be1fcac1a8a048bd628e7f2c2c088b88702860b1
           test "$(git -C .security-source hash-object services/security/hcHostedBrowserSession.mjs)" = 58e92a9dc96f1dc08253e6bb61eef6904f1a5efb
           test "$(git -C .core-source hash-object services/lightspeed/alphaPrivateHost.mjs)" = 007d26967ae0ea6b6fced18524cbdec0e6798995
-          test "$(git -C .pm-source rev-parse HEAD)" = 6a508507dc543f936875e47860458e7dd50fb734
+          test "$(git -C .pm-source rev-parse HEAD)" = 09e128ed4651c4a7415ce2490dea1d05adb8151f
           test "$(git -C .scanner-source rev-parse HEAD)" = 064f931eb23adc4c55ac58481ef9fe5587211c0f
           test "$(git -C .security-source hash-object services/security/hcPrivateDeviceIngress.mjs)" = 7cecb718128971cfc857ec219a22940983430a4c
           node --version
@@ -108,5 +108,11 @@ jobs:
       - name: Hosted browser acceptance on the same Core listener via disposable TLS
         env:
           HC_HOSTED_BROWSER: '1'
+          HC_HOSTED_PYTHON: /tmp/hc-hosted-browser/bin/python
+        run: node --test shared-web/hosted-product-read-reciprocal.test.mjs
+      - name: Bounded product-only browser acceptance
+        env:
+          HC_HOSTED_BROWSER: '1'
+          HC_HOSTED_BOUNDED: '1'
           HC_HOSTED_PYTHON: /tmp/hc-hosted-browser/bin/python
         run: node --test shared-web/hosted-product-read-reciprocal.test.mjs
