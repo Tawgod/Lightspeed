@@ -89,8 +89,8 @@ jobs:
           rc=0
           bash shared-web/prepare-hosted-product-read.sh "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 /tmp/hc-unapproved-context || rc=$?
           test ! -e /tmp/hc-unapproved-context
-          test "$rc" = 4
-          # Independent Security candidate is test-only; actual packager keeps owner-reviewed pin until acceptance.
+          test "$rc" = 2
+          # Independent Security candidate is test-only; actual packager rejects its unreviewed checkout pin.
           node --test shared-web/hosted-product-read-reciprocal.test.mjs
       - name: Security candidate focused owner tests
         run: node --test .security-source/tests/hc-hosted-browser-session.test.mjs .security-source/tests/hc-private-device-ingress.test.mjs
