@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 5
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: hc_test
           POSTGRES_PASSWORD: disposable_ci_only
@@ -33,15 +33,15 @@ jobs:
           node-version: 22
       - uses: actions/checkout@v4
         with:
-          ref: c8af187e9f5ba1f4514645a2c770240c68913cae
+          ref: 39a63429f350e0805c61dadbf2e428aef2d0d5fb
           path: .timeclock-source
           persist-credentials: false
       - name: Verify exact isolated source pins
         run: |
           test "$(git rev-parse HEAD)" = c75da86185d238c032475c623121249be85313ce
-          test "$(git -C .timeclock-source rev-parse HEAD)" = c8af187e9f5ba1f4514645a2c770240c68913cae
-          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-stage.mjs)" = 6eabb1aa968358b55ac3052b9be87348dc6866f9
-          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-disposable.test.mjs)" = 7c7596ea245b7ea62ea17fdb61b15267225545ac
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 39a63429f350e0805c61dadbf2e428aef2d0d5fb
+          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-stage.mjs)" = b9eeadc37e1c251e4fa648295d5dc23d774ddeeb
+          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-disposable.test.mjs)" = 0e21663a4c931dded1783450ba1aff21014bc909
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-      - name: Routine clock-in and clock-out transaction staging
+      - name: Routine and automatic clock-out staging on PG18
         run: node --test .timeclock-source/timeclock/management/routine-punch-disposable.test.mjs
