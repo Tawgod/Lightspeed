@@ -162,7 +162,7 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
     if(!sameRecord(row,r.record)||!await currentOrExpire(row,s,t,r.key,view.idle)||t>=deadline||centralStatus(row,view.state)!=='ACTIVE')return false;
     if(!same(s,await context(request)))return false;const beforeTouch=time();if(beforeTouch>=deadline||!current(row,s,beforeTouch,view.idle))return false;
     if(await store.touch(r.key,row.revision,t,Math.min(t+view.idle,row.expiresAt),t)===true){
-     const after=await readView(r.key,s);return same(s,await context(request))&&time()<deadline&&sameRecord(after.record,r.record)&&current(after.record,s,time(),after.idle)&&after.record.lastActivityAt>=t&&centralStatus(after.record,after.state)==='ACTIVE';
+     const after=await readView(r.key,s);return !!(same(s,await context(request))&&time()<deadline&&sameRecord(after.record,r.record)&&current(after.record,s,time(),after.idle)&&after.record.lastActivityAt>=t&&centralStatus(after.record,after.state)==='ACTIVE');
     }
    }return false;}catch{return false;}
   }
