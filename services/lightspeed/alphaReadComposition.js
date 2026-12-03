@@ -31,16 +31,17 @@ export function createAlphaDomainDispatch({admissions,mappings}={}){
   mapDomainTarget:q=>requireAdapter(m,q.operation)(q)
  });
 }
-export function createAlphaReadComposition({environment='test',authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget,domainAdapters,catalogProduct,inventoryProjection,provider,authorityFailure,confirmDisclosure,confirmAuthority,completeActivity,captureRetrieval}={}){
+export function createAlphaReadComposition({environment='test',authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget,domainAdapters,catalogProduct,inventoryProjection,productTargetMapping,provider,authorityFailure,confirmDisclosure,confirmAuthority,completeActivity,captureRetrieval}={}){
  const dispatch=domainAdapters===undefined?null:createAlphaDomainDispatch(domainAdapters);
  if(dispatch){if(admitDomain!==undefined||mapDomainTarget!==undefined)throw TypeError('Use one domain dispatch contract');({admitDomain,mapDomainTarget}=dispatch)}
  if(environment!=='test'||[authorize,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent,authorizeProjection,readMapping,admitDomain,mapDomainTarget].some(f=>typeof f!=='function')||typeof provider?.fetchImpl!=='function')throw TypeError('Test composition requires explicit trusted callbacks and isolated transport');
+ if(productTargetMapping!==undefined&&(typeof productTargetMapping!=='function'||!catalogProduct))throw TypeError('Explicit product-only mapping requires Catalog projection');
  const catalog=createCatalogAlphaLookup({readCurrent,authorizeProjection});
  const mapping=createCatalogAlphaTargetMapping({getLookup:catalog.getLookup,readMapping});
  let productAdmission;
  if(catalogProduct!==undefined){
    if(!dispatch||Object.hasOwn(domainAdapters.admissions,'product.read')||typeof catalogProduct?.createCatalogAlphaProductProjection!=='function'||typeof catalogProduct?.readObservation!=='function')throw TypeError('Catalog product composition requires exclusive explicit registration and trusted evidence reader');
-   productAdmission=catalogProduct.createCatalogAlphaProductProjection({mapTarget:mapping,readObservation:catalogProduct.readObservation,authorizeProjection});
+   productAdmission=catalogProduct.createCatalogAlphaProductProjection({mapTarget:productTargetMapping??mapping,readObservation:catalogProduct.readObservation,authorizeProjection});
    if(typeof productAdmission!=='function')throw TypeError('Catalog product admission callback required');
  }
  let inventoryAdmission;
@@ -55,7 +56,7 @@ export function createAlphaReadComposition({environment='test',authorize,createC
    authorize:(req,q)=>held.has(q.operation)?null:authorize(req,q),
    getLookup:catalog.getLookup,
    ...(dispatch?{assertAvailable:q=>{if(!(productAdmission&&q.operation==='product.read')&&!(inventoryAdmission&&q.operation==='inventory.read'))return dispatch.assertAvailable(q)}}:{}),
-   mapTarget:q=>targetOps.has(q.operation)?mapping(q):mapDomainTarget(q),
+   mapTarget:q=>q.operation==='product.read'&&productTargetMapping?productTargetMapping(q):targetOps.has(q.operation)?mapping(q):mapDomainTarget(q),
    admit:q=>lookupOps.has(q.operation)?catalog.admit(q):productAdmission&&q.operation==='product.read'?productAdmission(q):inventoryAdmission&&q.operation==='inventory.read'?inventoryAdmission(q):admitDomain(q),
    createSources:createAlphaReadSources(provider)
  });
@@ -71,7 +72,7 @@ export function createAlphaProtectedReadHandler({enabled=false,environment='test
  const requestBoundInventory=requestInventory!==undefined;
  if(requestBoundInventory?(authority!==undefined||typeof requestInventory?.bindEvidence!=='function'||typeof requestInventory?.createAuthority!=='function'||!composition?.inventoryProjection):typeof authority?.bindRequest!=='function')throw TypeError('One explicit Security authority and Inventory binding contract required');
  if(typeof requireFinalAuthority!=='boolean'||(classifyActivity!==undefined&&typeof classifyActivity!=='function'))throw TypeError('Trusted activity classifier required');
- if(typeof readSessionToken!=='function'||!composition||Object.keys(composition).some(k=>!keys.includes(k)&&k!=='inventoryProjection')||keys.some(k=>!Object.hasOwn(composition,k)))throw TypeError('Explicit owner dependencies required');
+ if(typeof readSessionToken!=='function'||!composition||Object.keys(composition).some(k=>!keys.includes(k)&&k!=='inventoryProjection'&&k!=='productTargetMapping')||keys.some(k=>!Object.hasOwn(composition,k)))throw TypeError('Explicit owner dependencies required');
  if(catalogProofIndex!==undefined&&(typeof catalogProofIndex?.bindRequest!=='function'||typeof composition.catalogProduct?.createCatalogAlphaProductProjection!=='function'))throw TypeError('Trusted Catalog proof index required');
  if(requestDomains!==undefined&&(typeof requestDomains?.createAdapters!=='function'||Object.keys(composition.domainAdapters?.admissions??{}).length||Object.keys(composition.domainAdapters?.mappings??{}).length))throw TypeError('Exclusive request-local domain registration required');
  const deps=Object.freeze({...composition});
