@@ -33,12 +33,12 @@ export function createHcHostedBrowserSession({enabled=false,environment,deployme
   if(!exact(r,['verified','revision','profiles'])||r.verified!==true||!safeLabel(r.revision)||!Array.isArray(r.profiles)||r.profiles.length>100||new Set(r.profiles.map(p=>p.employeeId)).size!==r.profiles.length||!r.profiles.every(p=>exact(p,['employeeId','label','active','hasPin'])&&employeeId(p.employeeId)&&safeLabel(p.label)&&typeof p.active==='boolean'&&typeof p.hasPin==='boolean'))throw Error('ROSTER_UNAVAILABLE');
   return {revision:r.revision,profiles:r.profiles.filter(p=>p.active&&p.hasPin).map(p=>({employeeId:p.employeeId,label:p.label}))};
  }
- const admit=async req=>{try{return (!pinOnly||typeof req.url==='string'&&req.url.startsWith('/HobbyCorner/'))&&header(req,'host')===url.host&&[null,'same-origin','none'].includes(header(req,'sec-fetch-site'))&&(!header(req,'origin')||header(req,'origin')===privateOrigin)&&await verifyHostAdmission(req)===true;}catch{return false;}};
- const allowed=async(req,res,method)=>{if(req.method!==method){reply(res,405,{status:'METHOD_NOT_ALLOWED'});return false;}if(!await admit(req)||method==='POST'&&header(req,'origin')!==privateOrigin){reply(res,403,{status:'DENIED'});return false;}return true;};
+ const admit=async req=>{try{return header(req,'host')===url.host&&[null,'same-origin','none'].includes(header(req,'sec-fetch-site'))&&(!header(req,'origin')||header(req,'origin')===privateOrigin)&&await verifyHostAdmission(req)===true;}catch{return false;}};
+ const allowed=async(req,res,method,route)=>{if(pinOnly&&req.url!=='/HobbyCorner'+route){reply(res,404,{status:'NOT_FOUND'});return false;}if(req.method!==method){reply(res,405,{status:'METHOD_NOT_ALLOWED'});return false;}if(!await admit(req)||method==='POST'&&header(req,'origin')!==privateOrigin){reply(res,403,{status:'DENIED'});return false;}return true;};
  // R1 read-only Core port; any future write route needs its own verified CSRF and effect admission.
  const readSessionToken=async req=>['GET','HEAD'].includes(req.method)&&await admit(req)?readToken(req):null;
  async function login(req,res){
-  if(!await allowed(req,res,'POST'))return;
+  if(!await allowed(req,res,'POST','/private/session/login'))return;
   let input;try{input=await readBody(req);}catch{return reply(res,400,{status:'INVALID_INPUT'});}
   if(!(pinOnly?exact(input,['pin']):exact(input,['employeeId','pin'])&&employeeId(input.employeeId))||typeof input.pin!=='string'||!/^\d{4}$/.test(input.pin))return reply(res,400,{status:'INVALID_INPUT'});
   try{
@@ -56,14 +56,14 @@ export function createHcHostedBrowserSession({enabled=false,environment,deployme
   }catch{return reply(res,503,{status:'UNAVAILABLE'});}
  }
  async function status(req,res){
-  if(!await allowed(req,res,'GET'))return;
+  if(!await allowed(req,res,'GET','/private/session'))return;
   try{const t=readToken(req);if(!t)return reply(res,401,{status:'SESSION_REQUIRED'});const r=await session.verify(req,t),safe=safeSession(r);if(r?.status==='NOT_VERIFIED')return reply(res,401,{status:'SESSION_REQUIRED'},setCookie(''));if(!safe||!await admit(req))return reply(res,503,{status:'UNAVAILABLE'});return reply(res,200,{status:'AUTHENTICATED',session:safe});}catch{return reply(res,503,{status:'UNAVAILABLE'});}
  }
  async function logout(req,res){
-  if(!await allowed(req,res,'POST'))return;
+  if(!await allowed(req,res,'POST','/private/session/logout'))return;
   try{const t=readToken(req);if(!t)return reply(res,200,{status:'LOGGED_OUT'},setCookie(''));const r=await session.logout(req,t);if(!['LOGGED_OUT','NOT_VERIFIED'].includes(r?.status))return reply(res,503,{status:'UNAVAILABLE'},setCookie(''));return reply(res,200,{status:'LOGGED_OUT'},setCookie(''));}catch{return reply(res,503,{status:'UNAVAILABLE'},setCookie(''));}
  }
- async function listProfiles(req,res){if(!await allowed(req,res,'GET'))return;if(pinOnly)return reply(res,404,{status:'NOT_REQUIRED'});try{const r=await roster(req);if(!await admit(req))return reply(res,403,{status:'DENIED'});return reply(res,200,{profiles:r.profiles});}catch{return reply(res,503,{status:'UNAVAILABLE'});}}
+ async function listProfiles(req,res){if(!await allowed(req,res,'GET','/private/session/roster'))return;if(pinOnly)return reply(res,404,{status:'NOT_REQUIRED'});try{const r=await roster(req);if(!await admit(req))return reply(res,403,{status:'DENIED'});return reply(res,200,{profiles:r.profiles});}catch{return reply(res,503,{status:'UNAVAILABLE'});}}
  return Object.freeze({login,status,logout,listProfiles,readSessionToken});
 }
 
