@@ -87,12 +87,18 @@ export function createWorkspace({buildLabelPrintRequest}={}){
    if(bulk)throw Error('Discard the bulk preview first');
    const literal=x=>typeof x==='string'&&x.length<=256&&x.trim().length>0&&!/[\x00-\x1f\x7f]/.test(x);
    if(!detail?.complete||!Array.isArray(detail.identifiers)||!['CUSTOM','UPC','EAN','ISBN'].includes(kind)||!['add','remove','replace'].includes(action))throw Error('Verified identifier collection and editable type required');
-   const before=clone(detail.identifiers),matches=before.flatMap((c,i)=>c.kind===kind&&c.value===existing?[i]:[]);
+   // Accumulate on the staged collection, never overwrite the saved original.
+   const k=key({...detail,field:'identifiers'}),old=drafts.get(k),before=clone(detail.identifiers);
+   if(old&&(old.revision!==detail.revision||detail.observedAt<old.observedAt||JSON.stringify(old.original)!==JSON.stringify(before)))throw Error('STALE_REVISION');
+   const current=clone(old?.proposed??before),matches=current.flatMap((c,i)=>c.kind===kind&&c.value===existing?[i]:[]);
    if(action!=='add'&&(!literal(existing)||matches.length!==1))throw Error('Select one exact existing code');
-   if(action!=='remove'&&(!literal(value)||before.some(c=>c.kind===kind&&c.value===value)))throw Error('Enter a new literal code not already present in this collection');
-   const after=clone(before);if(action==='remove')after.splice(matches[0],1);else if(action==='replace')after[matches[0]]={kind,value};else after.push({kind,value});
-   const p={status:'PREVIEW_ONLY',executionEnabled:false,productId:detail.productId,variantId:detail.variantId,revision:detail.revision,observedAt:detail.observedAt,field:'identifiers',original:before,proposed:after,operation:{action,kind,...(action==='add'?{}:{existing}),...(action==='remove'?{}:{value})},globalDuplicateCheck:'UNVERIFIED'};
-   const k=key(p),old=drafts.get(k);if(old&&(old.revision!==p.revision||JSON.stringify(old.original)!==JSON.stringify(p.original)))throw Error('STALE_REVISION');if(!old&&drafts.size>=50)throw Error('Too many staged previews; remove one first');drafts.set(k,clone(p));return clone(p);
+   if(action!=='remove'&&(!literal(value)||current.some(c=>c.kind===kind&&c.value===value)))throw Error('Enter a new literal code not already present in this collection');
+   if(old?.operations.length>=20)throw Error('Maximum 20 staged identifier changes per product; discard this preview to start again');
+   const after=clone(current);if(action==='remove')after.splice(matches[0],1);else if(action==='replace')after[matches[0]]={kind,value};else after.push({kind,value});
+   const operation={action,kind,...(action==='add'?{}:{existing}),...(action==='remove'?{}:{value})};
+   const p={status:'PREVIEW_ONLY',executionEnabled:false,productId:detail.productId,variantId:detail.variantId,revision:detail.revision,observedAt:old?.observedAt??detail.observedAt,field:'identifiers',original:before,proposed:after,operation,operations:[...(old?.operations??[]),operation],globalDuplicateCheck:'UNVERIFIED'};
+   if(JSON.stringify(before)===JSON.stringify(after)){drafts.delete(k);return clone({...p,status:'UNCHANGED'});}
+   if(!old&&drafts.size>=50)throw Error('Too many staged previews; remove one first');drafts.set(k,clone(p));return clone(p);
   },
   filterCandidates,
   layout:()=>clone(current()),profiles:()=>profiles.map(p=>p.name),slot:()=>slot,
