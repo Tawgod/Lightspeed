@@ -35,7 +35,7 @@ export async function startCoreHostedProductReads({enabled=false,environment='te
   if(!owner?.session||!owner?.browserSession||typeof owner.close!=='function')throw Error('Approved owner session unavailable');
   // PIN/session commissioning must not open the vendor connection or imply
   // any business-operation release. Existing Security session remains mandatory.
-  let protectedRead=async(_req,res)=>reply(res,503,'unavailable');
+  let protectedRead=createAlphaRuntime({enabled:false,environment:'test'});
   if(!sessionOnly){
    const protectedReads=await buildProtectedReads({session:owner.session,resolveTool:bindings.resolveTool,readSessionToken:owner.browserSession.readSessionToken,operations:ops});
    if(protectedReads.requireFinalAuthority!==true||typeof protectedReads.classifyActivity!=='function')throw Error('Current Security required');
