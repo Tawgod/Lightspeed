@@ -32,3 +32,13 @@ test('RM-02: retired, mixed, missing and arbitrary targets denied before any own
  assert.equal(f.metrics().started,0);assert.equal(f.metrics().opened,0);assert.equal(f.args.signals.listenerCount('SIGTERM'),0);
  const r=await startHostedProductReadWeb(f.args);assert.deepEqual(f.metrics().coreArgs.deployment,active);assert.deepEqual(f.metrics().ownerArgs.deployment,active);await r.close();
 });
+
+test('owner transport is forwarded unchanged to Core, invalid factory rejected before opening resources',async()=>{
+ const f=setup(),createTransportServer=()=>{throw Error('Core alone may construct the listener')};
+ await assert.rejects(startHostedProductReadWeb({...f.args,ports:{...f.args.ports,createTransportServer:'not a factory'}}),/Reviewed owner transport factory required/);
+ assert.equal(f.metrics().started,0);assert.equal(f.metrics().opened,0);
+ const r=await startHostedProductReadWeb({...f.args,ports:{...f.args.ports,createTransportServer}});
+ assert.equal(f.metrics().coreArgs.createTransportServer,createTransportServer);
+ assert.equal(f.metrics().coreArgs.admitHost,f.args.ports.admitHost);
+ await r.close();assert.equal(f.metrics().closed,1);
+});
