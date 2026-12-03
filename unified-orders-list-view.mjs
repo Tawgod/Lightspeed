@@ -63,3 +63,28 @@ export function mountUnifiedOrderList({root}={}){
  const clear=()=>{if(disposed)return;rows=[];available=false;q.value='';review.checked=false;options(status,[['','All statuses']]);body.replaceChildren();notice.textContent='Order data not available.';};
  return Object.freeze({replaceRows(next){if(disposed)return false;try{const validated=checkedRows(next);const previous=status.value;rows=validated;available=true;options(status,[['','All statuses'],...[...new Set(rows.map(r=>r.status))].sort().map(s=>[s,label(s)])]);if(rows.some(r=>r.status===previous))status.value=previous;render();return true;}catch{clear();notice.textContent='Order data requires reconciliation.';return false;}},clear,dispose(){if(disposed)return;clear();disposed=true;root.replaceChildren();}});
 }
+// Optional protected presentation seam. Use the host's existing admitted read
+// and invalidation, not a browser-created identity or a new HTTP route.
+export function mountAdmittedUnifiedOrderList({root,scopeRevision,read,onInvalidation}={}){
+ if(!root?.ownerDocument||typeof scopeRevision!=='string'||!scopeRevision||typeof read!=='function'||typeof onInvalidation!=='function')throw Error('Admitted order list host required');
+ const d=root.ownerDocument,refreshButton=d.createElement('button'),notice=d.createElement('p'),listRoot=d.createElement('div');
+ refreshButton.type='button';refreshButton.textContent='Refresh orders';notice.setAttribute('role','status');root.replaceChildren(refreshButton,notice,listRoot);
+ const list=mountUnifiedOrderList({root:listRoot});let generation=0,disposed=false;
+ const dispose=()=>{if(disposed)return;disposed=true;generation++;list.dispose();root.replaceChildren();};
+ const invalidate=()=>{dispose();onInvalidation();};
+ const refresh=async()=>{
+  if(disposed)return false;
+  const current=++generation;list.clear();refreshButton.disabled=true;notice.textContent='Loading admitted orders…';
+  let result;try{result=await read();}catch{result=null;}
+  if(disposed)return false;
+  // Any lease denial or changed revision invalidates even a superseded read.
+  if(result?.status===401||(result?.status===200&&result.body?.revision!==scopeRevision)){invalidate();return false;}
+  if(current!==generation)return false;
+  refreshButton.disabled=false;
+  const b=result?.body;
+  if(result?.status!==200||b?.coverage!=='COMPLETE'||typeof b.observedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(b.observedAt)||!Number.isFinite(Date.parse(b.observedAt))||!Array.isArray(b.value)){notice.textContent='Complete current order data is unavailable.';return false;}
+  const accepted=list.replaceRows(b.value);notice.textContent=accepted?'Current admitted order list.':'Order identities require reconciliation.';return accepted;
+ };
+ refreshButton.addEventListener('click',()=>{void refresh();});
+ return Object.freeze({refresh,dispose});
+}
