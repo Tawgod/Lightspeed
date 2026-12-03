@@ -7,6 +7,7 @@ import multer from 'multer';
 import { importLegacyWorkbook } from './special-orders-import.js';
 import { registerSpecialOrderProductRoutes } from './routes/specialOrderProducts.js';
 import { completeReadyDiscordReport } from './special-orders-notification-lifecycle.mjs';
+import { fetchGwApprovedFormHtml, reviewGwSourceCandidates, gwSourceEntryKey } from './gw-form-source.mjs';
 export { orderSnoozeUntil, orderReviewState } from './special-orders-review.mjs';
 
 const { Pool } = pg;
@@ -1397,13 +1398,8 @@ export function createSpecialOrdersRouter({
       }
     }
 
-    const dedup=[];
-    const names=new Set();
-    for(const item of itemCandidates){
-      const k=item.name.toLowerCase().replace(/\s+/g,' ').trim();
-      if(!k||names.has(k))continue;
-      names.add(k);dedup.push(item);
-    }
+    const reviewed=reviewGwSourceCandidates(itemCandidates);
+    const dedup=reviewed.items;
 
     return {
       title:formTitle,
@@ -1411,37 +1407,32 @@ export function createSpecialOrdersRouter({
       questions,
       images:imageUrls,
       items:dedup,
+      identity_conflicts:reviewed.conflicts,
       counts:{
         questions:questions.length,
         images:imageUrls.length,
         items:dedup.length,
         ready:dedup.filter(x=>x.post_enabled).length,
-        review:dedup.filter(x=>x.case_pack_size && !x.post_enabled).length,
+        review:dedup.filter(x=>(x.case_pack_size && !x.post_enabled)||x.disposition==='REVIEW').length,
+        identity_conflicts:reviewed.conflicts.length,
         filtered:dedup.filter(x=>!x.post_enabled).length
       }
     };
   }
 
   async function fetchGwFormPreview(sourceUrl){
-    let input;
-    try{input=new URL(String(sourceUrl||'').trim())}
-    catch{throw Object.assign(new Error('Enter a valid GW Want Number Form URL.'),{status:400})}
-    const allowedHost=/^(?:info\.games-workshop\.com|docs\.google\.com)$/i.test(input.hostname);
-    if(input.protocol!=='https:'||!allowedHost){
-      throw Object.assign(new Error('GW scrape accepts only Games Workshop tracking links or Google Forms URLs.'),{status:400});
+    const fetched=await fetchGwApprovedFormHtml(sourceUrl);
+    const parsed=parseGwGoogleForm(fetched.html,fetched.finalUrl);
+    return {...parsed,source_url:fetched.sourceUrl,http_status:fetched.status,html_bytes:Buffer.byteLength(fetched.html)};
+  }
+
+  function requireGwResolvedSource(preview){
+    if(!Array.isArray(preview?.items)||!preview.items.length){
+      throw Object.assign(Error('No GW products could be verified in this form. Review the scrape before saving.'),{status:422});
     }
-    const response=await fetch(input.toString(),{
-      redirect:'follow',
-      headers:{
-        'User-Agent':'Mozilla/5.0 HobbyCorner-GW-Preorder-Scraper/1.0',
-        'Accept':'text/html,application/xhtml+xml'
-      }
-    });
-    if(!response.ok)throw Object.assign(new Error('GW form fetch failed: '+response.status+' '+response.statusText),{status:502});
-    const html=await response.text();
-    if(html.length>8*1024*1024)throw Object.assign(new Error('GW form response was unexpectedly large.'),{status:502});
-    const parsed=parseGwGoogleForm(html,response.url||input.toString());
-    return {...parsed,source_url:input.toString(),http_status:response.status,html_bytes:Buffer.byteLength(html)};
+    if(!Array.isArray(preview.identity_conflicts)||preview.identity_conflicts.length){
+      throw Object.assign(Error('GW form contains ambiguous product identities. Review the scrape preview before saving; no campaign changes were made.'),{status:422});
+    }
   }
 
 
@@ -1664,11 +1655,7 @@ export function createSpecialOrdersRouter({
     }
   }
 
-  function gwExternalEntryKey(item,index){
-    const base=String(item.source_question_id||'q')+':'+
-      String(item.name||'').toLowerCase().replace(/\s+/g,' ').trim();
-    return base.slice(0,900)||('item:'+index);
-  }
+  function gwExternalEntryKey(item,index){return gwSourceEntryKey(item,index);}
 
   router.post('/preorders/gw/sync-draft', requireDb, async (req,res)=>{
     const client=await pool.connect();
@@ -1676,6 +1663,7 @@ export function createSpecialOrdersRouter({
       const latest=await getLatestGwFormEmail();
       const m=latest.message;
       const scrape=await fetchGwFormPreview(m.metadata.form_url);
+      requireGwResolvedSource(scrape);
       const releaseDate=parseUsDateToIsoDate(m.metadata.release_date);
       const preorderDate=parseUsDateToIsoDate(m.metadata.preorder_date);
       const supplierDeadlineAt=parseGwCutoffToIso(m.metadata.due_text,m.metadata.release_date,m.receivedDateTime);
@@ -2018,6 +2006,7 @@ export function createSpecialOrdersRouter({
     let formPreview;
     try{
       formPreview=await fetchGwFormPreview(formUrl);
+      requireGwResolvedSource(formPreview);
     }catch(error){
       return res.status(error.status||400).json({error:error.message});
     }
