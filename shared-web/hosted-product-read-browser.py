@@ -43,7 +43,7 @@ with sync_playwright() as p:
                 print('STAGE '+str(width)+' details',flush=True)
                 expect(page.locator('#alphaDetails')).to_contain_text('5.00')
                 expect(page.get_by_role('button',name='Execute — not available')).to_be_disabled()
-                expect(page.get_by_role('button',name='Bulk edit — unavailable')).to_be_disabled()
+                expect(page.locator('button').filter(has_text='Execute bulk edit — unavailable')).to_be_disabled()
             print('STAGE '+str(width)+' layout',flush=True)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             print('STAGE '+str(width)+' sign-out',flush=True)
