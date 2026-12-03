@@ -95,7 +95,9 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
    const record={key:tokenKey(token),employeeId,scope:s,createdAt:t,idleUntil:t+idle,expiresAt:t+absoluteMs,revision:0,revoked:false,...(continuous?{...assigned,lastActivityAt:t}:{})};
    if(await store.insert(record)!==true)return unavailable();
    let view;
-   if(continuous){view=await readView(record.key,s);if(!sameRecord(view.record,record)||!await currentOrExpire(view.record,s,time(),record.key,view.idle))return denied();const state=centralStatus(view.record,view.state);if(state==='INACTIVE'){if(await store.revoke(record.key)!==true)return unavailable();return denied();}if(state!=='ACTIVE')return unavailable();}
+   if(continuous){view=await readView(record.key,s);if(!sameRecord(view.record,record)||!await currentOrExpire(view.record,s,time(),record.key,view.idle))return denied();const state=centralStatus(view.record,view.state);if(state==='INACTIVE'){if(await store.revoke(record.key)!==true)return unavailable();return denied();}if(state!=='ACTIVE')return unavailable();
+    // A device can be withdrawn while the durable insertion/readback awaits.
+    if(!same(s,await context(request))||!current(view.record,s,time(),view.idle)){if(await store.revoke(record.key)!==true)return unavailable();return denied();}}
    return {status:'AUTHENTICATED',token,employee:safeEmployee(employeeId),expiresAt:record.expiresAt,...(continuous?summary(view.record,view.idle):{})};
   }catch{return unavailable();}
  }
@@ -112,7 +114,7 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
    else{const a=await identity.checkActive(r.employeeId);state=a?.status==='INACTIVE'?'INACTIVE':verified(a,r.employeeId)?'ACTIVE':'UNAVAILABLE';}
    if(state==='INACTIVE'){if(await store.revoke(key)!==true)return unavailable();return denied();}
    if(state!=='ACTIVE')return unavailable();
-   if(continuous)return {status:'AUTHENTICATED',employee:safeEmployee(r.employeeId),scope:{...s},expiresAt:r.expiresAt,record:original,key,idle:view.idle};
+   if(continuous){if(!same(s,await context(request))||!current(r,s,time(),view.idle))return denied();return {status:'AUTHENTICATED',employee:safeEmployee(r.employeeId),scope:{...s},expiresAt:r.expiresAt,record:original,key,idle:view.idle};}
    // Concurrent legitimate requests may touch the same record. Re-read and
    // retry the local CAS only; never re-run the remote identity check.
    for(let tries=0;tries<3;tries++){
@@ -145,6 +147,7 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
     if(t>=deadline)return 'UNAVAILABLE';
     if(continuous){const x=centralStatus(row,view.state);if(x==='INACTIVE'){if(await store.revoke(r.key)!==true)return 'UNAVAILABLE';return 'NOT_VERIFIED';}if(x!=='ACTIVE')return 'UNAVAILABLE';}
     if(local){const x=localStatus(row.employeeId,t);if(x==='INACTIVE'){if(await store.revoke(r.key)!==true)return 'UNAVAILABLE';return 'NOT_VERIFIED';}if(x!=='ACTIVE')return 'UNAVAILABLE';}
+    if(continuous){if(!same(s,await context(request)))return 'NOT_VERIFIED';const finalTime=time();if(finalTime>=deadline)return 'UNAVAILABLE';if(!current(row,s,finalTime,view.idle))return 'NOT_VERIFIED';}
     return 'CURRENT';
    }catch{return 'UNAVAILABLE';}
   }
@@ -157,8 +160,9 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
     const s=await context(request);if(!same(s,r.scope))return false;
     const view=await readView(r.key,s),row=view.record,t=time();
     if(!sameRecord(row,r.record)||!await currentOrExpire(row,s,t,r.key,view.idle)||t>=deadline||centralStatus(row,view.state)!=='ACTIVE')return false;
+    if(!same(s,await context(request)))return false;const beforeTouch=time();if(beforeTouch>=deadline||!current(row,s,beforeTouch,view.idle))return false;
     if(await store.touch(r.key,row.revision,t,Math.min(t+view.idle,row.expiresAt),t)===true){
-     const after=await readView(r.key,s);return sameRecord(after.record,r.record)&&current(after.record,s,time(),after.idle)&&after.record.lastActivityAt>=t&&centralStatus(after.record,after.state)==='ACTIVE';
+     const after=await readView(r.key,s);return same(s,await context(request))&&time()<deadline&&sameRecord(after.record,r.record)&&current(after.record,s,time(),after.idle)&&after.record.lastActivityAt>=t&&centralStatus(after.record,after.state)==='ACTIVE';
     }
    }return false;}catch{return false;}
   }
