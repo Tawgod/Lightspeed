@@ -64,6 +64,15 @@ test('legacy Bot HTTP contract on isolated Timeclock service',async t=>{
    assert.equal(corrected.corrected,true);assert.equal(corrected.entry.employeeName,'Fixture Alpha');
    assert.equal((await call('GET','/admin/review')).count,0);
   });
+  await t.test('PTO eligibility audit failure rolls back the employee update',async()=>{
+   const before=(await pool.query('SELECT pto_eligible FROM employees WHERE id=$1',[employee])).rows[0];
+   await pool.query("ALTER TABLE audit_log ADD CONSTRAINT fixture_deny_pto CHECK(action<>'SET_PTO_ELIGIBILITY')");
+   try {
+    await call('POST','/admin/employees/'+employee+'/pto-eligibility',{eligible:true,actor},500);
+    assert.deepEqual((await pool.query('SELECT pto_eligible FROM employees WHERE id=$1',[employee])).rows[0],before);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_log WHERE action='SET_PTO_ELIGIBILITY'")).rows[0].n,0);
+   }finally{await pool.query('ALTER TABLE audit_log DROP CONSTRAINT fixture_deny_pto');}
+  });
   await t.test('PTO eligibility, linked request, review, invalid and unlinked denial',async()=>{
    const eligible=await call('POST','/admin/employees/'+employee+'/pto-eligibility',{eligible:true,actor});assert.equal(eligible.ptoEligible,true);
    const input={discordUserId:discord,startDate:day,endDate:day,usePto:true,ptoHours:'4',reason:'Fixture PTO'};
