@@ -34,3 +34,15 @@ test('limits reject malformed or excessive sources',()=>{
  assert.throws(()=>parseDelimited('x'.repeat(8193)));assert.throws(()=>parseDelimited(Array(129).fill('a').join(',')));
  assert.throws(()=>previewDocumentRows({rows:[template.headers,[123,'x','2','1']],template}));
 });
+test('opening BOM is consumed without changing literal identifier evidence',()=>{
+ assert.deepEqual(parseDelimited('\uFEFF"Vendor SKU",Qty\r\n000123,02'),[['Vendor SKU','Qty'],['000123','02']]);
+ assert.deepEqual(parseDelimited('SKU\tQty\n\uFEFF000123\t02',{delimiter:'\t'}),[['SKU','Qty'],['\uFEFF000123','02']]);
+ assert.equal(parseDelimited('\uFEFF').length,0);
+});
+test('direct row preview enforces aggregate text bound and rejects sparse rows',()=>{
+ const row=Array(4).fill('x'.repeat(8192));
+ assert.equal(previewDocumentRows({rows:[template.headers,...Array(60).fill(row)],template}).lines.length,60);
+ assert.throws(()=>previewDocumentRows({rows:[template.headers,...Array(62).fill(row)],template}),/LIMIT_EXCEEDED/);
+ assert.throws(()=>previewDocumentRows({rows:[template.headers,new Array(4)],template}),/INVALID_ROWS/);
+ assert.throws(()=>previewDocumentRows({rows:[template.headers,...new Array(1)],template}),/INVALID_ROWS/);
+});

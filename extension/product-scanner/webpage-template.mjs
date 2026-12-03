@@ -27,7 +27,8 @@ export function previewWebpageTemplate({template,root,source}){
  const query=(node,s)=>{try{return node.querySelectorAll(s)}catch{throw Error('INVALID_SELECTOR')}};
  const nodes=t.rowSelector===null?[root]:query(root,t.rowSelector);
  if(nodes.length>2000)return {status:'LIMIT_EXCEEDED',requiresReview:true,lines:[]};
- const lines=[];
+ const lines=[];let total=0;
+ const unsafe='input,textarea,select,script,style,iframe,object,embed,[contenteditable],[hidden],[aria-hidden="true"],[inert]';
  for(let i=0;i<nodes.length;i++){
   const values={},warnings=[];
   for(const [field,s] of Object.entries(t.fields)){
@@ -35,9 +36,10 @@ export function previewWebpageTemplate({template,root,source}){
    if(hits.length!==1){values[field]=null;warnings.push(hits.length?'AMBIGUOUS_'+field:'MISSING_'+field);continue}
    const hit=hits[0];
    // Never read form inputs, embedded content, executable or editable regions.
-   if(hit.matches?.('input,textarea,select,script,style,iframe,object,embed,[contenteditable]')||hit.querySelector?.('input,textarea,select,script,style,iframe,object,embed,[contenteditable]')){values[field]=null;warnings.push('UNSAFE_'+field);continue}
+   if(hit.matches?.(unsafe)||hit.closest?.(unsafe)||hit.querySelector?.(unsafe)){values[field]=null;warnings.push('UNSAFE_'+field);continue}
    const value=hit.textContent;
    if(!literal(value,8192)){values[field]=null;warnings.push('INVALID_'+field);continue}
+   total+=value.length;if(total>2000000)return {status:'LIMIT_EXCEEDED',requiresReview:true,lines:[]};
    values[field]=value; // no normalization; presentation and verification are separate
    if(!value.trim())warnings.push('EMPTY_'+field);
   }

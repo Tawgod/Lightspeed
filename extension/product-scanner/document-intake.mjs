@@ -19,6 +19,8 @@ export function classifyDocument({filename='',text='',headers=[]}={}){
 // RFC4180-style quoted delimited strings; literal cells, no formula execution.
 export function parseDelimited(text,{delimiter=','}={}){
  if(typeof text!=='string'||text.length>MAX_TEXT||![',','\t',';'].includes(delimiter))throw Error('INVALID_INPUT');
+ // Consume only the stream-opening UTF-8 BOM, not embedded cell characters.
+ if(text.charCodeAt(0)===0xfeff)text=text.slice(1);
  const rows=[];let row=[],cell='',quoted=false,closed=false;
  const pushCell=()=>{if(cell.length>MAX_CELL||row.length>=MAX_COLUMNS)throw Error('LIMIT_EXCEEDED');row.push(cell);cell='';closed=false};
  const pushRow=()=>{pushCell();if(rows.length>=MAX_ROWS+1)throw Error('LIMIT_EXCEEDED');rows.push(row);row=[]};
@@ -44,7 +46,15 @@ export function validateIntakeTemplate(template){
 }
 export function previewDocumentRows({rows,template}){
  const t=validateIntakeTemplate(template);
- if(!Array.isArray(rows)||rows.length<1||rows.length>MAX_ROWS+1||!rows.every(r=>Array.isArray(r)&&r.length<=MAX_COLUMNS&&r.every(literal)))throw Error('INVALID_ROWS');
+ if(!Array.isArray(rows)||rows.length<1||rows.length>MAX_ROWS+1)throw Error('INVALID_ROWS');
+ let total=0;
+ for(const row of rows){
+  if(!Array.isArray(row)||row.length>MAX_COLUMNS)throw Error('INVALID_ROWS');
+  for(const cell of row){
+   if(!literal(cell))throw Error('INVALID_ROWS');
+   total+=cell.length;if(total>MAX_TEXT)throw Error('LIMIT_EXCEEDED');
+  }
+ }
  if(rows[0].length!==t.headers.length||!rows[0].every((v,i)=>v===t.headers[i]))return {status:'TEMPLATE_MISMATCH',requiresReview:true,lines:[]};
  const lines=[];
  for(let i=1;i<rows.length;i++){

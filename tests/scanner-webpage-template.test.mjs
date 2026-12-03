@@ -20,3 +20,15 @@ test('web missing, ambiguous and unsafe content remain unresolved',()=>{
  assert.equal(result.lines[0].values.supplierSku,null);assert.equal(result.lines[0].values.quantity,null);assert.equal(result.lines[0].values.description,null);assert.ok(result.lines[0].warnings.includes('AMBIGUOUS_supplierSku'));assert.ok(result.lines[0].warnings.includes('UNSAFE_quantity'));
  assert.equal(previewWebpageTemplate({template,source,root:root(Array(2001).fill(row({})))}).status,'LIMIT_EXCEEDED');
 });
+test('hidden or editable ancestors and descendants cannot disclose selected text',()=>{
+ const hidden={...node('hidden canary'),closest:s=>s.includes('[hidden]')?{}:null};
+ const editable={...node('editable canary'),closest:s=>s.includes('[contenteditable]')?{}:null};
+ const parent={...node('descendant canary'),querySelector:s=>s.includes('[aria-hidden="true"]')?{}:null};
+ const r=previewWebpageTemplate({template,source,root:root([row({'.sku':[hidden],'.qty':[editable],'.name':[parent]})])});
+ assert.deepEqual(r.lines[0].values,{supplierSku:null,quantity:null,description:null});assert.equal(r.lines[0].warnings.length,3);
+});
+test('web preview stops rather than exposing a truncated oversized document',()=>{
+ const big=row({'.sku':[node('x'.repeat(8192))],'.qty':[node('x'.repeat(8192))],'.name':[node('x'.repeat(8192))]});
+ assert.equal(previewWebpageTemplate({template,source,root:root(Array(81).fill(big))}).lines.length,81);
+ assert.deepEqual(previewWebpageTemplate({template,source,root:root(Array(82).fill(big))}),{status:'LIMIT_EXCEEDED',requiresReview:true,lines:[]});
+});

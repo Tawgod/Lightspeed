@@ -55,14 +55,17 @@ export function createPublicScannerLookup({request}){
    if(g!==generation||state!==previous)return null;
    if(r?.version!=='hc.alpha.read/1'||r.readOnly!==true)return {status:'UNAVAILABLE'};
    if(r.error)return {status:r.error.code==='FORBIDDEN'?'DENIED':'UNAVAILABLE'};
-   if(r.complete!==true||r.revision!==previous.revision||!same(target,r.data))return {status:'INCOMPLETE'};
+   if(typeof r.complete!=='boolean'||r.revision!==previous.revision||!same(target,r.data))return {status:'INCOMPLETE'};
+   if(typeof r.observedAt!=='string'||!Number.isFinite(Date.parse(r.observedAt))||new Date(r.observedAt).toISOString()!==r.observedAt)return {status:'UNAVAILABLE'};
    const d=r.data,fields={};
    for(const k of ['name','sku','description'])if(typeof d[k]==='string')fields[k]=d[k];
    for(const k of ['retail','wholesale']){
     const m=d[k];if(m&&typeof m.amount==='string'&&/^\d+(?:\.\d+)?$/.test(m.amount)&&typeof m.currency==='string'&&/^[A-Z]{3}$/.test(m.currency)&&typeof m.basis==='string')fields[k]=Object.freeze({amount:m.amount,currency:m.currency,basis:m.basis});
    }
    if(Array.isArray(d.identifiers)&&d.identifiers.length<=500&&d.identifiers.every(x=>x&&kinds.has(x.kind)&&literal(x.value)))fields.identifiers=Object.freeze(d.identifiers.map(x=>Object.freeze({kind:x.kind,value:x.value})));
-   return Object.freeze({status:'DETAIL',fields:Object.freeze(fields)});
+   // A partial, authorized projection is display-only, never a complete record or a staging input.
+   if(!r.complete&&!Object.keys(fields).length)return {status:'INCOMPLETE'};
+   return Object.freeze({status:r.complete?'DETAIL':'PARTIAL_DETAIL',fields:Object.freeze(fields)});
   }catch{return g===generation&&state===previous?{status:'UNAVAILABLE'}:null;}
  }
  return Object.freeze({search,select,reset,details});
