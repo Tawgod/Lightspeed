@@ -96,7 +96,7 @@ function overlayDocument(){
    setAttribute(k,v){this.attrs[k]=v;},append(...children){for(const c of children){c.parent=this;this.children.push(c);}},
    addEventListener(k,v){this.handlers[k]=v;},focus(){doc.activeElement=this;},
    remove(){this.isConnected=false;if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
-  };return node;
+  };if(tag==='dialog'){node.open=false;node.showModal=()=>{node.open=true;};node.close=()=>{node.open=false;};}return node;
  },getElementById(id){return this.body.children.find(x=>x.id===id)||null;},
  addEventListener(k,v){listeners.set(k,v);},removeEventListener(k,v){if(listeners.get(k)===v)listeners.delete(k);}
  };
@@ -107,10 +107,10 @@ test('PR22 overlay shell restores focus and closes exactly once',()=>{
  const {doc,listeners}=overlayDocument();const previous=doc.activeElement;let closed=0;
  const shell=openSplitOverlayShell(doc,{onClose:()=>closed++});assert.ok(shell);
  const overlay=doc.body.children[0],panel=overlay.children[0],button=panel.children[0].children[1];
- assert.equal(panel.attrs.role,'dialog');assert.equal(doc.activeElement,button);
+ assert.equal(overlay.tag,'dialog');assert.equal(overlay.open,true);assert.equal(overlay.attrs['aria-labelledby'],'hct-split-title');assert.equal(doc.activeElement,button);
  assert.equal(openSplitOverlayShell(doc),null);
  overlay.handlers.click({target:panel});assert.equal(closed,0);
- listeners.get('keydown')({key:'Escape',preventDefault(){}});shell.close();
+ overlay.handlers.cancel({preventDefault(){}});shell.close();
  assert.equal(closed,1);assert.equal(doc.body.children.length,0);assert.equal(doc.activeElement,previous);assert.equal(listeners.size,0);
 });
 test('overlay backdrop and explicit close work without creating a frame or URL',()=>{
