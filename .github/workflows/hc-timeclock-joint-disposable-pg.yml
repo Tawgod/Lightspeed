@@ -26,16 +26,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 916b69ef380c02444bb977fe56592c863f3d4f7b
+          ref: b1e0812892feea2209bb8cf4a52863e93b51a96c
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Verify exact source pins
         run: |
-          test "$(git rev-parse HEAD)" = 916b69ef380c02444bb977fe56592c863f3d4f7b
-          test "$(git hash-object timeclock/server.js)" = c1478c787c3e18af81026413e3d10b333cacd92c
-          test "$(git hash-object timeclock/management/legacy-bot-http-disposable.test.mjs)" = 16adcb7f288a7670512697fa85a271ee90be0f19
+          test "$(git rev-parse HEAD)" = b1e0812892feea2209bb8cf4a52863e93b51a96c
+          test "$(git hash-object timeclock/server.js)" = e998854a8cbf62a8a00fe0faf6cf28e398ea72a7
+          test "$(git hash-object timeclock/management/legacy-bot-http-disposable.test.mjs)" = 3b30c2de4a301bbd699f5174e7b6a29eeb5997b0
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
         working-directory: timeclock
       - name: Existing service and Bot HTTP compatibility
