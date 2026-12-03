@@ -27,3 +27,21 @@ test('malformed PDF rejected',async()=>assert.equal((await extractSupplierPdfTex
 test('blank PDF requires OCR review',async()=>assert.equal((await extractSupplierPdfText(pdf(1,true))).status,'NO_TEXT_OCR_REQUIRED'));
 test('21 pages rejected',async()=>assert.equal((await extractSupplierPdfText(pdf(21))).status,'LIMIT_EXCEEDED'));
 test('oversized or non-PDF inputs rejected',async()=>{assert.equal((await extractSupplierPdfText(Buffer.alloc(5000001))).status,'INVALID_PDF');assert.equal((await extractSupplierPdfText(Buffer.from('not pdf'))).status,'INVALID_PDF')});
+
+import {validatePdfTextSource,readPdfSelection,previewPdfSelections} from '../extension/product-scanner/document-intake.mjs';
+const span=(source,page,value)=>{const start=source.pages[page-1].text.indexOf(value);assert.ok(start>=0);return {page,start,end:start+value.length};};
+test('actual extractor output maps explicitly selected fields with page provenance and literal zeros',async()=>{
+ const b=pdf(2),source=await extractSupplierPdfText(b);const first={sku:span(source,1,'000123'),quantity:span(source,1,'02'),unitCost:span(source,1,'12.50')};const second={sku:span(source,2,'000123'),quantity:span(source,2,'02')};
+ const result=previewPdfSelections({source,documentType:'INVOICE',rows:[first,second]});assert.equal(result.status,'REVIEW_REQUIRED');assert.equal(result.complete,false);assert.equal(result.requiresReview,true);assert.equal(result.sourceSha256,createHash('sha256').update(b).digest('hex'));assert.deepEqual(result.lines[0].values,{sku:'000123',quantity:'02',unitCost:'12.50'});assert.deepEqual(result.lines[1].evidence.sku,second.sku);assert.equal(result.lines[1].evidence.sku.page,2);assert.equal(result.lines[0].warnings.length,0);
+});
+const mockSource={status:'REVIEW_REQUIRED',complete:false,sha256:'a'.repeat(64),pages:[{page:1,text:' 0001 😀\n=1+1 bad qty'},{page:2,text:'02 1.20'}]};
+test('review rejects unverified shape, excess UTF-8 output, nonsequential pages and OCR-only input',()=>{
+ assert.throws(()=>validatePdfTextSource({...mockSource,complete:true}),/INVALID_PDF_TEXT_SOURCE/);assert.throws(()=>validatePdfTextSource({...mockSource,sha256:'fake'}));assert.throws(()=>validatePdfTextSource({...mockSource,pages:[{page:2,text:'data'}]}),/INVALID_PDF_PAGE/);assert.throws(()=>validatePdfTextSource({...mockSource,pages:[{page:1,text:'é'.repeat(500001)}]}),/LIMIT_EXCEEDED/);assert.throws(()=>validatePdfTextSource({...mockSource,pages:[{page:1,text:'\n '}]}),/NO_TEXT_OCR_REQUIRED/);
+});
+test('manual selection must be in bounds and preserve exact source text and Unicode',()=>{
+ assert.equal(readPdfSelection(mockSource,{page:1,start:0,end:6}).value,' 0001 ');const emoji=span(mockSource,1,'😀');assert.equal(readPdfSelection(mockSource,emoji).value,'😀');assert.throws(()=>readPdfSelection(mockSource,{...emoji,end:emoji.end-1}));assert.throws(()=>readPdfSelection(mockSource,{page:1,start:0,end:999}));assert.throws(()=>readPdfSelection(mockSource,{page:0,start:0,end:1}));assert.throws(()=>readPdfSelection(mockSource,{page:1,start:0,end:1}),/EMPTY_PDF_SELECTION/);
+});
+test('review requires explicit document type and warns about cross-page, repeated and malformed evidence',()=>{
+ const row={sku:span(mockSource,1,'0001'),description:span(mockSource,1,'=1+1'),quantity:span(mockSource,1,'bad qty'),unitCost:span(mockSource,2,'1.20')};
+ assert.throws(()=>previewPdfSelections({source:mockSource,documentType:'UNKNOWN',rows:[row]}),/CONFIRM_DOCUMENT_TYPE/);const result=previewPdfSelections({source:mockSource,documentType:'INVOICE',rows:[row,row]});assert.ok(result.lines[0].warnings.includes('FORMULA_LIKE_TEXT'));assert.ok(result.lines[0].warnings.includes('REVIEW_quantity'));assert.ok(result.lines[0].warnings.includes('MULTI_PAGE_ROW_REVIEW'));assert.ok(result.lines[1].warnings.includes('REUSED_SOURCE_SELECTION'));assert.throws(()=>previewPdfSelections({source:mockSource,documentType:'INVOICE',rows:[{unknown:row.sku}]}),/INVALID_MAPPING/);
+});

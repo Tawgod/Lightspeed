@@ -4,7 +4,8 @@
 <label for="delimiter">Column separator</label><select id="delimiter"><option value="tab">Tab (spreadsheet)</option><option value="comma">Comma (CSV)</option><option value="semicolon">Semicolon</option></select>
 <button id="inspect" type="button" class="hc-button">Inspect document</button><p id="intake-status" role="status"></p></section>
 <section class="hc-panel"><h2>Templates</h2><label for="template-name">Template name</label><input id="template-name" value="New supplier template"><label for="document-type">Document type (confirm)</label><select id="document-type"><option value="UNKNOWN">Choose document type</option><option value="PRODUCT_LIST">Product list</option><option value="INVOICE">Invoice</option><option value="ORDER_CONFIRMATION">Order confirmation</option><option value="SHIPPING_NOTICE">Shipping notice</option></select><div id="column-map"></div><button id="preview" type="button" class="hc-button">Preview mapped rows</button><button id="export-template" type="button" class="hc-button hc-button--secondary">Show template JSON</button><label>Copyable template JSON<textarea id="tabular-json" rows="5" readonly></textarea></label><label for="template-import">Import saved template JSON</label><input type="file" id="template-import" accept=".json,application/json"><p>Copy or paste the template JSON below; centrally shared storage is not connected.</p></section>
-<section class="hc-panel"><h2>Review</h2><div id="preview-output" style="overflow:auto"></div><p>PDF, images, live Google Sheets, email attachments and webpage template selection require additional adapters. Paste tabular text from a spreadsheet for this rehearsal.</p></section>
+<section class="hc-panel"><h2>Review</h2><div id="preview-output" style="overflow:auto"></div><p>Direct PDF upload, images, live Google Sheets and email attachments require additional adapters. Paste tabular text or review already-extracted PDF page text below.</p></section>
+<section class="hc-panel" id="pdf-text-review"><h2>PDF page text review</h2><p>Review only. Load the fictional example or a bounded PDF text extraction JSON. This is not direct PDF upload; no original PDF hash or product/PO association is verified.</p><button id="pdf-example" type="button" class="hc-button hc-button--secondary">Load fictional invoice</button><label for="pdf-file">Open extracted page JSON</label><input id="pdf-file" type="file" accept=".json,application/json"><p id="pdf-status" role="status"></p><label for="pdf-type">Document type (confirm)</label><select id="pdf-type"><option value="UNKNOWN">Choose document type</option><option value="PRODUCT_LIST">Product list</option><option value="INVOICE">Invoice</option><option value="ORDER_CONFIRMATION">Order confirmation</option><option value="SHIPPING_NOTICE">Shipping notice</option></select><label for="pdf-page">Source page</label><select id="pdf-page" disabled></select><label for="pdf-page-text">Highlight the exact value in the page text</label><textarea id="pdf-page-text" rows="9" readonly spellcheck="false"></textarea><label for="pdf-field">Field to assign</label><select id="pdf-field"></select><button id="pdf-select" type="button" class="hc-button">Assign highlighted value</button><button id="pdf-remove-field" type="button" class="hc-button hc-button--secondary">Remove selected field</button><pre id="pdf-draft" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button id="pdf-add-row" type="button" class="hc-button">Add reviewed row</button><button id="pdf-clear-row" type="button" class="hc-button hc-button--secondary">Clear current row</button><button id="pdf-remove-last" type="button" class="hc-button hc-button--secondary">Remove last reviewed row</button><pre id="pdf-review-output" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></section>
 <section class="hc-panel" id="web-template-editor"><h2>Webpage templates</h2><p>Build a template for a supplier product page or repeated order rows. For this rehearsal, preview only the fictional example below. Live supplier selection is not connected.</p>
 <label for="web-name">Template name</label><input id="web-name" value="Fictional supplier order">
 <label for="web-type">Document type</label><select id="web-type"></select>
@@ -272,6 +273,50 @@ function suggestColumnMapping(headers){
  return {suggestions,ambiguous,requiresReview:true};
 }
 
+// Review the existing bounded PDF extractor's page evidence, not raw PDF bytes.
+// The supplied digest is evidence only: this consumer cannot verify the original PDF.
+function validatePdfTextSource(source){
+ if(!source||source.status!=='REVIEW_REQUIRED'||source.complete!==false||typeof source.sha256!=='string'||!/^[a-f0-9]{64}$/.test(source.sha256)||!Array.isArray(source.pages)||source.pages.length<1||source.pages.length>20)throw Error('INVALID_PDF_TEXT_SOURCE');
+ let bytes=0;const pages=[];
+ for(let i=0;i<source.pages.length;i++){
+  const p=source.pages[i];if(!p||p.page!==i+1||typeof p.text!=='string'||p.text.length>1000000)throw Error('INVALID_PDF_PAGE');
+  bytes+=new TextEncoder().encode(p.text).length;if(bytes>1000000)throw Error('LIMIT_EXCEEDED');
+  pages.push({page:p.page,text:p.text});
+ }
+ if(!pages.some(p=>p.text.trim()))throw Error('NO_TEXT_OCR_REQUIRED');
+ return {status:'REVIEW_REQUIRED',sha256:source.sha256,pages,complete:false};
+}
+function pdfSelection(source,selection){
+ if(!selection||Object.keys(selection).length!==3||!['page','start','end'].every(k=>Object.hasOwn(selection,k)&&Number.isInteger(selection[k])))throw Error('INVALID_PDF_SELECTION');
+ const {page,start,end}=selection,text=source.pages[page-1]?.text;
+ if(typeof text!=='string'||start<0||end<=start||end>text.length||end-start>MAX_CELL)throw Error('INVALID_PDF_SELECTION');
+ // DOM selection offsets are UTF-16 code units; do not split a surrogate pair.
+ if((start>0&&/[\uDC00-\uDFFF]/.test(text[start]))||(end<text.length&&/[\uDC00-\uDFFF]/.test(text[end])))throw Error('INVALID_PDF_SELECTION');
+ const value=text.slice(start,end);if(!value.trim())throw Error('EMPTY_PDF_SELECTION');
+ return {value,evidence:{page,start,end}};
+}
+function readPdfSelection(source,selection){return pdfSelection(validatePdfTextSource(source),selection);}
+function previewPdfSelections({source,documentType,rows}){
+ const verified=validatePdfTextSource(source);
+ if(!TYPES.includes(documentType)||documentType==='UNKNOWN')throw Error('CONFIRM_DOCUMENT_TYPE');
+ if(!Array.isArray(rows)||rows.length<1||rows.length>MAX_ROWS)throw Error('INVALID_ROWS');
+ let total=0;const lines=[],seen=new Set();
+ for(const row of rows){
+  if(!row||typeof row!=='object'||Array.isArray(row)||!Object.keys(row).length||Object.keys(row).some(k=>!FIELDS.includes(k)))throw Error('INVALID_MAPPING');
+  const values={},evidence={},warnings=[];
+  for(const [field,selection] of Object.entries(row)){
+   const picked=pdfSelection(verified,selection);values[field]=picked.value;evidence[field]=picked.evidence;total+=picked.value.length;if(total>MAX_TEXT)throw Error('LIMIT_EXCEEDED');
+   const key=JSON.stringify(picked.evidence);if(seen.has(key)&&!warnings.includes('REUSED_SOURCE_SELECTION'))warnings.push('REUSED_SOURCE_SELECTION');seen.add(key);
+  }
+  for(const key of ['quantity','unitCost','lineTotal'])if(Object.hasOwn(values,key)&&(!nonblank(values[key])||!/^\d+(?:\.\d+)?$/.test(values[key])))warnings.push('REVIEW_'+key);
+  if(!['supplierSku','sku','upc','ean','isbn','custom'].some(k=>nonblank(values[k])))warnings.push('IDENTIFIER_UNRESOLVED');
+  if(Object.values(values).some(v=>/^[\t\r\n ]*[=+\-@]/.test(v)))warnings.push('FORMULA_LIKE_TEXT');
+  if(new Set(Object.values(evidence).map(e=>e.page)).size>1)warnings.push('MULTI_PAGE_ROW_REVIEW');
+  lines.push({sourceRow:lines.length+1,values,evidence,warnings});
+ }
+ return {version:DOCUMENT_INTAKE_VERSION,status:'REVIEW_REQUIRED',sourceType:'PDF_TEXT',sourceSha256:verified.sha256,documentType,requiresReview:true,complete:false,lines};
+}
+
 const $=id=>document.getElementById(id);
 let rows=[],mapping=[],sourceType='TSV',fileName='',epoch=0;
 const status=text=>$('intake-status').textContent=text;
@@ -330,6 +375,45 @@ $('template-import').addEventListener('change',async()=>{
  const g=++epoch,f=$('template-import').files[0];if(!f||f.size>100000)return;
  try{const t=validateIntakeTemplate(JSON.parse(await f.text()));if(g!==epoch)return;if(!rows.length||t.sourceType!==sourceType||t.headers.length!==rows[0].length||!t.headers.every((v,i)=>v===rows[0][i]))throw Error('Inspect matching source layout first.');$('template-name').value=t.name;$('document-type').value=t.documentType;renderMap(t.columns);clearPreview();status('Template loaded. Review and preview mappings.');}catch(e){if(g===epoch)status('Template not loaded: '+e.message);}
 });
+
+// Existing extraction output is manually reviewed; no acquisition endpoint or writer.
+let pdfSource=null,pdfDraft={},pdfRows=[],pdfEpoch=0;
+const pdfStatus=text=>$('pdf-status').textContent=text;
+const pdfType=()=>$('pdf-type').value;
+const pdfOutput=$('pdf-review-output'),pdfDraftOutput=$('pdf-draft'),pdfPage=$('pdf-page'),pdfText=$('pdf-page-text');
+for(const field of DOCUMENT_FIELDS){const option=document.createElement('option');option.value=field;option.textContent=field;$('pdf-field').append(option);}
+function renderPdfDraft(){
+ pdfDraftOutput.textContent=pdfSource?JSON.stringify(Object.fromEntries(Object.entries(pdfDraft).map(([field,range])=>[field,readPdfSelection(pdfSource,range)])),null,2):'';
+}
+function renderPdfRows(){
+ pdfOutput.textContent='';if(!pdfSource||!pdfRows.length)return;
+ try{pdfOutput.textContent=JSON.stringify(previewPdfSelections({source:pdfSource,documentType:pdfType(),rows:pdfRows}),null,2);}catch(e){pdfStatus('Review held: '+e.message);}
+}
+function renderPdfPage(){
+ const page=pdfSource?.pages[Number(pdfPage.value)-1];pdfText.value=page?.text??'';pdfText.setSelectionRange(0,0);
+ if(page&&pdfText.value!==page.text){pdfText.value='';pdfStatus('Page display cannot preserve exact source offsets.');}
+}
+function clearPdf(){pdfSource=null;pdfDraft={};pdfRows=[];pdfPage.replaceChildren();pdfPage.disabled=true;pdfText.value='';$('pdf-type').value='UNKNOWN';renderPdfDraft();renderPdfRows();}
+function loadPdf(source){
+ clearPdf();if(source?.status==='NO_TEXT_OCR_REQUIRED')throw Error('NO_TEXT_OCR_REQUIRED');pdfSource=validatePdfTextSource(source);
+ for(const page of pdfSource.pages){const option=document.createElement('option');option.value=String(page.page);option.textContent='Page '+page.page;pdfPage.append(option);}pdfPage.disabled=false;pdfPage.value='1';renderPdfPage();
+ const suggestion=classifyDocument({text:pdfSource.pages.map(p=>p.text.slice(0,800)).join('\n')});pdfStatus('Loaded '+pdfSource.pages.length+' page(s). Suggested type: '+suggestion.suggestedType+'. Confirm type and select exact values. Source digest is supplied, not verified.');
+}
+$('pdf-example').addEventListener('click',()=>{pdfEpoch++;loadPdf({status:'REVIEW_REQUIRED',sha256:'0'.repeat(64),complete:false,pages:[{page:1,text:'FICTIONAL INVOICE 100\nVendor SKU   Description   Qty   Unit cost\n0001         Model kit     02    12.50\n'},{page:2,text:'FICTIONAL INVOICE 100 (continued)\n0002         Paint set     3     8.00\n'}]});});
+$('pdf-file').addEventListener('change',async()=>{
+ const g=++pdfEpoch,f=$('pdf-file').files[0];if(!f)return;clearPdf();if(f.size>6100000){pdfStatus('Extraction JSON too large.');return;}
+ try{const input=JSON.parse(await f.text());if(g!==pdfEpoch)return;loadPdf(input);}catch(e){if(g===pdfEpoch)pdfStatus('Cannot load PDF text: '+e.message);}
+});
+pdfPage.addEventListener('change',renderPdfPage);$('pdf-type').addEventListener('change',renderPdfRows);
+$('pdf-select').addEventListener('click',()=>{
+ try{const page=Number(pdfPage.value),raw=pdfSource?.pages[page-1]?.text;if(typeof raw!=='string'||pdfText.value!==raw)throw Error('LOAD_EXACT_PAGE_TEXT');const range={page,start:pdfText.selectionStart,end:pdfText.selectionEnd};readPdfSelection(pdfSource,range);pdfDraft={...pdfDraft,[$('pdf-field').value]:range};renderPdfDraft();pdfStatus('Field assigned. Review the exact value and page evidence; selecting this field again replaces it.');}catch(e){pdfStatus('Cannot assign: '+e.message);}
+});
+$('pdf-remove-field').addEventListener('click',()=>{delete pdfDraft[$('pdf-field').value];renderPdfDraft();});
+$('pdf-clear-row').addEventListener('click',()=>{pdfDraft={};renderPdfDraft();});
+$('pdf-add-row').addEventListener('click',()=>{
+ try{const next=[...pdfRows,pdfDraft];previewPdfSelections({source:pdfSource,documentType:pdfType(),rows:next});pdfRows=next;pdfDraft={};renderPdfDraft();renderPdfRows();pdfStatus(pdfRows.length+' local review row(s). No product or PO changes.');}catch(e){pdfStatus('Cannot add row: '+e.message);}
+});
+$('pdf-remove-last').addEventListener('click',()=>{pdfRows=pdfRows.slice(0,-1);renderPdfRows();pdfStatus(pdfRows.length+' local review row(s).');});
 
 }
 {

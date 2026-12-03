@@ -1,4 +1,4 @@
-import {parseDelimited,classifyDocument,suggestColumnMapping,validateIntakeTemplate,previewDocumentRows,DOCUMENT_FIELDS,DOCUMENT_INTAKE_VERSION} from './document-intake.mjs';
+import {parseDelimited,classifyDocument,suggestColumnMapping,validateIntakeTemplate,previewDocumentRows,validatePdfTextSource,readPdfSelection,previewPdfSelections,DOCUMENT_FIELDS,DOCUMENT_INTAKE_VERSION} from './document-intake.mjs';
 const $=id=>document.getElementById(id);
 let rows=[],mapping=[],sourceType='TSV',fileName='',epoch=0;
 const status=text=>$('intake-status').textContent=text;
@@ -57,3 +57,42 @@ $('template-import').addEventListener('change',async()=>{
  const g=++epoch,f=$('template-import').files[0];if(!f||f.size>100000)return;
  try{const t=validateIntakeTemplate(JSON.parse(await f.text()));if(g!==epoch)return;if(!rows.length||t.sourceType!==sourceType||t.headers.length!==rows[0].length||!t.headers.every((v,i)=>v===rows[0][i]))throw Error('Inspect matching source layout first.');$('template-name').value=t.name;$('document-type').value=t.documentType;renderMap(t.columns);clearPreview();status('Template loaded. Review and preview mappings.');}catch(e){if(g===epoch)status('Template not loaded: '+e.message);}
 });
+
+// Existing extraction output is manually reviewed; no acquisition endpoint or writer.
+let pdfSource=null,pdfDraft={},pdfRows=[],pdfEpoch=0;
+const pdfStatus=text=>$('pdf-status').textContent=text;
+const pdfType=()=>$('pdf-type').value;
+const pdfOutput=$('pdf-review-output'),pdfDraftOutput=$('pdf-draft'),pdfPage=$('pdf-page'),pdfText=$('pdf-page-text');
+for(const field of DOCUMENT_FIELDS){const option=document.createElement('option');option.value=field;option.textContent=field;$('pdf-field').append(option);}
+function renderPdfDraft(){
+ pdfDraftOutput.textContent=pdfSource?JSON.stringify(Object.fromEntries(Object.entries(pdfDraft).map(([field,range])=>[field,readPdfSelection(pdfSource,range)])),null,2):'';
+}
+function renderPdfRows(){
+ pdfOutput.textContent='';if(!pdfSource||!pdfRows.length)return;
+ try{pdfOutput.textContent=JSON.stringify(previewPdfSelections({source:pdfSource,documentType:pdfType(),rows:pdfRows}),null,2);}catch(e){pdfStatus('Review held: '+e.message);}
+}
+function renderPdfPage(){
+ const page=pdfSource?.pages[Number(pdfPage.value)-1];pdfText.value=page?.text??'';pdfText.setSelectionRange(0,0);
+ if(page&&pdfText.value!==page.text){pdfText.value='';pdfStatus('Page display cannot preserve exact source offsets.');}
+}
+function clearPdf(){pdfSource=null;pdfDraft={};pdfRows=[];pdfPage.replaceChildren();pdfPage.disabled=true;pdfText.value='';$('pdf-type').value='UNKNOWN';renderPdfDraft();renderPdfRows();}
+function loadPdf(source){
+ clearPdf();if(source?.status==='NO_TEXT_OCR_REQUIRED')throw Error('NO_TEXT_OCR_REQUIRED');pdfSource=validatePdfTextSource(source);
+ for(const page of pdfSource.pages){const option=document.createElement('option');option.value=String(page.page);option.textContent='Page '+page.page;pdfPage.append(option);}pdfPage.disabled=false;pdfPage.value='1';renderPdfPage();
+ const suggestion=classifyDocument({text:pdfSource.pages.map(p=>p.text.slice(0,800)).join('\n')});pdfStatus('Loaded '+pdfSource.pages.length+' page(s). Suggested type: '+suggestion.suggestedType+'. Confirm type and select exact values. Source digest is supplied, not verified.');
+}
+$('pdf-example').addEventListener('click',()=>{pdfEpoch++;loadPdf({status:'REVIEW_REQUIRED',sha256:'0'.repeat(64),complete:false,pages:[{page:1,text:'FICTIONAL INVOICE 100\nVendor SKU   Description   Qty   Unit cost\n0001         Model kit     02    12.50\n'},{page:2,text:'FICTIONAL INVOICE 100 (continued)\n0002         Paint set     3     8.00\n'}]});});
+$('pdf-file').addEventListener('change',async()=>{
+ const g=++pdfEpoch,f=$('pdf-file').files[0];if(!f)return;clearPdf();if(f.size>6100000){pdfStatus('Extraction JSON too large.');return;}
+ try{const input=JSON.parse(await f.text());if(g!==pdfEpoch)return;loadPdf(input);}catch(e){if(g===pdfEpoch)pdfStatus('Cannot load PDF text: '+e.message);}
+});
+pdfPage.addEventListener('change',renderPdfPage);$('pdf-type').addEventListener('change',renderPdfRows);
+$('pdf-select').addEventListener('click',()=>{
+ try{const page=Number(pdfPage.value),raw=pdfSource?.pages[page-1]?.text;if(typeof raw!=='string'||pdfText.value!==raw)throw Error('LOAD_EXACT_PAGE_TEXT');const range={page,start:pdfText.selectionStart,end:pdfText.selectionEnd};readPdfSelection(pdfSource,range);pdfDraft={...pdfDraft,[$('pdf-field').value]:range};renderPdfDraft();pdfStatus('Field assigned. Review the exact value and page evidence; selecting this field again replaces it.');}catch(e){pdfStatus('Cannot assign: '+e.message);}
+});
+$('pdf-remove-field').addEventListener('click',()=>{delete pdfDraft[$('pdf-field').value];renderPdfDraft();});
+$('pdf-clear-row').addEventListener('click',()=>{pdfDraft={};renderPdfDraft();});
+$('pdf-add-row').addEventListener('click',()=>{
+ try{const next=[...pdfRows,pdfDraft];previewPdfSelections({source:pdfSource,documentType:pdfType(),rows:next});pdfRows=next;pdfDraft={};renderPdfDraft();renderPdfRows();pdfStatus(pdfRows.length+' local review row(s). No product or PO changes.');}catch(e){pdfStatus('Cannot add row: '+e.message);}
+});
+$('pdf-remove-last').addEventListener('click',()=>{pdfRows=pdfRows.slice(0,-1);renderPdfRows();pdfStatus(pdfRows.length+' local review row(s).');});

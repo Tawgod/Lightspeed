@@ -83,3 +83,47 @@ export function suggestColumnMapping(headers){
  }
  return {suggestions,ambiguous,requiresReview:true};
 }
+
+// Review the existing bounded PDF extractor's page evidence, not raw PDF bytes.
+// The supplied digest is evidence only: this consumer cannot verify the original PDF.
+export function validatePdfTextSource(source){
+ if(!source||source.status!=='REVIEW_REQUIRED'||source.complete!==false||typeof source.sha256!=='string'||!/^[a-f0-9]{64}$/.test(source.sha256)||!Array.isArray(source.pages)||source.pages.length<1||source.pages.length>20)throw Error('INVALID_PDF_TEXT_SOURCE');
+ let bytes=0;const pages=[];
+ for(let i=0;i<source.pages.length;i++){
+  const p=source.pages[i];if(!p||p.page!==i+1||typeof p.text!=='string'||p.text.length>1000000)throw Error('INVALID_PDF_PAGE');
+  bytes+=new TextEncoder().encode(p.text).length;if(bytes>1000000)throw Error('LIMIT_EXCEEDED');
+  pages.push({page:p.page,text:p.text});
+ }
+ if(!pages.some(p=>p.text.trim()))throw Error('NO_TEXT_OCR_REQUIRED');
+ return {status:'REVIEW_REQUIRED',sha256:source.sha256,pages,complete:false};
+}
+function pdfSelection(source,selection){
+ if(!selection||Object.keys(selection).length!==3||!['page','start','end'].every(k=>Object.hasOwn(selection,k)&&Number.isInteger(selection[k])))throw Error('INVALID_PDF_SELECTION');
+ const {page,start,end}=selection,text=source.pages[page-1]?.text;
+ if(typeof text!=='string'||start<0||end<=start||end>text.length||end-start>MAX_CELL)throw Error('INVALID_PDF_SELECTION');
+ // DOM selection offsets are UTF-16 code units; do not split a surrogate pair.
+ if((start>0&&/[\uDC00-\uDFFF]/.test(text[start]))||(end<text.length&&/[\uDC00-\uDFFF]/.test(text[end])))throw Error('INVALID_PDF_SELECTION');
+ const value=text.slice(start,end);if(!value.trim())throw Error('EMPTY_PDF_SELECTION');
+ return {value,evidence:{page,start,end}};
+}
+export function readPdfSelection(source,selection){return pdfSelection(validatePdfTextSource(source),selection);}
+export function previewPdfSelections({source,documentType,rows}){
+ const verified=validatePdfTextSource(source);
+ if(!TYPES.includes(documentType)||documentType==='UNKNOWN')throw Error('CONFIRM_DOCUMENT_TYPE');
+ if(!Array.isArray(rows)||rows.length<1||rows.length>MAX_ROWS)throw Error('INVALID_ROWS');
+ let total=0;const lines=[],seen=new Set();
+ for(const row of rows){
+  if(!row||typeof row!=='object'||Array.isArray(row)||!Object.keys(row).length||Object.keys(row).some(k=>!FIELDS.includes(k)))throw Error('INVALID_MAPPING');
+  const values={},evidence={},warnings=[];
+  for(const [field,selection] of Object.entries(row)){
+   const picked=pdfSelection(verified,selection);values[field]=picked.value;evidence[field]=picked.evidence;total+=picked.value.length;if(total>MAX_TEXT)throw Error('LIMIT_EXCEEDED');
+   const key=JSON.stringify(picked.evidence);if(seen.has(key)&&!warnings.includes('REUSED_SOURCE_SELECTION'))warnings.push('REUSED_SOURCE_SELECTION');seen.add(key);
+  }
+  for(const key of ['quantity','unitCost','lineTotal'])if(Object.hasOwn(values,key)&&(!nonblank(values[key])||!/^\d+(?:\.\d+)?$/.test(values[key])))warnings.push('REVIEW_'+key);
+  if(!['supplierSku','sku','upc','ean','isbn','custom'].some(k=>nonblank(values[k])))warnings.push('IDENTIFIER_UNRESOLVED');
+  if(Object.values(values).some(v=>/^[\t\r\n ]*[=+\-@]/.test(v)))warnings.push('FORMULA_LIKE_TEXT');
+  if(new Set(Object.values(evidence).map(e=>e.page)).size>1)warnings.push('MULTI_PAGE_ROW_REVIEW');
+  lines.push({sourceRow:lines.length+1,values,evidence,warnings});
+ }
+ return {version:DOCUMENT_INTAKE_VERSION,status:'REVIEW_REQUIRED',sourceType:'PDF_TEXT',sourceSha256:verified.sha256,documentType,requiresReview:true,complete:false,lines};
+}
