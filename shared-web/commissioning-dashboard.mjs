@@ -3,6 +3,8 @@
 // protected routes until separately reviewed owner ports are commissioned.
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
+import {pinBrowserScript,pinPanel} from './gateway-pin-browser.mjs';
 import {routes,sharedPortalStylesheet} from './portal.mjs';
 import {intendedOrigin,intendedBase} from './route-directory.mjs';
 const target=Object.freeze({project:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environment:'64f32196-52c6-4f42-a299-406e181adde8'});
@@ -13,17 +15,19 @@ export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime
  if(pinRuntime!==null&&(basePath!==intendedBase||typeof pinRuntime.handle!=='function'||typeof pinRuntime.close!=='function'))throw TypeError('Reviewed PIN runtime required');
  if(!['','/HobbyCorner'].includes(basePath))throw TypeError('Exact dashboard base path required');
  const url=p=>basePath+p;
+ const pinEnabled=pinRuntime!==null;
+ const pageHead=pinEnabled?{...head,'Content-Security-Policy':head['Content-Security-Policy']+"; script-src 'sha256-"+createHash('sha256').update(pinBrowserScript).digest('base64')+"'; connect-src 'self'"}:head;
  const canonical=p=>intendedOrigin+intendedBase+p;
  const groups=['Store tools','Orders & purchasing','Administration','Resources'];
  const cards=(ids)=>ids.map(r=>'<article class="card"><h2>'+esc(r.label)+'</h2><span class="status-pill">Connection not enabled</span><button disabled type="button">Unavailable</button></article>').join('');
  const navigation=active=>'<nav class="dashboard-nav" aria-label="Shared navigation">'+[['/','Tool Dashboard'],['/employee/','Employee Home']].map(([p,l])=>'<a href="'+url(p)+'"'+(active===p?' aria-current="page"':'')+'>'+l+'</a>').join('')+'</nav>';
- const header='<header class="topbar"><a class="brand" href="'+url('/')+'">Hobby Corner</a><span class="account">Shared tools · Sign-in unavailable</span></header>';
- const notice='<p class="notice" role="status">Hobby Corner’s shared website is online. Employee sign-in and business connections are not enabled yet. No live data is displayed.</p>';
- const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"></head><body>'+header+'<div class="layout">'+navigation(active)+'<main><h1>'+title+'</h1>'+notice+body+'</main></div></body></html>';
- const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p><section class="dashboard-grid"><article class="panel"><h2>Operational status</h2><div class="panel-body"><p>Employee sign-in: unavailable</p><p>Product and inventory connection: unavailable</p><p>Order and receiving connection: unavailable</p></div></article><article class="panel"><h2>Store activity</h2><div class="panel-body"><p>Order counts, inventory totals and employee activity will appear only after their authorized services are connected.</p></div></article></section>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g))+'</div></section>').join(''));
+ const header='<header class="topbar"><a class="brand" href="'+url('/')+'">Hobby Corner</a><span class="account">Shared tools · '+(pinEnabled?'Employee sign-in':'Sign-in unavailable')+'</span></header>';
+ const notice='<p class="notice" role="status">Hobby Corner’s shared website is online. '+(pinEnabled?'Employee sign-in is available on authorized devices. Business connections are not enabled yet.':'Employee sign-in and business connections are not enabled yet.')+' No live data is displayed.</p>';
+ const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"></head><body>'+header+'<div class="layout">'+navigation(active)+'<main><h1>'+title+'</h1>'+notice+(pinEnabled?pinPanel:'')+body+'</main></div>'+(pinEnabled?'<script>'+pinBrowserScript+'</script>':'')+'</body></html>';
+ const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p><section class="dashboard-grid"><article class="panel"><h2>Operational status</h2><div class="panel-body"><p>Employee sign-in: '+(pinEnabled?'authorized devices only':'unavailable')+'</p><p>Product and inventory connection: unavailable</p><p>Order and receiving connection: unavailable</p></div></article><article class="panel"><h2>Store activity</h2><div class="panel-body"><p>Order counts, inventory totals and employee activity will appear only after their authorized services are connected.</p></div></article></section>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g))+'</div></section>').join(''));
  const employee=page('/employee/','Employee Home','<p class="intro">Employee services are separate from the store tool dashboard.</p><div class="dashboard-links">'+cards(routes.filter(r=>r.group==='Employee'&&r.id!=='employee'))+'</div>');
  const publicHandler=(req,res)=>{
-  const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...head,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body)};
+  const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...pageHead,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body)};
   const path=req.url;
   if(typeof path!=='string'||path.length>2048||!path.startsWith('/')||/[?#%\\\x00-\x20\x7f]/.test(path)||path.includes('//')||path.split('/').some(x=>x==='.'||x==='..'))return send(404,'Not found');
   if(req.method!=='GET'&&req.method!=='HEAD')return send(405,'Method not allowed','text/plain; charset=utf-8',{Allow:'GET, HEAD'});
