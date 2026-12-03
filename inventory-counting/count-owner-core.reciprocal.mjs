@@ -5,6 +5,7 @@ import {createSession,transition,history,consolidate,applicationManifest} from '
 import {fingerprintLightspeedPayload as hash} from './.inventory-source/services/lightspeed/idempotency.js';
 import {createCountHistoryProjector} from './count-history-projector.mjs';
 import {createCommittedCountReader} from './committed-count-reader.mjs';
+import {createCountOpeningProjector} from './count-opening-projector.mjs';
 const tenant='test',outletId='001',sessionId='count-01',scope={tenant,outletId,sessionId},at='2026-12-03T16:00:00.000Z';
 const catalogScope={tenant,location:outletId,environment:'test',sourceRef:'fictional',revision:'catalog-1'};
 const stationA={employeeId:'007'},stationB={employeeId:'008'};
@@ -22,7 +23,8 @@ function fixture(){
  const readback=project=>createInventoryJournalReadback({tenant,resolveActor:async context=>({realm:'employee',tenant,id:context.employeeId}),authorize:async()=>!deny,journalHeadTarget:(t,o,s)=>[t,o,s],readCommitted:async q=>({verified:true,complete:true,target:q.target,headRow:head(),events:[],checkpoint:null}),readCurrentHead:async()=>head(),restoreInitialInventoryJournal:()=>structuredClone(state),restoreInitialInventoryCheckpointParts:()=>{throw Error('not a checkpoint test')},project});
  const page=(context,expectedRevision=null,offset=0)=>readback(createCountHistoryProjector({history,page:{query:'',limit:1,offset,expectedRevision}}))({context,sessionId,outletId});
  const readFinal=createCommittedCountReader({tenant,readback:readback(({state})=>state)});
- return {get state(){return state},set state(s){state=s},page,readFinal,withdraw:()=>{deny=true}};
+ const opening=(context,request)=>readback(createCountOpeningProjector({consolidate,applicationManifest,request,exportLimits:{maxRows:100,maxBytes:100000}}))({context,sessionId,outletId});
+ return {get state(){return state},set state(s){state=s},page,readFinal,opening,withdraw:()=>{deny=true}};
 }
 test('actual owner reducer and history support two logical workstations, stale pages, correction and freeze',async()=>{
  const f=fixture();f.state=scan(f.state,'scan-0001',stationA).state;
@@ -48,4 +50,13 @@ test('full-state opening bridge rejects open count and authority withdrawal, own
  assert.throws(()=>applicationManifest(tampered),/MANIFEST_MISMATCH/);
  const recovered=await f.readFinal(input);assert.throws(()=>applicationManifest(recovered),/MANIFEST_MISMATCH/);
  f.withdraw();await assert.rejects(f.readFinal(input),/COUNT_COMMITTED_UNAVAILABLE/);assert.equal((await f.page(stationB)).state,'undisclosed');
+});
+test('actual Core and owner opening review exposes committed quantities, frozen manifest and bounded CSV',async()=>{
+ const f=fixture(),page={mode:'page',query:'',limit:10,offset:0,expectedRevision:null};
+ f.state=scan(f.state,'scan-0001',stationA,'3').state;f.state=scan(f.state,'scan-0002',stationB,'2').state;
+ const open=await f.opening(stationA,page);assert.equal(open.state,'verified');assert.equal(open.result.matchedUnits,'5.000000');assert.equal(open.result.knownValue,null);assert.equal(open.result.catalogRevision,null);assert.equal(open.result.rows[0].counted,'5');
+ f.state=apply(f.state,{requestId:'freeze-001',type:'finalize',data:{confirmed:true,expectedRevision:2}},stationB).state;
+ assert.equal((await f.opening(stationA,{mode:'csv',expectedRevision:2})).state,'undisclosed');
+ const csv=await f.opening(stationB,{mode:'csv',expectedRevision:3});assert.equal(csv.state,'verified');assert.equal(csv.result.catalogRevision,'catalog-1');assert.ok(csv.result.csv.includes('"00001",,,"Kit","5",,,"frozen-count"'));
+ const tampered=structuredClone(f.state);tampered.entries[0].current.quantity='8';f.state=tampered;assert.equal((await f.opening(stationA,page)).state,'undisclosed');
 });
