@@ -43,7 +43,7 @@ const a='request-001',b='request-002';
 const linked=(t,key,supplierId='S1',supplierSku='0009',sku='0007')=>({req:request(t,{cost:'13.00'},key),snapshot:existing(t,{name:'Old',sku,cost:'12.00',supplierId,supplierSku})});
 const create=(t,key,sku,upc)=>({req:request(t,{name:'New',sku,upc},key),snapshot:empty()});
 
-import {createSharedCatalogWriter,deriveCatalogRestoration} from '../services/lightspeed/sharedCatalogWriter.mjs';
+import {createSharedCatalogWriter,deriveCatalogRestoration,deriveOperationalCatalogRestoration} from '../services/lightspeed/sharedCatalogWriter.mjs';
 import {createCatalogRestorationReader} from '../services/lightspeed/catalogRestorationReader.mjs';
 import {createCatalogRestorationReaderM12} from '../.restoration-catalog-source/services/lightspeed/catalogRestorationProofM12.js';
 import {bindHcTransactionSessionGuard} from '../.transaction-security-source/tests/fixtures/hcTransactionSessionGuard.mjs';
@@ -288,3 +288,17 @@ test('exact operational Catalog and current Security writer bind individual edit
  const durable=(await f.pool.query('SELECT * FROM '+f.schema+'.commands WHERE key=$1',[a])).rows[0];assert.equal(durable.state,'verified');assert.notEqual(durable.digest,hash(d.execution));assert.equal(durable.acknowledgement.executionDigest,hash(d.execution));assert.equal(durable.acknowledgement.providerId,P1);
  assert.equal((await call()).state,'verified');assert.equal(sends,1);assert.equal(gets,1);admitted=false;assert.equal((await call()).state,'undisclosed');assert.equal(sends,1);assert.equal(pins,1);assert.equal(loads,1);
 }));
+
+test('operational restoration staging uses paired owner derivation and never accepts a stale or legacy price plan',()=>{
+ const req=request(target(),{retail:'12.50'},a),e=evidence(update.snapshot),d=deriveOperationalCatalogIntentM12({tenant,actor,request:req,evidence:e});
+ const original={request:req,evidence:e,actor,approval:{reference:'review-fixture',executionDigest:hash(d.execution),reviewerId:'91002',expiresAt:2100000}};
+ const receipt={eventId:randomUUID(),revision:'vendor-rev-1'},currentEvidence=evidence(existing(target(),{name:'Kit',sku:'0007',retail:'12.50'},receipt.revision));
+ const input={tenant,actor,original,receipt,currentEvidence,requestId:'restore-operational-01'};
+ const p=deriveOperationalCatalogRestoration({...input,deriveIntent:deriveOperationalCatalogIntentM12});
+ assert.deepEqual(p.request.desired,{retail:'10.00'});assert.equal(p.approvalRequired,true);assert.equal(p.originalExecutionDigest,hash(d.execution));
+ assert.equal(p.executionDigest,hash(deriveOperationalCatalogIntentM12({tenant,actor,request:p.request,evidence:currentEvidence}).execution));
+ assert.throws(()=>deriveOperationalCatalogRestoration({...input,deriveIntent:deriveCatalogIntentM12}),/Operational derivation/);
+ assert.throws(()=>deriveCatalogRestoration(input));
+ assert.throws(()=>deriveOperationalCatalogRestoration({...input,deriveIntent:deriveOperationalCatalogIntentM12,receipt:{...receipt,revision:'wrong'}}));
+ assert.throws(()=>deriveOperationalCatalogRestoration({...input,deriveIntent:deriveOperationalCatalogIntentM12,currentEvidence:evidence(existing(target(),{name:'Kit',sku:'0007',retail:'13.00'},receipt.revision))}));
+});
