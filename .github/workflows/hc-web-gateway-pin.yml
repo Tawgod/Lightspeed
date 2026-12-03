@@ -1,0 +1,44 @@
+name: Shared Web PIN gateway reciprocal acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths:
+      - 'shared-web/gateway-pin*'
+      - 'shared-web/commissioning-dashboard*'
+      - 'shared-web/Dockerfile.commissioning-dashboard'
+      - '.github/workflows/hc-web-gateway-pin.yml'
+permissions:
+  contents: read
+jobs:
+  pin:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c1596e811483c4b5faa24956f4a40b1fcca3eaec
+          path: .security-source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact Security source and native reciprocal HTTP
+        run: |
+          test "$(git -C .security-source rev-parse HEAD)" = c1596e811483c4b5faa24956f4a40b1fcca3eaec
+          node --test .security-source/tests/hc-gateway-pin-admission.test.mjs .security-source/tests/hc-gateway-pin-handler.test.mjs shared-web/gateway-pin-runtime.test.mjs shared-web/commissioning-dashboard.test.mjs
+      - name: Dashboard-only Docker release regression
+        run: |
+          docker build -f shared-web/Dockerfile.commissioning-dashboard -t hc-pin-dashboard:test .
+          docker run --rm -d --name hc-pin-dashboard -p 127.0.0.1:18080:8080 -e PORT=8080 -e RAILWAY_PROJECT_ID=bb6eb74e-5990-44d0-abb5-d65ed89e4154 -e RAILWAY_ENVIRONMENT_ID=64f32196-52c6-4f42-a299-406e181adde8 -e HC_PRIVATE_PRODUCT_READ_ENABLED=false hc-pin-dashboard:test
+          trap 'docker logs hc-pin-dashboard 2>&1 || true; docker stop hc-pin-dashboard >/dev/null 2>&1 || true' EXIT
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:18080/healthz
+          curl -fsS http://127.0.0.1:18080/HobbyCorner/ > /tmp/hc-home.html
+          grep -F 'Tool Dashboard' /tmp/hc-home.html
+          ! grep -F 'employee-pin-form' /tmp/hc-home.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/HobbyCorner/private/session)" = 503
+          echo PASS_PUBLIC_DASHBOARD_REGRESSION
