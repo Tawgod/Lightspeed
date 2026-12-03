@@ -23,7 +23,10 @@ apply
 absent
 apply -v apply_reviewed_ddl=true -v reviewed_database=wrong_db
 absent
-# Default PUBLIC TEMP is deliberately unacceptable. Abort and leave no objects.
+# Explicitly inject PUBLIC TEMP on the disposable DB, since a previous catalog
+# test may have revoked it. Never rely on image defaults or earlier test state.
+sql "GRANT TEMP ON DATABASE hc_test TO PUBLIC" >/dev/null
+# PUBLIC TEMP is deliberately unacceptable. Abort and leave no objects.
 if apply -v apply_reviewed_ddl=true -v reviewed_database=hc_test; then
   echo 'ERROR: unexpectedly accepted PUBLIC TEMP'; exit 1
 fi
