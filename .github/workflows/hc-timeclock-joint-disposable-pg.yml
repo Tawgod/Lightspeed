@@ -17,33 +17,19 @@ jobs:
           POSTGRES_USER: hc_test
           POSTGRES_PASSWORD: disposable_ci_only
           POSTGRES_DB: hc_test
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c75da86185d238c032475c623121249be85313ce
+          ref: ac74ea7763bdbbada412ffc9c62eb215f5c37a42
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/checkout@v4
-        with:
-          ref: 555fe9ffdcc6d8f1607adae367589f19f102dcd4
-          path: .timeclock-source
-          persist-credentials: false
-      - name: Verify exact isolated source pins
+      - name: Verify exact review and test pins
         run: |
-          test "$(git rev-parse HEAD)" = c75da86185d238c032475c623121249be85313ce
-          test "$(git -C .timeclock-source rev-parse HEAD)" = 555fe9ffdcc6d8f1607adae367589f19f102dcd4
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-preflight.mjs)" = ee26d104a1b99d830a9f7368fac7e7fc6bfdf70f
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-runtime-review.mjs)" = 9b7b095c678275054019e2ca2da7faf5b4e32d23
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-runtime-review.test.mjs)" = 7b1eae64c380398b7d06b22204e3e95d2dba9b93
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-runtime-review-disposable.test.mjs)" = c61048431bd44e4e7cf51620e7994042dd439041
-      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-      - name: CR-03 focused same-client and disposable catalog review
-        run: node --test .timeclock-source/timeclock/management/identity-runtime-review.test.mjs .timeclock-source/timeclock/management/identity-runtime-review-disposable.test.mjs
+          test "$(git rev-parse HEAD)" = ac74ea7763bdbbada412ffc9c62eb215f5c37a42
+          test "$(git hash-object timeclock/management/identity-role-provision.review.sql)" = b46e4f78962fb6605a71ada782f1a94a6068e782
+          test "$(git hash-object timeclock/management/identity-role-provision-disposable.test.sh)" = 529405d1dfac254b775266092ae6325f62c6a0f7
+      - name: Disposable guarded DDL acceptance
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash timeclock/management/identity-role-provision-disposable.test.sh timeclock/management/identity-role-provision.review.sql
