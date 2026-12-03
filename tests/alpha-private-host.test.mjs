@@ -195,3 +195,46 @@ test('CR-05 target-only reviewed product port through existing PIN/session, Secu
  assert.equal(transportBuilds,1);assert.ok(ownerChecks>0);
  t.diagnostic('CR05 fictional only: exact egress, '+JSON.stringify({opens,reads,transportBuilds,ownerChecks,metrics:fixture.metrics()}));
 });
+
+
+test('Permanent website prefix, reviewed ingress and session-only release do not require a vendor connection',async t=>{
+ const origin='https://timcorp-projects.com',basePath='/HobbyCorner',deployment={projectId:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environmentId:'64f32196-52c6-4f42-a299-406e181adde8'};
+ let fixture,admitted=true,commissioned=true,checks=0,builds=0,transportBuilds=0;
+ const config={enabled:true,sessionOnly:true,releaseOperations:[],deployment,origin,basePath,tenant:scope.tenant,audience:'hc-dev-fixture',listenHost:'127.0.0.1',
+  verifyCommissioning:facts=>{checks++;assert.equal(facts.origin,origin);assert.equal(facts.basePath,basePath);assert.equal(facts.sessionOnly,true);assert.deepEqual(facts.operations,[]);return commissioned},
+  admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null,
+  // Test transport only; the real permanent website MUST use the approved
+  // Security/Timcorp ingress and current device admission, not these stubs.
+  createTransportServer:handler=>{transportBuilds++;return createServer(handler)},
+  buildSession:async({verifyContext,verifyHostAdmission})=>{builds++;fixture=await startHcTimeclockDevelopmentSession({enabled:true,environment:'test',startIdentityFixture:startDevelopmentPinFixture,assignedPolicies:{'91001':assigned({products:role(false,kinds)})},verifyContext,admitLogin:()=>true});return {session:fixture.session,browserSession:createHcPrivateDevelopmentBrowserSession({enabled:true,environment:'test',privateOrigin:origin,verifyHostAdmission,session:fixture.session,profiles:fixture.profiles}),close:fixture.close}},
+  admitTool:({tool,lease})=>selectHcToolPolicySnapshot(lease.permissionSnapshot,tool).status==='SELECTED',
+  renderTool:({res})=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('fixture mount')}
+ };
+ for(const invalid of [{basePath:''},{basePath:'/HobbyCorner/'},{createTransportServer:undefined},{releaseOperations:['product.read']},{sessionOnly:false},{buildProtectedReads:()=>{throw Error('no vendor')}}])await assert.rejects(startCoreHostedProductReads({...config,...invalid}));
+ assert.equal(checks,0);assert.equal(builds,0);assert.equal(transportBuilds,0);
+ const host=await startCoreHostedProductReads(config);t.after(()=>host.close());
+ assert.deepEqual(host.operations,[]);
+ const call=(path,{hostHeader='timcorp-projects.com',source=origin,cookie,body,method='GET',headers={}}={})=>new Promise((resolve,reject)=>{
+  const raw=body===undefined?null:JSON.stringify(body);
+  const req=request({hostname:'127.0.0.1',port:host.address.port,path,method,headers:{Host:hostHeader,...(source?{Origin:source}:{}),...(cookie?{Cookie:cookie}:{}),...(raw?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:Buffer.concat(chunks).toString(),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined)
+ });
+ const loginPath=basePath+'/private/session/login',statusPath=basePath+'/private/session',product=basePath+'/tools/product-manager/api/hc/v1/products/P?variantId=';
+ const data={employeeId:'91001',pin:fixture.fixturePin('91001')};
+ assert.equal((await call('/private/session/login',{method:'POST',body:data})).status,403);
+ assert.equal((await call(loginPath,{method:'POST',body:data,hostHeader:'hobby-corner-tools-web-development.up.railway.app',headers:{'X-Forwarded-Host':'timcorp-projects.com'}})).status,403);
+ assert.equal((await call(loginPath,{method:'POST',body:data,source:'https://hc-january-portal-fixture-preview.up.railway.app'})).status,403);
+ assert.equal((await call(loginPath,{method:'POST',body:data,headers:{'Sec-Fetch-Site':'cross-site'}})).status,403);
+ admitted=false;assert.equal((await call(loginPath,{method:'POST',body:data})).status,403);admitted=true;
+ assert.equal(fixture.metrics().pinReads,0);
+ const login=await call(loginPath,{method:'POST',body:data});assert.equal(login.status,200);const cookie=login.headers['set-cookie'][0].split(';')[0];
+ assert.equal((await call(statusPath,{cookie})).status,200);
+ assert.equal((await call(basePath+'/tools/product-manager/',{cookie})).status,200);
+ assert.equal((await call(basePath+'/tools/product-scanner/',{cookie})).status,403);
+ const held=await call(product,{cookie});assert.equal(held.status,503);assert.equal(JSON.parse(held.body).error.code,'READ_UNAVAILABLE');
+ assert.equal((await call(product,{cookie,method:'POST'})).status,405);
+ assert.equal((await call('/api/hc/v1/products/P?variantId=',{cookie})).status,403);
+ assert.equal((await call(basePath+'/private/session/logout',{cookie,method:'POST'})).status,200);
+ assert.notEqual((await call(product,{cookie})).status,200);
+ commissioned=false;assert.equal((await call(statusPath,{cookie})).status,403);
+ assert.equal(builds,1);assert.equal(transportBuilds,1);assert.equal(fixture.metrics().pinReads,1);
+});
