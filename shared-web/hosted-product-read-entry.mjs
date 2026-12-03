@@ -10,6 +10,7 @@ export async function startHostedProductReadWeb({config={},ports={},startCoreHos
  const {environment,deployment,origin,basePath,tenant,audience,releaseOperations,listenHost='::1',port}=config;
  let url;try{url=new URL(origin)}catch{throw TypeError('Reviewed private HTTPS origin required')}
  if(config.enabled!==true||environment!=='test'||deployment?.projectId!==projectId||deployment?.environmentId!==environmentId||url.protocol!=='https:'||url.origin!==origin||!['','/HobbyCorner'].includes(basePath)||!atom(tenant)||!atom(audience)||!Array.isArray(releaseOperations)||!releaseOperations.includes('product.read')||releaseOperations.some(op=>!productOps.has(op))||new Set(releaseOperations).size!==releaseOperations.length||!['::1','127.0.0.1','::'].includes(listenHost)||!Number.isInteger(port)||port<1||port>65535||![startCoreHostedProductReads,createHcHostedSessionOwner,ports.admitHost,ports.verifyCommissioning,ports.openSessionDependencies,ports.buildProtectedReads,ports.admitTool,ports.renderTool,signals?.once,signals?.removeListener].every(fn))throw TypeError('Reviewed private product-only composition required');
+ if(ports.createTransportServer!==undefined&&!fn(ports.createTransportServer))throw TypeError('Reviewed owner transport factory required');
  const target=Object.freeze({projectId,environmentId}),ops=Object.freeze([...releaseOperations]);
  let runtime=null,stopRequested=false,closePromise;
  const unhook=()=>{signals.removeListener('SIGINT',stop);signals.removeListener('SIGTERM',stop)};
@@ -26,7 +27,7 @@ export async function startHostedProductReadWeb({config={},ports={},startCoreHos
      if(!owner?.session||!owner?.browserSession||!fn(owner.close))throw Error('Security owner unavailable');
      return owner;
     }catch(e){await d.close();throw e}
-   },buildProtectedReads:ports.buildProtectedReads,admitTool:ports.admitTool,renderTool:ports.renderTool,...(ports.presentation===undefined?{}:{presentation:ports.presentation})});
+   },buildProtectedReads:ports.buildProtectedReads,admitTool:ports.admitTool,renderTool:ports.renderTool,...(ports.presentation===undefined?{}:{presentation:ports.presentation}),...(ports.createTransportServer===undefined?{}:{createTransportServer:ports.createTransportServer})});
   if(!runtime||!fn(runtime.close))throw Error('Core runtime unavailable');
   if(stopRequested){await close();return null}
   return Object.freeze({address:runtime.address,operations:ops,close});
