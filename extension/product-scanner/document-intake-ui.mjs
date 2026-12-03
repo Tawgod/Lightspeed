@@ -2,7 +2,9 @@ import {parseDelimited,classifyDocument,suggestColumnMapping,validateIntakeTempl
 const $=id=>document.getElementById(id);
 let rows=[],mapping=[],sourceType='TSV',fileName='',epoch=0;
 const status=text=>$('intake-status').textContent=text;
-const clearPreview=()=>$('preview-output').replaceChildren();
+let previewGeneration=0;
+const clearPreview=()=>{previewGeneration++;$('preview-output').replaceChildren();};
+const mappingChanged=()=>{epoch++;clearPreview();};
 function renderMap(columns={}){
  const container=$('column-map');container.replaceChildren();mapping=[];
  if(!rows.length)return;
@@ -11,12 +13,12 @@ function renderMap(columns={}){
   const empty=document.createElement('option');empty.value='';empty.textContent='Not mapped';select.append(empty);
   rows[0].forEach((header,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=(i+1)+': '+header;select.append(option);});
   select.value=Object.hasOwn(columns,field)?String(columns[field]):'';
-  select.addEventListener('change',clearPreview);label.append(select);container.append(label);mapping.push([field,select]);
+  select.addEventListener('change',mappingChanged);label.append(select);container.append(label);mapping.push([field,select]);
  }
 }
 const delimiter=()=>({tab:'\t',comma:',',semicolon:';'})[$('delimiter').value];
 function inspect(){
- clearPreview();rows=[];renderMap();
+ epoch++;clearPreview();rows=[];renderMap();
  try{
   rows=parseDelimited($('source-text').value,{delimiter:delimiter()});if(!rows.length)throw Error('EMPTY_DOCUMENT');
   sourceType=delimiter()==='\t'?'TSV':'CSV';
@@ -32,17 +34,32 @@ function getTemplate(){
 function preview(){
  clearPreview();
  try{
-  const result=previewDocumentRows({rows,template:getTemplate()});
-  const p=document.createElement('p');p.textContent=result.status+' — '+result.lines.length+' extracted rows; review required.';$('preview-output').append(p);
-  const table=document.createElement('table'),head=document.createElement('tr'),fields=Object.keys(getTemplate().columns);
-  for(const field of ['Row',...fields,'Warnings']){const th=document.createElement('th');th.textContent=field;head.append(th);}table.append(head);
-  for(const line of result.lines.slice(0,100)){const tr=document.createElement('tr');for(const value of [line.sourceRow,...fields.map(f=>line.values[f]),line.warnings.join(', ')]){const td=document.createElement('td');td.textContent=value??'Unknown';tr.append(td);}table.append(tr);}
-  $('preview-output').append(table);if(result.lines.length>100){const note=document.createElement('p');note.textContent='First 100 rows shown; remaining rows are not reviewed.';$('preview-output').append(note);}
+  const template=getTemplate(),result=previewDocumentRows({rows,template}),fields=Object.keys(template.columns),generation=previewGeneration;
+  const out=$('preview-output'),pageSize=100;
+  const p=document.createElement('p');p.textContent=result.status+' — '+result.lines.length+' extracted rows; review required.';
+  const warnings=result.lines.filter(line=>line.warnings.length>0);
+  const filterLabel=document.createElement('label'),filter=document.createElement('input');filter.type='checkbox';filterLabel.append(filter);filterLabel.append(' Show only rows with warnings ('+warnings.length+')');
+  const previous=document.createElement('button'),next=document.createElement('button'),range=document.createElement('p'),table=document.createElement('table');
+  previous.type=next.type='button';previous.textContent='Previous rows';next.textContent='Next rows';range.setAttribute('role','status');
+  let page=0;
+  function renderPage(){
+   if(generation!==previewGeneration)return;
+   const shown=filter.checked?warnings:result.lines,first=page*pageSize;
+   previous.disabled=page===0;next.disabled=first+pageSize>=shown.length;
+   range.textContent=shown.length?'Showing '+(first+1)+'–'+Math.min(first+pageSize,shown.length)+' of '+shown.length+(filter.checked?' warning rows':' rows'):'No '+(filter.checked?'warning ':'')+'rows to display.';
+   table.replaceChildren();const head=document.createElement('tr');
+   for(const field of ['Source row',...fields,'Warnings']){const th=document.createElement('th');th.textContent=field;head.append(th);}table.append(head);
+   for(const line of shown.slice(first,first+pageSize)){const tr=document.createElement('tr');for(const value of [line.sourceRow,...fields.map(f=>line.values[f]),line.warnings.join(', ')]){const td=document.createElement('td');td.textContent=value??'Unknown';tr.append(td);}table.append(tr);}
+  }
+  previous.addEventListener('click',()=>{if(generation===previewGeneration&&!previous.disabled){page--;renderPage();}});
+  next.addEventListener('click',()=>{if(generation===previewGeneration&&!next.disabled){page++;renderPage();}});
+  filter.addEventListener('change',()=>{if(generation===previewGeneration){page=0;renderPage();}});
+  out.append(p,filterLabel,previous,next,range,table);renderPage();
  }catch(e){status('Cannot preview: '+e.message);}
 }
 $('source-text').addEventListener('input',()=>{epoch++;fileName='';rows=[];renderMap();clearPreview();status('Inspect changed document.');});
 $('delimiter').addEventListener('change',()=>{epoch++;rows=[];renderMap();clearPreview();status('Inspect with new separator.');});
-$('document-type').addEventListener('change',clearPreview);$('template-name').addEventListener('input',clearPreview);
+$('document-type').addEventListener('change',mappingChanged);$('template-name').addEventListener('input',mappingChanged);
 $('inspect').addEventListener('click',inspect);$('preview').addEventListener('click',preview);
 $('document-file').addEventListener('change',async()=>{
  const g=++epoch,f=$('document-file').files[0];if(!f)return;
