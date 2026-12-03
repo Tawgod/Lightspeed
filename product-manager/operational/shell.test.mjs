@@ -12,7 +12,7 @@ test('shell contains empty catalog and explicit disabled dependencies; layout an
  const {root,head,n}=dom();const m=mountProductManagerShell({root});
  assert.match(root.querySelector('.hc-pm').textContent,/No simulated or actual product records/);
  assert.equal(n('Rows').children.length,0);assert.match(n('Count').textContent,/Catalog not loaded/);
- for(const id of ['Query','Namespace','Exact','Name','Stage','Undo','LoadReference','CodeStage','CreatePreview','CreateDiscard','BulkPrepare','BulkRecheck','PrepareLabels','QueueLabel','RenderLabelBatch','RevalidateShelf'])assert.equal(n(id).disabled,true);
+ for(const id of ['Query','Namespace','Exact','Name','Stage','Undo','EditPopup','LoadReference','CodeStage','CreatePreview','CreateDiscard','BulkPrepare','BulkRecheck','PrepareLabels','QueueLabel','RenderLabelBatch','RevalidateShelf'])assert.equal(n(id).disabled,true);
  assert.match(n('WriteStatus').textContent,/not connected/);assert.match(n('LabelPreview').textContent,/not connected/);assert.equal(n('Exact').onclick,null);
  n('LayoutName').value='Receiving';n('RenameLayout').onclick();assert.equal(n('Layout').children[0].textContent,'Receiving');const cb=n('Columns').children[0].children[0];cb.checked=false;cb.onchange();assert.equal(head.children[1].hidden,true);
  n('Filter').value='not a product';n('Filter').oninput();assert.equal(n('Rows').children.length,0);assert.equal(n('Count').textContent,'Catalog not loaded');

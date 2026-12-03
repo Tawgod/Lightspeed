@@ -72,3 +72,15 @@ test('duplicate exact codes and unsupported kinds cannot be chosen for edits',as
  const s=harness(p=>p.includes('/products/')?ok({...row(),identifiers:[{kind:'UPC',value:'0001'},{kind:'UPC',value:'0001'},{kind:'ITF',value:'001'}]}):reply(p));await select(s);
  const choices=s.n('CodeChoices');assert.equal(choices.children[1].children[1].disabled,true);assert.equal(choices.children[2].children[2].disabled,true);assert.equal(choices.children[3].children.length,1);choices.children[1].children[1].onclick();assert.equal(s.n('CodeExisting').value,'');s.mount.dispose();
 });
+
+test('popup stages verified fields with keyboard, retains invalid input and closes on selection invalidation',async()=>{
+ const s=harness();const dlg=s.n('EditDialog');dlg.open=false;dlg.showModal=()=>{dlg.open=true};dlg.close=()=>{dlg.open=false};await select(s);
+ assert.equal(s.n('EditPopup').disabled,false);s.n('EditPopup').onclick();assert.equal(dlg.open,true);assert.match(s.n('EditDialogTitle').textContent,/000P.*V-01/);
+ const fields=s.n('EditDialogFields'),retail=fields.children[2],input=retail.children[2],msg=retail.children[4];const enter={key:'Enter',preventDefault(){}};input.value='-1';input.onkeydown(enter);assert.equal(input.value,'-1');assert.match(msg.textContent,/nonnegative/);input.value='0.35';input.onkeydown(enter);assert.match(s.n('Shelf').textContent,/retail.*0\.35/);assert.match(msg.textContent,/Staged preview/);assert.equal(s.calls.length,3);
+ const detached=retail.children[3].onclick;s.n('EditDialogClose').onclick();assert.equal(dlg.open,false);assert.equal(fields.children.length,0);detached();assert.match(s.n('Shelf').textContent,/0\.35/);
+ s.n('EditPopup').onclick();assert.equal(fields.children[2].children[2].value,'0.35');s.n('Clear').onclick();assert.equal(dlg.open,false);assert.equal(fields.children.length,0);assert.equal(s.n('EditPopup').disabled,true);s.revoke();
+});
+test('popup multiline description keeps Enter and stages only modifier Enter for complete nonvariant',async()=>{
+ const t={...target,variantId:null};const s=harness(p=>p.includes('/catalog/lookup')?ok({status:'EXACT_UNIQUE',complete:true,candidates:[t]}):p.includes('/catalog/selection')?ok({status:'VERIFIED_SELECTION',complete:true,candidates:[t]}):ok({...row(),...t}));
+ const dlg=s.n('EditDialog');dlg.showModal=()=>{dlg.open=true};dlg.close=()=>{dlg.open=false};await select(s);s.n('EditPopup').onclick();const input=s.n('EditDialogFields').children[4].children[2];input.value='Line one\nLine two';let stopped=0;input.onkeydown({key:'Enter',preventDefault(){stopped++}});assert.equal(stopped,0);assert.doesNotMatch(s.n('Shelf').textContent,/Line two/);input.onkeydown({key:'Enter',ctrlKey:true,preventDefault(){stopped++}});assert.equal(stopped,1);assert.match(s.n('Shelf').textContent,/Line one\nLine two/);s.revoke();assert.equal(dlg.open,false);
+});
