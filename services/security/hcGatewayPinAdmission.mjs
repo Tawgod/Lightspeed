@@ -1,23 +1,23 @@
 // Narrow gateway transport for the existing PIN session handler, not a device issuer.
-import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {Readable} from 'node:stream';
 const origin='https://timcorp-projects.com',host='timcorp-projects.com';
 const routes=Object.freeze({'/HobbyCorner/private/session/login':'POST','/HobbyCorner/private/session':'GET','/HobbyCorner/private/session/logout':'POST'});
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
-const digest=b=>createHash('sha256').update(b).digest('hex');
 const timeOk=x=>Number.isSafeInteger(x)&&x>=0;
 const keyOk=k=>Buffer.isBuffer(k)&&k.length===32;
 const headersOk=(method,path,body,cookie)=>Object.hasOwn(routes,path)&&routes[path]===method&&Buffer.isBuffer(body)&&body.length<=512&&(path.endsWith('/login')?body.length>0:body.length===0)&&typeof cookie==='string'&&(cookie===''||/^__Secure-hc-session=[A-Za-z0-9_-]{43}$/.test(cookie));
-const mac=(key,proof)=>createHmac('sha256',key).update('hc.gateway.pin/1\n'+proof).digest('hex');
+// Bind body and cookie directly inside the MAC: never expose an unkeyed PIN digest.
+const mac=(key,proof,body,cookie)=>createHmac('sha256',key).update('hc.gateway.pin/1\n'+proof+'\n'+body.length+'\n').update(body).update('\n'+cookie).digest('hex');
 const scopeOk=e=>exact(e,['fingerprint','active','site','device','generation','notAfter'])&&hex(e.fingerprint)&&e.active===true&&[e.site,e.device,e.generation].every(atom)&&timeOk(e.notAfter);
 // Only the trusted gateway calls this AFTER independent real device admission,
 // canonical origin/CSRF and method/body/cookie validation. Never sign client claims.
 export function signHcGatewayPinRequest({key,method,path,body,cookie='',enrollment,now=Date.now}={}){
  const t=now();if(!keyOk(key)||!headersOk(method,path,body,cookie)||!scopeOk(enrollment)||!timeOk(t)||t>=enrollment.notAfter)throw Error('Gateway request not admitted');
- const p={method,path,body:digest(body),cookie:digest(cookie),fingerprint:enrollment.fingerprint,site:enrollment.site,device:enrollment.device,generation:enrollment.generation,issuedAt:t,nonce:randomBytes(16).toString('hex')};
- const proof=Buffer.from(JSON.stringify(p)).toString('base64url');return Object.freeze({'x-hc-gateway-proof':proof,'x-hc-gateway-signature':mac(key,proof)});
+ const p={method,path,fingerprint:enrollment.fingerprint,site:enrollment.site,device:enrollment.device,generation:enrollment.generation,issuedAt:t,nonce:randomBytes(16).toString('hex')};
+ const proof=Buffer.from(JSON.stringify(p)).toString('base64url');return Object.freeze({'x-hc-gateway-proof':proof,'x-hc-gateway-signature':mac(key,proof,body,cookie)});
 }
 // Web receiver. consumeNonce must atomically reserve once until expiry in the
 // reviewed existing authority (no per-replica fallback). readEnrollment must be
@@ -31,9 +31,9 @@ export function createHcGatewayPinAdmission({enabled=false,environment,deploymen
  const admitHost=async req=>{try{const p=bound.get(req);return p?await current(p):null}catch{return null}};
  async function bind({method,path,body,cookie='',proof,signature}={}){
   try{
-   if(!headersOk(method,path,body,cookie)||typeof proof!=='string'||proof.length>2048||!/^[A-Za-z0-9_-]+$/.test(proof)||!hex(signature)||!timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(mac(secret,proof),'hex')))return null;
+   if(!headersOk(method,path,body,cookie)||typeof proof!=='string'||proof.length>2048||!/^[A-Za-z0-9_-]+$/.test(proof)||!hex(signature)||!timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(mac(secret,proof,body,cookie),'hex')))return null;
    const raw=Buffer.from(proof,'base64url');if(raw.toString('base64url')!==proof)return null;
-   const p=JSON.parse(raw.toString('utf8'));if(!exact(p,['method','path','body','cookie','fingerprint','site','device','generation','issuedAt','nonce'])||p.method!==method||p.path!==path||p.body!==digest(body)||p.cookie!==digest(cookie)||!hex(p.fingerprint)||![p.site,p.device,p.generation].every(atom)||typeof p.nonce!=='string'||!(/^[a-f0-9]{32}$/).test(p.nonce)||!await current(p))return null;
+   const p=JSON.parse(raw.toString('utf8'));if(!exact(p,['method','path','fingerprint','site','device','generation','issuedAt','nonce'])||p.method!==method||p.path!==path||!hex(p.fingerprint)||![p.site,p.device,p.generation].every(atom)||typeof p.nonce!=='string'||!(/^[a-f0-9]{32}$/).test(p.nonce)||!await current(p))return null;
    if(await consumeNonce(p.nonce,p.issuedAt+10000)!==true||!await current(p))return null;
    // Reconstruct only reviewed headers and exact bytes. Never trust X-Forwarded-
    // Host/User, client identity, raw authorization, or the upstream host header.
