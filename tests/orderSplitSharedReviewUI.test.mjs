@@ -117,3 +117,22 @@ test('clearing during discovery prevents delayed suggestions from being shown',a
  await ui.search('Alex');const pending=ui.discoverSuggestions();while(!resolve)await Promise.resolve();ui.clear();resolve(envelope(rows));await pending;
  assert.equal(all(root,'button').filter(x=>x.textContent.includes('candidate orders')).length,0);
 });
+
+test('withdrawn customer selection cannot start dependent sale search',async()=>{
+ const root=doc.createElement('main'),paths=[];let resolve;
+ const ui=mountSplitSharedReview({root,get:async p=>{paths.push(p);if(p.includes('customers/search'))return envelope([c]);if(p.endsWith('/customers/c1'))return new Promise(r=>resolve=r);return envelope(rows);}});
+ await ui.search('Alex');const pending=ui.selectCustomer('c1');ui.clear();resolve(envelope(c));await pending;
+ assert.equal(paths.length,2);assert.ok(selects(root).every(x=>x.disabled));
+});
+test('destroyed overlay cannot start dependent fulfillment read',async()=>{
+ let resolve;const {ui,root,paths}=setup({detailGet:()=>new Promise(r=>resolve=r)});
+ await ui.search('Alex');await ui.selectCustomer('c1');const pending=ui.selectOrder('0012');const count=paths.length;
+ ui.destroy();resolve(envelope({saleId:'0012',customerId:'c1',...source,lines:[]}));await pending;
+ assert.equal(paths.length,count);assert.equal(root.children.length,0);
+});
+test('withdrawn discovery cannot start dependent sale search',async()=>{
+ const root=doc.createElement('main'),paths=[];let resolve;
+ const ui=mountSplitSharedReview({root,get:async p=>{paths.push(p);if(p.includes('customers/search'))return envelope([c]);if(p.endsWith('/customers/c1'))return new Promise(r=>resolve=r);return envelope(rows);}});
+ await ui.search('Alex');const pending=ui.discoverSuggestions();ui.clear();resolve(envelope(c));await pending;
+ assert.equal(paths.length,2);assert.ok(selects(root).every(x=>x.disabled));
+});
