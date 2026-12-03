@@ -17,9 +17,13 @@ const unavailable=()=>Error('Reviewed product read unavailable');
 export function createCoreFirstProductReadPorts({enabled=false,environment='test',deployment,review,readReviewedRelease,openReadConnection,confirmConnection,catalog,security,clock=Date.now}={}){
  if(environment!=='test'||typeof enabled!=='boolean')throw TypeError('Isolated development only');
  if(!enabled)return null;
- if(!equal(deployment,deploymentIds)||!exact(review,['reference','domain','scope','target','fields','expiresAt'])||!label(review.reference)||typeof review.domain!=='string'||!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(review.domain)||!exact(review.scope,scopeKeys)||review.scope.environment!=='test'||!scopeKeys.every(k=>label(review.scope[k]))||!exact(review.target,['productId','variantId','providerId'])||!id(review.target.productId)||!(review.target.variantId===null||id(review.target.variantId))||!id(review.target.providerId)||!Array.isArray(review.fields)||!['productId','variantId'].every(k=>review.fields.includes(k))||review.fields.some(k=>!fields.includes(k))||new Set(review.fields).size!==review.fields.length||!utc(review.expiresAt)||![readReviewedRelease,openReadConnection,confirmConnection,clock,catalog?.currentScope,catalog?.source?.readCurrent,catalog?.source?.readMapping,catalog?.source?.readObservation,catalog?.catalogProofIndex?.bindRequest,catalog?.createCatalogAlphaLookup,catalog?.createCatalogAlphaTargetMapping,catalog?.createCatalogAlphaProductProjection,security?.createHcInstoreProductAuthority,security?.readScope,security?.readGrant,security?.checkAuthorityFence,security?.classifyActivity].every(fn))throw TypeError('Exact owner release and existing adapters required');
+ const targetOnly=catalog?.targetOnly;
+ if(targetOnly!==undefined&&(!fn(targetOnly?.currentScope)||!fn(targetOnly?.mapTarget)||!fn(targetOnly?.catalogProofIndex?.bindRequest)||catalog.source!==undefined||catalog.catalogProofIndex!==undefined||catalog.currentScope!==undefined))throw TypeError('Exclusive Catalog target-only owner adapter required');
+ const source=targetOnly?{readCurrent:()=>null,readMapping:()=>null,readObservation:()=>null}:catalog?.source;
+ const currentScope=targetOnly?.currentScope??catalog?.currentScope, proofIndexOwner=targetOnly?.catalogProofIndex??catalog?.catalogProofIndex;
+ if(!equal(deployment,deploymentIds)||!exact(review,['reference','domain','scope','target','fields','expiresAt'])||!label(review.reference)||typeof review.domain!=='string'||!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(review.domain)||!exact(review.scope,scopeKeys)||review.scope.environment!=='test'||!scopeKeys.every(k=>label(review.scope[k]))||!exact(review.target,['productId','variantId','providerId'])||!id(review.target.productId)||!(review.target.variantId===null||id(review.target.variantId))||!id(review.target.providerId)||!Array.isArray(review.fields)||!['productId','variantId'].every(k=>review.fields.includes(k))||review.fields.some(k=>!fields.includes(k))||new Set(review.fields).size!==review.fields.length||!utc(review.expiresAt)||![readReviewedRelease,openReadConnection,confirmConnection,clock,currentScope,source?.readCurrent,source?.readMapping,source?.readObservation,proofIndexOwner?.bindRequest,catalog?.createCatalogAlphaLookup,catalog?.createCatalogAlphaTargetMapping,catalog?.createCatalogAlphaProductProjection,security?.createHcInstoreProductAuthority,security?.readScope,security?.readGrant,security?.checkAuthorityFence,security?.classifyActivity].every(fn))throw TypeError('Exact owner release and existing adapters required');
  const approved=structuredClone(review),target=approved.target,scope=approved.scope;
- const current=()=>{try{const now=clock();return Number.isSafeInteger(now)&&now<Date.parse(approved.expiresAt)&&equal(readReviewedRelease(),approved)&&equal(catalog.currentScope(),scope)}catch{return false}};
+ const current=()=>{try{const now=clock();return Number.isSafeInteger(now)&&now<Date.parse(approved.expiresAt)&&equal(readReviewedRelease(),approved)&&equal(currentScope(),scope)}catch{return false}};
  const binding=()=>({reference:approved.reference,domain:approved.domain,scope:structuredClone(scope),target:structuredClone(target)});
  const connectionCurrent=async()=>{try{return current()&&await confirmConnection(binding())===true&&current()}catch{return false}};
  const targetMatches=(input)=>input?.id===target.productId&&input?.variantId===target.variantId;
@@ -38,14 +42,14 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
    if(!await connectionCurrent())throw unavailable();
    return response;
   };
-  const readCurrent=async q=>current()&&equal(q,scope)?catalog.source.readCurrent(q):null;
+  const readCurrent=async q=>current()&&equal(q,scope)?source.readCurrent(q):null;
   const readMapping=async q=>{
    if(!current()||!equal(q?.scope,scope)||q.canonicalId!==target.productId||q.variantId!==target.variantId)return null;
-   const mapped=await catalog.source.readMapping(q);
+   const mapped=await source.readMapping(q);
    return current()&&mapped?.verified===true&&equal(mapped.scope,scope)&&mapped.canonicalId===target.productId&&mapped.variantId===target.variantId&&mapped.providerId===target.providerId?mapped:null;
   };
   const proofIndex=Object.freeze({bindRequest(){
-   const guard=catalog.catalogProofIndex.bindRequest();
+   const guard=proofIndexOwner.bindRequest();
    if(!fn(guard?.readObservation)||!fn(guard?.confirmDisclosure))throw unavailable();
    return Object.freeze({
     readObservation:async q=>{
@@ -69,7 +73,10 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
   });
   if(!fn(authority?.bindRequest))throw unavailable();
   return {authority,readSessionToken,requireFinalAuthority:true,classifyActivity:(req,q)=>current()&&q.operation==='product.read'&&targetMatches(q.input)?security.classifyActivity(req,q):null,catalogProofIndex:proofIndex,
-   composition:{createCatalogAlphaLookup:catalog.createCatalogAlphaLookup,createCatalogAlphaTargetMapping:catalog.createCatalogAlphaTargetMapping,readCurrent,readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection:catalog.createCatalogAlphaProductProjection,readObservation:catalog.source.readObservation},provider:{domain:conn.domain,token:conn.token,fetchImpl,clock}}
+   composition:{createCatalogAlphaLookup:catalog.createCatalogAlphaLookup,createCatalogAlphaTargetMapping:catalog.createCatalogAlphaTargetMapping,readCurrent,readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection:catalog.createCatalogAlphaProductProjection,readObservation:source.readObservation},...(targetOnly?{productTargetMapping:async q=>{
+    if(!current()||q.operation!=='product.read'||!equal(q.authority?.scope,scope)||q.canonicalId!==target.productId||q.variantId!==target.variantId)return null;
+    const m=await targetOnly.mapTarget(q);return current()&&m?.verified===true&&m.revision===scope.revision&&m.canonicalId===target.productId&&m.variantId===target.variantId&&m.providerId===target.providerId?m:null;
+   }}:{}),provider:{domain:conn.domain,token:conn.token,fetchImpl,clock}}
   };
  }
  return Object.freeze({buildProtectedReads,verifySourceReady:connectionCurrent});
