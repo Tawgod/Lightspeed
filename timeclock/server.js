@@ -1532,8 +1532,9 @@ app.post('/api/timeclock/clock-out', async (req,res) => {
 function scannerServiceAuthorized(req) {
   const secret=String(process.env.SCANNER_SERVICE_SECRET||'');
   const supplied=String(req.get('x-scanner-service-secret')||'');
-  if(secret.length<32 || supplied.length!==secret.length)return false;
-  return crypto.timingSafeEqual(Buffer.from(secret),Buffer.from(supplied));
+  const expected=Buffer.from(secret),actual=Buffer.from(supplied);
+  if(secret.length<32 || actual.length!==expected.length)return false;
+  return crypto.timingSafeEqual(expected,actual);
 }
 
 // Resolve an employee's linked Lightspeed user on each authorization request.
