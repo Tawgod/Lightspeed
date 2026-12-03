@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: a16004edc3035275013247bcb598bb960534cfbd
+          ref: 064f931eb23adc4c55ac58481ef9fe5587211c0f
           path: .scanner-source
           persist-credentials: false
       - name: Verify exact inputs and execute native R1
@@ -56,7 +56,7 @@ jobs:
           test "$(git -C .timeclock-source rev-parse HEAD)" = "6b5f9aeaa9b9a676ec1a426c1718210a02d9e41f"
           test "$(git -C .catalog-source rev-parse HEAD)" = "355c7a618e18f561e6ff43b4b8dedd66856cff10"
           test "$(git -C .pm-source rev-parse HEAD)" = "5c6bb332c271dc93246433bb3140ab35ed71e538"
-          test "$(git -C .scanner-source rev-parse HEAD)" = "a16004edc3035275013247bcb598bb960534cfbd"
+          test "$(git -C .scanner-source rev-parse HEAD)" = "064f931eb23adc4c55ac58481ef9fe5587211c0f"
           node --version
           node --test shared-web/private-development.test.mjs
       - name: Install pinned Chromium for private loopback test
