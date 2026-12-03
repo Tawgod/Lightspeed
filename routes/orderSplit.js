@@ -164,8 +164,11 @@ export function createSplitSharedReadConsumer({ get } = {}) {
   const exact = x => { if (!id(x)) fail('INVALID_ID'); return x; };
   const source = x => typeof x?.sourceRevision === 'string' && x.sourceRevision.trim() && utc(x.observedAt);
   const distinct = (rows,key) => Array.isArray(rows) && rows.length <= 500 && rows.every(x=>id(x?.[key])) && new Set(rows.map(x=>x[key])).size===rows.length;
-  async function read(path) {
+  // Local review lifetime only; every actual GET still requires server authorization.
+  async function read(path, isCurrent = () => true) {
+    if (!isCurrent()) fail('REVIEW_WITHDRAWN');
     const response = await get('/api/hc/v1' + path);
+    if (!isCurrent()) fail('REVIEW_WITHDRAWN');
     if (response?.status === 401) fail('SESSION_REQUIRED');
     if (response?.status === 403) fail('FORBIDDEN');
     if (response?.status !== 200) fail('READ_UNAVAILABLE');
@@ -181,11 +184,11 @@ export function createSplitSharedReadConsumer({ get } = {}) {
       if (!distinct(e.data,'customerId')) fail('INVALID_SHARED_RESPONSE');
       return {revision:e.revision,observedAt:e.observedAt,complete:e.complete,customers:e.data.map(customer).sort((a,b)=>a.displayName.localeCompare(b.displayName)||a.customerId.localeCompare(b.customerId)),requiresSelection:true,executionEnabled:false};
     },
-    async customerOrders(customerId) {
+    async customerOrders(customerId, isCurrent) {
       exact(customerId);
-      const c=await read('/customers/'+customerId);
+      const c=await read('/customers/'+customerId, isCurrent);
       if(c.data?.customerId!==customerId) fail('IDENTITY_MISMATCH');
-      const e=await read('/sales/search?customerId='+customerId+'&limit=100');
+      const e=await read('/sales/search?customerId='+customerId+'&limit=100', isCurrent);
       if(c.revision!==e.revision) fail('REVISION_CHANGED');
       if(!distinct(e.data,'saleId')||e.data.some(x=>x.customerId!==customerId)) fail('IDENTITY_MISMATCH');
       const orders=e.data.map(x=>({saleId:x.saleId,customerId,invoiceNumber:typeof x.invoiceNumber==='string'?x.invoiceNumber:null,state:typeof x.state==='string'?x.state:null,status:typeof x.status==='string'?x.status:null,eligibility:'unverified'}));
@@ -194,13 +197,13 @@ export function createSplitSharedReadConsumer({ get } = {}) {
       const candidates=orders.filter(x=>![x.state,x.status].some(v=>['closed','voided','completed','cancelled','canceled','return'].includes(String(v).toLowerCase())));
       return {customer:customer(c.data),revision:e.revision,observedAt:e.observedAt,complete:c.complete&&e.complete,orders:candidates,executionEnabled:false};
     },
-    async orderDetail(customerId,saleId,expectedRevision) {
+    async orderDetail(customerId,saleId,expectedRevision,isCurrent) {
       exact(customerId);exact(saleId);
       if(typeof expectedRevision!=='string'||!expectedRevision.trim())fail('REVISION_REQUIRED');
-      const s=await read('/sales/'+saleId);
+      const s=await read('/sales/'+saleId, isCurrent);
       if(s.revision!==expectedRevision)fail('REVISION_CHANGED');
       if(s.data?.saleId!==saleId||s.data?.customerId!==customerId||!source(s.data)||!distinct(s.data.lines,'lineId'))fail('IDENTITY_MISMATCH');
-      const f=await read('/sales/'+saleId+'/fulfillments');
+      const f=await read('/sales/'+saleId+'/fulfillments', isCurrent);
       if(f.revision!==expectedRevision)fail('REVISION_CHANGED');
       if(!distinct(f.data,'fulfillmentId')||f.data.some(x=>x.saleId!==saleId||!source(x)))fail('IDENTITY_MISMATCH');
       const lines=s.data.lines.map(x=>{
@@ -311,7 +314,7 @@ export function mountSplitSharedReview({root,get}={}) {
       for(const c of customers){
         if(!current())return;
         let r;
-        try{r=await consumer.customerOrders(c.customerId);}
+        try{r=await consumer.customerOrders(c.customerId,current);}
         catch(e){
           if(!current())return;
           if(e?.code!=='READ_UNAVAILABLE')throw e;
@@ -358,7 +361,7 @@ export function mountSplitSharedReview({root,get}={}) {
     customer.value=id;selectedCustomer=id;customerLabel.textContent=selected.displayName;
     status.textContent='Loading orders…';
     try{
-      const r=await consumer.customerOrders(id);
+      const r=await consumer.customerOrders(id,()=>active(seq));
       if(!active(seq))return;
       if(r.revision!==searchResult.revision)throw Object.assign(new Error('REVISION_CHANGED'),{code:'REVISION_CHANGED'});
       orderResult=r;
@@ -386,7 +389,7 @@ export function mountSplitSharedReview({root,get}={}) {
     if(!r||!customerId||sale.disabled||!r.orders.some(o=>o.saleId===id)){sale.value='';status.textContent='Select an order for review.';return;}
     sale.value=id;status.textContent='Loading order lines…';
     try{
-      const detail=await consumer.orderDetail(customerId,id,r.revision);
+      const detail=await consumer.orderDetail(customerId,id,r.revision,()=>active(seq));
       if(!active(seq))return;
       const table=node('table'),head=node('thead'),header=node('tr'),body=node('tbody');
       for(const title of ['Product / variant','Line ID','Order quantity','Fulfilled','Outstanding']){const th=node('th',title);th.scope='col';header.append(th);}
