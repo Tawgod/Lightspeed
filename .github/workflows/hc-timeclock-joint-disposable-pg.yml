@@ -26,17 +26,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b1e0812892feea2209bb8cf4a52863e93b51a96c
+          ref: 7444f3ff4a9e4b0de051780388721eb2759be1d8
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Verify exact source pins
         run: |
-          test "$(git rev-parse HEAD)" = b1e0812892feea2209bb8cf4a52863e93b51a96c
-          test "$(git hash-object timeclock/server.js)" = e998854a8cbf62a8a00fe0faf6cf28e398ea72a7
-          test "$(git hash-object timeclock/management/legacy-bot-http-disposable.test.mjs)" = 3b30c2de4a301bbd699f5174e7b6a29eeb5997b0
+          test "$(git rev-parse HEAD)" = 7444f3ff4a9e4b0de051780388721eb2759be1d8
+          test "$(git hash-object timeclock/server.js)" = a94b545e45797f022ae61bb2ce3a0097bebc183b
+          test "$(git hash-object timeclock/management/existing-pin-http-disposable.test.mjs)" = ed56e5db242de16e05b2b71b1a928593ec41e795
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
         working-directory: timeclock
-      - name: Existing service and Bot HTTP compatibility
-        run: node --test timeclock/management/legacy-bot-http-disposable.test.mjs
+      - name: Existing assigned PIN and durable staff login
+        run: |
+          ln -s timeclock/node_modules node_modules
+          node --test timeclock/management/existing-pin-http-disposable.test.mjs
