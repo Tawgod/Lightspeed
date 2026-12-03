@@ -60,10 +60,10 @@ test('destination configuration rejects unapproved and malformed inputs',()=>{
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const contextSource=readFileSync(new URL('../extension/alpha-context.js',import.meta.url),'utf8');
-function context(url,headings=[],message={type:'HCT_GET_CONTEXT'},sender={id:'fixture',url:'chrome-extension://fixture/alpha-popup.html'}){
+function context(url,headings=[],message={type:'HCT_GET_CONTEXT'},sender={id:'fixture',url:'chrome-extension://fixture/alpha-popup.html'},named=[]){
  let result,listener;
  const chrome={runtime:{id:'fixture',getURL:p=>'chrome-extension://fixture/'+p,onMessage:{addListener:f=>listener=f}}};
- runInNewContext(contextSource,{chrome,location:new URL(url),URLSearchParams,document:{querySelectorAll:()=>headings.map(textContent=>({textContent}))}});
+ runInNewContext(contextSource,{chrome,location:new URL(url),URLSearchParams,document:{querySelectorAll:selector=>selector.startsWith('h1,')?headings.map(textContent=>({textContent})):named}});
  listener(message,sender,value=>{result=JSON.parse(JSON.stringify(value));});
  return result;
 }
@@ -86,6 +86,21 @@ test('context accepts only exact popup sender and read-only message',()=>{
  assert.equal(context(ls+'/sales/0012',[],{type:'HCT_OPEN_SPLIT'}),undefined);
  assert.equal(context(ls+'/sales/0012',[],{type:'HCT_GET_CONTEXT'},{id:'other',url:'chrome-extension://fixture/alpha-popup.html'}),undefined);
  assert.equal(context(ls+'/sales/0012',[],{type:'HCT_GET_CONTEXT'},{id:'fixture',url:'chrome-extension://fixture/popup.html'}),undefined);
+});
+
+test('legacy named invoice fields preserve zeros and reject conflicting or partial observations',()=>{
+ const read=(named,headings=[])=>context(ls+'/fulfillment',headings,undefined,undefined,named).saleRef;
+ assert.equal(read([{value:'00017',textContent:'Invoice number'}]),'00017');
+ assert.equal(read([{textContent:'Invoice #00017'},{value:'00017'}]),'00017');
+ assert.equal(read([{value:'00017'},{textContent:'00018'}]),null);
+ assert.equal(read([{value:'00017'}],['Invoice 00018']),null);
+ assert.equal(read([{textContent:'previous order 00017'},{textContent:'1234567890123'},{value:'00019',hidden:true}]),null);
+});
+test('PO hash route is separate and malformed or conflicting PO hints fail closed',()=>{
+ assert.deepEqual(context(ls+'/webregister?invoice=0012#/inventory/purchase-order/00042'),{saleRef:null,purchaseOrderId:'00042'});
+ assert.deepEqual(context(ls+'/inventory/purchase-order/00042#/inventory/purchase-order/00043'),{saleRef:null,purchaseOrderId:null});
+ assert.deepEqual(context(ls+'/inventory/purchase-order/%2Fbad?invoice=0012'),{saleRef:null,purchaseOrderId:null});
+ assert.deepEqual(context(ls+'/inventory/purchase-order?invoice=0012'),{saleRef:null,purchaseOrderId:null});
 });
 
 import {openSplitOverlayShell} from '../extension/shared-ui/split-overlay-shell.mjs';
