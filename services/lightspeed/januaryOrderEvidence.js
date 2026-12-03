@@ -159,6 +159,8 @@ export function createJanuaryCustomerSearchDomain({fingerprint,readRetrievalRece
   let pinned=null,closed=false,started=false;
   const close=()=>{closed=true;pinned=null};
   const current=()=>{require(!closed);const now=clock();require(Number.isSafeInteger(now));return now};
+  // Source age must still be valid after asynchronous mapping and permission reads.
+  const confirmFresh=(observedAt,retrievedAt)=>{const now=current(),observed=Date.parse(observedAt),retrieved=Date.parse(retrievedAt);require(observed<=retrieved&&retrieved<=now&&now-observed<=maxAgeMs)};
   function authorityOK(a){return exact(a,['binding','scope'])&&text(a.binding)&&a.scope.environment==='test'&&sameScope(a.scope,a.scope)}
   async function mapped(canonicalId,authority){
     current();require(id(canonicalId)&&authorityOK(authority));
@@ -196,13 +198,13 @@ export function createJanuaryCustomerSearchDomain({fingerprint,readRetrievalRece
       // An explicit selection is a detail read of that exact canonical ID,
       // not a unique result inferred from a search or a lookup-time write.
     }
-    current();return snap({proofDigest:fingerprint(proof),retrievalDigest,projection:{revision:scope.revision,complete,observedAt:proof.observedAt,data}});
+    confirmFresh(proof.observedAt,retrieval.retrievedAt);return snap({proofDigest:fingerprint(proof),retrievalDigest,retrievedAt:retrieval.retrievedAt,projection:{revision:scope.revision,complete,observedAt:proof.observedAt,data}});
   }
   async function admit(q){
     try{
       current();require(!started);started=true;const request=snap(q),first=await observe(request);
       require(await authorizeProjection({authority:request.authority,operation:request.operation,input:request.input,verified:true,...first.projection})===true);
-      current();pinned={request,first};return snap({verified:true,...first.projection});
+      confirmFresh(first.projection.observedAt,first.retrievedAt);pinned={request,first};return snap({verified:true,...first.projection});
     }catch{close();fail()}
   }
   return Object.freeze({
