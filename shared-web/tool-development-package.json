@@ -1,6 +1,6 @@
 {
   "name": "@hobby-corner/shared-web",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "private": true,
   "type": "module",
   "description": "Hobby Corner shared Web development shell and protected browser adapter (fictional local preview only)",
@@ -9,11 +9,12 @@
   },
   "exports": {
     ".": "./shared-web/tool-development-package.mjs",
-    "./session": "./shared-web/tool-session-client.mjs"
+    "./session": "./shared-web/tool-session-client.mjs",
+    "./pin-only-presentation": "./shared-web/pin-only-presentation.mjs"
   },
   "scripts": {
     "start": "node shared-web/tool-development-package.mjs",
-    "test": "node --test shared-web/tool-development-package.test.mjs shared-web/tool-session-client.test.mjs"
+    "test": "node --test shared-web/tool-development-package.test.mjs shared-web/tool-session-client.test.mjs shared-web/pin-only-presentation.test.mjs"
   },
   "files": [
     "shared-web",
