@@ -4,6 +4,53 @@ const indexes=columnLabels.map((_,i)=>i), fixed=new Set([0,4]);
 const fresh=()=>({order:[...indexes],hidden:[],widths:{}});
 const key=p=>JSON.stringify([p.productId,p.variantId,p.field]);
 const clone=structuredClone;
+
+// Filtering is local to already returned candidates and the current complete
+// selected projection. Unknown/withheld fields never match negative or empty
+// predicates; a filter is not catalog search, identity resolution or authority.
+const gridFields=new Set(['name','productId','variantId','active','sku','retail','wholesale','categoryId','brandId','description','identifiers','tagIds','supplierIds']);
+const filterOps=new Set(['contains','notContains','equals','notEquals','empty','notEmpty','gt','lt']);
+const numericFields=new Set(['retail','wholesale']);
+const filterDecimal=x=>typeof x==='string'&&/^-?\d{1,24}(?:\.\d{1,12})?$/.test(x);
+function compareDecimal(a,b){const parse=x=>{const neg=x.startsWith('-'),[whole,fraction='']=(neg?x.slice(1):x).split('.');return (neg?-1n:1n)*BigInt(whole+fraction.padEnd(12,'0'));};const x=parse(a),y=parse(b);return x===y?0:x>y?1:-1;}
+function knownField(candidate,detail,field){
+ if(field==='variantId')return candidate.variantId===null?'':candidate.variantId;
+ if(field==='active')return typeof candidate.active==='boolean'?(candidate.active?'active':'inactive'):undefined;
+ if(['name','productId'].includes(field))return candidate[field];
+ if(!detail?.complete||detail.productId!==candidate.productId||detail.variantId!==candidate.variantId)return undefined;
+ if(numericFields.has(field))return filterDecimal(detail[field]?.amount)?detail[field].amount:undefined;
+ if(field==='identifiers')return Array.isArray(detail.identifiers)?detail.identifiers.map(x=>x.value):undefined;
+ if(field==='supplierIds')return Array.isArray(detail.supplierLinks)?detail.supplierLinks.map(x=>x.supplierId):undefined;
+ return detail[field]??undefined;
+}
+function gridPredicate(candidate,detail,{field,op,value}){
+ const raw=knownField(candidate,detail,field);
+ if(raw===undefined||raw===null)return null;
+ if(op==='empty'||op==='notEmpty'){const empty=raw===''||Array.isArray(raw)&&raw.length===0;return op==='empty'?empty:!empty;}
+ if(op==='gt'||op==='lt')return filterDecimal(raw)?(op==='gt'?compareDecimal(raw,value)>0:compareDecimal(raw,value)<0):null;
+ const list=Array.isArray(raw)?raw:[raw],human=['name','description','active'].includes(field);
+ const normalize=x=>human?x.toLowerCase():x;
+ const needle=normalize(value);
+ const equal=x=>numericFields.has(field)&&filterDecimal(x)&&filterDecimal(value)?compareDecimal(x,value)===0:normalize(x)===needle;
+ const contains=x=>normalize(x).includes(needle);
+ const match=list.some(x=>typeof x==='string'&&(['equals','notEquals'].includes(op)?equal(x):contains(x)));
+ return ['notEquals','notContains'].includes(op)?!match:match;
+}
+function filterCandidates(candidates,detail,{rules=[],combine='and'}={}){
+ if(!Array.isArray(rules)||rules.length>2||!['and','or'].includes(combine))throw Error('INVALID_GRID_FILTER');
+ const active=rules.filter(r=>r.field!=='');
+ for(const r of active){
+  if(!gridFields.has(r.field)||!filterOps.has(r.op)||(!['empty','notEmpty'].includes(r.op)&&(typeof r.value!=='string'||!r.value.length||r.value.length>256))||(['gt','lt'].includes(r.op)&&(!numericFields.has(r.field)||!filterDecimal(r.value))))throw Error('INVALID_GRID_FILTER');
+ }
+ let unknownCount=0;const matched=[];
+ for(const t of candidates){
+  const flags=active.map(rule=>gridPredicate(t,detail,rule));
+  const answer=!flags.length?true:combine==='and'?(flags.includes(false)?false:flags.includes(null)?null:true):(flags.includes(true)?true:flags.includes(null)?null:false);
+  if(answer===true)matched.push(t);else if(answer===null)unknownCount++;
+ }
+ return {matched,unknownCount};
+}
+
 export function createWorkspace({buildLabelPrintRequest}={}){
  let slot=0;const profiles=Array.from({length:4},(_,i)=>({name:i?'Layout '+i:'Default',...fresh()}));let drafts=new Map(),labelQueue=new Map(),creation=null,bulk=null;
  const current=()=>profiles[slot];const valid=i=>Number.isInteger(i)&&indexes.includes(i);
@@ -47,6 +94,7 @@ export function createWorkspace({buildLabelPrintRequest}={}){
    const p={status:'PREVIEW_ONLY',executionEnabled:false,productId:detail.productId,variantId:detail.variantId,revision:detail.revision,observedAt:detail.observedAt,field:'identifiers',original:before,proposed:after,operation:{action,kind,...(action==='add'?{}:{existing}),...(action==='remove'?{}:{value})},globalDuplicateCheck:'UNVERIFIED'};
    const k=key(p),old=drafts.get(k);if(old&&(old.revision!==p.revision||JSON.stringify(old.original)!==JSON.stringify(p.original)))throw Error('STALE_REVISION');if(!old&&drafts.size>=50)throw Error('Too many staged previews; remove one first');drafts.set(k,clone(p));return clone(p);
   },
+  filterCandidates,
   layout:()=>clone(current()),profiles:()=>profiles.map(p=>p.name),slot:()=>slot,
   use(i){if(!Number.isInteger(i)||i<0||i>=profiles.length)throw Error('Invalid layout');slot=i;},
   rename(name){if(typeof name!=='string'||!name.trim()||name.trim().length>40)throw Error('Enter a layout name of 1–40 characters');current().name=name.trim();},
