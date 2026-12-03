@@ -1,0 +1,17 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {createCommissioningDashboard,startCommissioningDashboard} from './commissioning-dashboard.mjs';
+for(const basePath of ['/HobbyCorner',''])test('actual data-free dashboard and employee home '+basePath,async t=>{
+ const server=createCommissioningDashboard({basePath});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const get=(path,opts)=>fetch('http://127.0.0.1:'+server.address().port+path,{redirect:'manual',...opts});
+ const home=await get(basePath+'/');assert.equal(home.status,200);const html=await home.text();
+ for(const label of ['Tool Dashboard','Product Manager','Inventory Counting','Special Orders','Preorders','Receiving','Avery &amp; Shelf Labels','Split / Recall','Settings','Employee Home'])assert.ok(html.includes(label),label);
+ assert.match(html,/No live data is displayed/);assert.doesNotMatch(html,/<form|name="pin"|Fixture kit|fictional employee|<script|href="https?:/i);
+ assert.match(home.headers.get('content-security-policy'),/default-src 'none'/);assert.equal(home.headers.get('cache-control'),'no-store');assert.equal(home.headers.get('set-cookie'),null);
+ const employee=await(await get(basePath+'/employee/')).text();assert.match(employee,/Employee Home/);assert.match(employee,/Timeclock/);assert.doesNotMatch(employee,/Product Manager/);
+ assert.equal((await get(basePath+'/portal-assets/portal.css')).status,200);
+ assert.equal((await get('/healthz')).status,200);assert.equal((await get('/readyz')).status,503);
+ for(const p of ['/private/session','/private/session/roster','/api/hc/v1/products/P','/tools/product-manager/','/admin/settings/','/downloads/chrome-addon/a.zip'])assert.equal((await get(basePath+p)).status,503,p);
+ assert.equal((await get(basePath+'/private/session/login',{method:'POST',body:'{}'})).status,405);
+ assert.equal((await get(basePath+'/portal-assets/portal.css?x=1')).status,404);assert.equal((await get(basePath+'/unknown')).status,404);
+ if(basePath){assert.equal((await get(basePath)).headers.get('location'),basePath+'/');assert.equal((await get('/')).status,404)}
+});
+test('startup denies old/mixed/unknown target and enabled operational flag',()=>{const env={RAILWAY_PROJECT_ID:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',RAILWAY_ENVIRONMENT_ID:'64f32196-52c6-4f42-a299-406e181adde8',HC_PRIVATE_PRODUCT_READ_ENABLED:'false',PORT:'8080'};for(const overrides of [{RAILWAY_PROJECT_ID:'c9c7d020-6fce-4b53-b308-8e7034c0b046'},{RAILWAY_ENVIRONMENT_ID:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'},{HC_PRIVATE_PRODUCT_READ_ENABLED:'true'},{HC_PRIVATE_PRODUCT_READ_ENABLED:undefined},{PORT:'0'}])assert.throws(()=>startCommissioningDashboard({...env,...overrides}));assert.throws(()=>createCommissioningDashboard({basePath:'//bad'}))});
