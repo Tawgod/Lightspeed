@@ -1,6 +1,6 @@
 """Private hosted presentation acceptance through disposable loopback TLS only.
 No real PIN, device enrollment, vendor data, deployment or public access."""
-import json, sys
+import json, sys, traceback
 from playwright.sync_api import sync_playwright, expect
 cfg=json.load(sys.stdin)
 with sync_playwright() as p:
@@ -24,9 +24,11 @@ with sync_playwright() as p:
             page.get_by_role('button',name='Sign in',exact=True).click()
             expect(page.locator('#session-state')).to_have_text('Shared session active')
             print('STAGE '+str(width)+' mounted',flush=True)
-            page.locator('#alphaNamespace').select_option('UPC')
-            page.locator('#alphaQuery').fill('0001')
-            page.locator('#alphaExact').click()
+            page.locator('#alphaNamespace').select_option('UPC',timeout=5000)
+            print('STAGE '+str(width)+' namespace',flush=True)
+            page.locator('#alphaQuery').fill('0001',timeout=5000)
+            print('STAGE '+str(width)+' query',flush=True)
+            page.locator('#alphaExact').click(timeout=5000)
             print('STAGE '+str(width)+' lookup',flush=True)
             expect(page.locator('#alphaRows')).to_contain_text('Fixture kit')
             page.locator('#alphaRows').get_by_role('button').first.click()
@@ -43,4 +45,8 @@ with sync_playwright() as p:
             assert not errors and not foreign
             ctx.close()
             print('PASS_HOSTED_BROWSER '+str(width),flush=True)
+    except Exception as e:
+        print('BROWSER_FAILURE '+type(e).__name__+' line '+str(traceback.extract_tb(e.__traceback__)[0].lineno),flush=True)
+        print('SAFE_UI_STATE '+str(page.locator('#session-state').count())+' '+str(page.locator('#alphaNamespace').count())+' '+str(page.locator('#alphaQuery').count())+' '+str(page.locator('#alphaExact').count()),flush=True)
+        raise
     finally:browser.close()
