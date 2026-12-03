@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {createSplitSharedReadConsumer} from '../routes/orderSplit.js';
+const now='2026-12-03T12:00:00.000Z';const env=data=>({status:200,body:{version:'hc.alpha.read/1',readOnly:true,revision:'r',observedAt:now,complete:true,data}});
+const customer={customerId:'c1',name:'Example'};const sale={saleId:'0012',customerId:'c1',sourceRevision:'s',observedAt:now,lines:[]};
+for(const [name,invoke,first] of [['customer', (c,active)=>c.customerOrders('c1',active),customer],['order',(c,active)=>c.orderDetail('c1','0012','r',active),sale]]){
+ test(name+' withdrawal before first request',async()=>{let calls=0;const c=createSplitSharedReadConsumer({get:async()=>{calls++;return env(first)}});await assert.rejects(invoke(c,()=>false),{code:'REVIEW_WITHDRAWN'});assert.equal(calls,0)});
+ test(name+' withdrawal after first request',async()=>{let calls=0,active=true,resolve;const c=createSplitSharedReadConsumer({get:()=>{calls++;return new Promise(r=>resolve=r)}});const pending=invoke(c,()=>active);active=false;resolve(env(first));await assert.rejects(pending,{code:'REVIEW_WITHDRAWN'});assert.equal(calls,1)});
+ test(name+' withdrawal while second request pending',async()=>{let calls=0,active=true,resolve;const c=createSplitSharedReadConsumer({get:()=>{calls++;return calls===1?Promise.resolve(env(first)):new Promise(r=>resolve=r)}});const pending=invoke(c,()=>active);while(!resolve)await Promise.resolve();active=false;resolve(env([]));await assert.rejects(pending,{code:'REVIEW_WITHDRAWN'});assert.equal(calls,2)});
+ test(name+' active/default path unchanged',async()=>{for(const guard of [undefined,()=>true]){let calls=0;const c=createSplitSharedReadConsumer({get:async()=>env(++calls===1?first:[])});const r=await invoke(c,guard);assert.equal(calls,2);assert.equal(r.executionEnabled,false)}});
+ test(name+' active server denial stays denial',async()=>{let calls=0;const c=createSplitSharedReadConsumer({get:async()=>{calls++;return {status:403}}});await assert.rejects(invoke(c,()=>true),{code:'FORBIDDEN'});assert.equal(calls,1)});
+}
