@@ -36,8 +36,10 @@ export function createGeneralPreorderDraft({scopeRevision,verifyProduct}={}){
   alive();if(!canonicalId(productId)||!(variantId===null||canonicalId(variantId))||!money(msrp)||!(orderLimit===null||positive(orderLimit)))fail('Choose a product and enter a valid price and optional order limit.');
   const g=generation,s=++selection;
   const reply=await verifyProduct({productId,variantId});
-  if(disposed||g!==generation||s!==selection)return {state:'STALE'};
+  if(disposed)return {state:'STALE'};
+  // A revoked lease invalidates even a superseded selection response.
   if(reply?.status===401||(reply?.status===200&&reply.body?.revision!==scopeRevision)){clear();disposed=true;return {state:'SESSION_REQUIRED'};}
+  if(g!==generation||s!==selection)return {state:'STALE'};
   const b=reply?.body,v=b?.value,row=v?.candidates?.[0];
   if(reply?.status!==200||b?.coverage!=='COMPLETE'||!iso(b.observedAt)||v?.complete!==true||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(v.status)||!Array.isArray(v.candidates)||v.candidates.length!==1||row?.productId!==productId||row.variantId!==variantId||row.active!==true)fail('Product selection is no longer verified.');
   const item=productRow({productId,variantId,name:row.name,sku:row.sku??null,msrp,orderLimit});
