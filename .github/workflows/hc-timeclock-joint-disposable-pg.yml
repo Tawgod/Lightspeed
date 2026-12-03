@@ -1,4 +1,4 @@
-name: Timeclock permanent website acceptance
+name: Timeclock existing PIN reciprocal acceptance
 on:
   push:
     branches: [feature/timeclock-management-tc02-20261201]
@@ -10,17 +10,42 @@ jobs:
     if: github.ref == 'refs/heads/feature/timeclock-management-tc02-20261201'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+      HC_SECURITY_RECIPROCAL: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: bc92144def1d313e7391c0ceadddbca470f300cc
+          ref: 6996cbfe164b73067730b6c5cb1049318b8e8898
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c1596e811483c4b5faa24956f4a40b1fcca3eaec
+          path: .security-source
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Verify exact public smoke source
+      - name: Verify exact reciprocal sources
         run: |
-          test "$(git rev-parse HEAD)" = bc92144def1d313e7391c0ceadddbca470f300cc
-          test "$(git hash-object timeclock/management/permanent-website-smoke.test.mjs)" = 3164136eb992f06213898547d8fb26dffa335ca5
-      - name: Public site and protected Timeclock path acceptance
-        run: node --test timeclock/management/permanent-website-smoke.test.mjs
+          test "$(git rev-parse HEAD)" = 6996cbfe164b73067730b6c5cb1049318b8e8898
+          test "$(git hash-object timeclock/server.js)" = a94b545e45797f022ae61bb2ce3a0097bebc183b
+          test "$(git hash-object timeclock/management/existing-pin-http-disposable.test.mjs)" = 8f7d6479a8b693632d0e7e3a7e4fe9b58537032c
+          test "$(git hash-object .security-source/services/security/hcExistingPinIdentity.mjs)" = 701519997b7ed89c69fcd1a2fdc369af3b2e065f
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+        working-directory: timeclock
+      - name: Existing HTTP identity and shared limiter reciprocal
+        run: |
+          ln -s timeclock/node_modules node_modules
+          node --test timeclock/management/existing-pin-http-disposable.test.mjs
