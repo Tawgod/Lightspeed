@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Hobby Corner — Avery & Shelf Labels</title><style>:root{color-scheme:light; font:15px system-ui,sans-serif;color:#14283e;background:#edf4fc}*{box-sizing:border-box}body{margin:0}.hc-page{max-width:1120px;margin:auto;padding:18px}.hc-page-heading,.hc-panel-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:23px;margin:0;color:#102b48}h2{font-size:18px;margin:0;color:#102b48}p{line-height:1.5;margin:6px 0}.hc-panel{border:1px solid #ccdced;border-radius:12px;background:#fff;margin:14px 0;overflow:hidden}.hc-panel-header{padding:12px 16px;background:#e6f0fb}.hc-panel-body{padding:16px}.settings-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}.setting-group{display:grid;align-content:start;gap:5px;min-width:0}label{font-weight:650}input,select,button{font:inherit;min-height:40px;border:1px solid #ccdced;border-radius:7px;padding:8px;max-width:100%;color:inherit}button{background:#1856a2;color:white;font-weight:650}button:disabled,input:disabled{opacity:.65;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #3489e9;outline-offset:2px}.hc-table-scroll{overflow:auto}.hc-table{border-collapse:collapse;width:100%;min-width:720px}.hc-table th{text-align:left;padding:10px;background:#edf4fc;border-bottom:1px solid #ccdced}.hc-small,.hc-muted{color:#52647b;font-size:14px}.hc-badge{background:#e6f0fb;border-radius:7px;padding:6px 10px}#generateBtn{width:100%;margin-top:8px}#loading{padding:10px 0;color:#52647b}@media(max-width:600px){.hc-page{padding:12px}.hc-panel-body{padding:12px}.settings-panel{grid-template-columns:1fr}}</style></head><body><div class="hc-page">
+        <div class="hc-page-heading">
+          <div><h1>Prepare product labels</h1><p>Review quantities and special orders before opening a printable PDF.</p></div>
+          <span class="hc-badge hc-badge--info">Connection unavailable</span>
+        </div>
+        <section class="hc-panel" aria-labelledby="source-title"><div class="hc-panel-header"><h2 id="source-title">Label source</h2></div><div class="hc-panel-body hc-stack"><p role="status">Product and purchase-order connections are not available yet. You can prepare sheet settings; data retrieval and printing remain disabled.</p><div class="settings-panel"><div class="setting-group"><label for="sourceMode">Source</label><select id="sourceMode"><option value="po">Purchase order</option><option value="products">Selected products</option></select></div><div class="setting-group"><label for="sourceRef" id="sourceLabel">Purchase order reference</label><input id="sourceRef" type="text" disabled placeholder="Awaiting shared data connection"></div><div class="setting-group"><label for="loadSource">Retrieve records</label><button type="button" id="loadSource" disabled>Load purchase order</button></div></div></div></section>
+<section class="hc-panel" aria-labelledby="label-settings-title">
+          <div class="hc-panel-header"><h2 id="label-settings-title">Sheet &amp; template</h2></div>
+          <div class="hc-panel-body">
+            <div class="settings-panel">
+              <div class="setting-group hc-field">
+                <label for="templateSelect">Label template</label>
+                <select class="hc-select" id="templateSelect"><option value="Avery_5960">Avery 5960 (standard / mixed special orders)</option></select>
+              </div>
+              <div class="setting-group hc-field">
+                <label for="startRow">Start row (1–10)</label>
+                <input class="hc-input" type="number" id="startRow" min="1" max="10" value="1">
+              </div>
+              <div class="setting-group hc-field">
+                <label for="startCol">Start column (1–3)</label>
+                <input class="hc-input" type="number" id="startCol" min="1" max="3" value="1">
+              </div>
+              <div class="setting-group hc-field">
+                <label for="customText">Custom text (date / store)</label>
+                <input class="hc-input" type="text" id="customText" placeholder="e.g. 0926">
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="hc-panel" aria-labelledby="label-items-title">
+          <div class="hc-panel-header"><h2 id="label-items-title">Purchase order items</h2><span class="hc-small hc-muted">Adjust quantities or skip individual products</span></div>
+          <div class="hc-panel-body hc-stack">
+            <div id="loading" class="hc-alert hc-loading" role="status" aria-live="polite">No records loaded.</div>
+            <div class="hc-table-scroll">
+              <table class="hc-table" id="itemsTable">
+                <thead><tr><th scope="col">Product name</th><th scope="col">SKU</th><th scope="col">Total qty</th><th scope="col">Special-order qty</th><th scope="col">Customer name</th><th scope="col">Action</th></tr></thead>
+                <tbody id="itemsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <section class="hc-panel" aria-label="Generate labels">
+          <div class="hc-panel-body hc-stack">
+            <p class="hc-muted hc-small">Labels are generated as a PDF for review. Opening a PDF does not change Lightspeed records. PDF preview is unavailable until the shared renderer is connected.</p>
+            <p id="sheetSummary" role="status"></p><button class="hc-button" type="button" id="generateBtn" disabled>Open PDF Labels</button>
+          </div>
+        </section>
+      </div><script>(()=>{'use strict';const by=id=>document.getElementById(id);const mode=by('sourceMode'),row=by('startRow'),col=by('startCol'),summary=by('sheetSummary');function updateSource(){const po=mode.value==='po';by('sourceLabel').textContent=po?'Purchase order reference':'Product selection';by('loadSource').textContent=po?'Load purchase order':'Select products';by('label-items-title').textContent=po?'Purchase order items':'Selected products';}function updateSheet(){const r=Number(row.value),c=Number(col.value);const valid=row.value!==''&&col.value!==''&&Number.isInteger(r)&&r>=1&&r<=10&&Number.isInteger(c)&&c>=1&&c<=3;summary.textContent=valid?'First sheet: '+(30-((r-1)*3+c-1))+' label positions available. No records loaded.':'Enter a whole row 1–10 and column 1–3.';}mode.addEventListener('change',updateSource);row.addEventListener('input',updateSheet);col.addEventListener('input',updateSheet);updateSource();updateSheet();})();</script></body></html>
