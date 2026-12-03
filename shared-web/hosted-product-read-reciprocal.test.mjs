@@ -65,7 +65,7 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  let browserProxy;
  const policies={'91001':assigned({products:role(true,kinds),scanner:role(false,['UPC']),count:role(false,kinds)}),'91003':assigned({scanner:role(false,['UPC'])})};
  const makeQuery=(q,p)=>{const allowed=q.searchScope.identifierKinds.every(k=>p.policy.identifierKinds.includes(k));return {grant:{...q,revision:p.revision,allowed,restricted:false,visibility:'FULL_QUERY'},evaluateCandidate:c=>({...c,revision:p.revision,allowed:p.policy.ids.includes(c.target.id),restricted:false,fields:['productId','variantId','name','active'],identifierKinds:p.policy.identifierKinds,supplierIds:[]})}};
- const deployment={projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046',environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'};
+ const deployment={projectId:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environmentId:'64f32196-52c6-4f42-a299-406e181adde8'};
  const temporary=createServer();await new Promise((resolve,reject)=>temporary.once('error',reject).listen(0,'127.0.0.1',resolve));const port=temporary.address().port;await new Promise(resolve=>temporary.close(resolve));
  if(process.env.HC_HOSTED_BROWSER==='1'){
   const dir=mkdtempSync(join(tmpdir(),'hc-hosted-browser-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
