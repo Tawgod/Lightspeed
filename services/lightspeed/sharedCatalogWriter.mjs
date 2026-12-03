@@ -76,14 +76,26 @@ export function createSharedCatalogWriter({vendor,m12}={}){
 // Pure staging helper over already admitted immutable original intent + independently
 // verified receipt and current Catalog snapshot. It never issues approval or writes.
 // A creation is not reversible by deleting; use a separately approved cleanup effect.
-export function deriveCatalogRestoration({tenant,actor,original,receipt,currentEvidence,requestId}={}){
+function deriveRestoration({tenant,actor,original,receipt,currentEvidence,requestId}={},deriveIntent,operational){
  if(!exact(original,['request','evidence','approval','actor'])||!same(original.actor,actor)||!exact(receipt,['eventId','revision'])||!uuid(receipt.eventId)||!text(receipt.revision)||!text(requestId)||requestId===original.request.requestId)throw Error('Original restoration evidence absent');
- const prior=deriveCatalogIntentM12({tenant,actor,request:original.request,evidence:original.evidence});
+ const prior=deriveIntent({tenant,actor,request:original.request,evidence:original.evidence});
+ const admitted=d=>!operational||typeof d?.sourceDigest==='string'&&/^[a-f0-9]{64}$/.test(d.sourceDigest)&&Array.isArray(d.facts?.inspectEffects)&&d.facts.inspectEffects.length===1&&d.facts.inspectEffects[0].operation==='catalog.product.result.inspect';
+ if(!admitted(prior))throw Error('Operational derivation required');
  const p=prior.proposal.plan;
  if(p.effect!=='update'||original.approval?.executionDigest!==hash(prior.execution)||receipt.revision===p.version||currentEvidence?.snapshot?.version!==receipt.revision||currentEvidence.location!==original.evidence.location||currentEvidence.currency!==original.evidence.currency)throw Error('Restoration not current');
  const now=currentEvidence.snapshot.products?.find(r=>same({productId:r.productId,variantId:r.variantId},p.target));
  if(!now||now.active!==true||Object.entries(p.after).some(([k,v])=>now.values?.[k]!==v)||Object.values(p.before).some(v=>v===null))throw Error('Exact verified post-state required');
  const request={target:copy(p.target),desired:copy(p.before),requestId,expectedVersion:receipt.revision};
- const restored=deriveCatalogIntentM12({tenant,actor,request,evidence:currentEvidence});
+ const restored=deriveIntent({tenant,actor,request,evidence:currentEvidence});
+ if(!admitted(restored))throw Error('Operational derivation required');
  return {request,executionDigest:hash(restored.execution),originalExecutionDigest:hash(prior.execution),originalReceipt:copy(receipt),approvalRequired:true};
+}
+
+// Legacy staging remains byte-compatible. Operational callers must retrieve
+// their immutable original from the operational original store before using
+// the paired owner derivation; this helper does not admit or issue approvals.
+export function deriveCatalogRestoration(input={}){return deriveRestoration(input,deriveCatalogIntentM12,false)}
+export function deriveOperationalCatalogRestoration({deriveIntent,...input}={}){
+ if(typeof deriveIntent!=='function')throw TypeError('Explicit operational Catalog derivation required');
+ return deriveRestoration(input,deriveIntent,true);
 }
