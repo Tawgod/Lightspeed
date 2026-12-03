@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {randomBytes} from 'node:crypto';
+import {createServer as httpsServer} from 'node:https';import {mkdtemp,readFile,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {execFile} from 'node:child_process';import {promisify} from 'node:util';const exec=promisify(execFile);
 import {createCommissioningDashboard} from './commissioning-dashboard.mjs';import {createGatewayPinRuntime} from './gateway-pin-runtime.mjs';
 import * as gateway from '../.security-source/services/security/hcGatewayPinAdmission.mjs';
 import * as handler from '../.security-source/services/security/hcGatewayPinHandler.mjs';
@@ -33,4 +34,27 @@ test('exact released Security chain on Web listener; synthetic authority only',a
  active=false;assert.equal((await signed(base,'GET','',nextCookie)).status,401);active=true;
  current=false;assert.equal((await signed(base,'GET','',nextCookie)).status,403);
  assert.equal((await fetch(origin+'/HobbyCorner/')).status,200);
+ if(process.env.HC_PIN_BROWSER_PYTHON){
+  // Test-only HTTPS gateway: sign exact approved route requests for a synthetic
+  // admitted device. No production gateway, enrollment, secret or PIN used.
+  current=true;active=true;const dir=await mkdtemp(join(tmpdir(),'hc-pin-browser-'));
+  const kp=join(dir,'key.pem'),cp=join(dir,'cert.pem');
+  await exec('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',kp,'-out',cp,'-days','1','-subj','/CN=localhost']);
+  const tls={key:await readFile(kp),cert:await readFile(cp)};
+  const proxy=allowed=>httpsServer(tls,async(req,res)=>{
+   try{const path=req.url,headers={};const chunks=[];for await(const c of req)chunks.push(c);const body=Buffer.concat(chunks);
+    if([base,base+'/login',base+'/logout'].includes(path)&&allowed){
+     const cookie=req.headers.cookie??'';Object.assign(headers,gateway.signHcGatewayPinRequest({key,method:req.method,path,body,cookie,enrollment}));if(cookie)headers.cookie=cookie;if(body.length)headers['content-type']='application/json';
+    }
+    const r=await fetch(origin+path,{method:req.method,headers,redirect:'manual',...(body.length?{body}:{})});
+    const out=Object.fromEntries(r.headers);delete out['transfer-encoding'];delete out['content-length'];delete out['content-encoding'];
+    res.writeHead(r.status,out);res.end(Buffer.from(await r.arrayBuffer()));
+   }catch{res.writeHead(503);res.end('Unavailable')}
+  });
+  const admitted=proxy(true),denied=proxy(false);
+  try{await Promise.all([admitted,denied].map(s=>new Promise(r=>s.listen(0,'127.0.0.1',r))));
+   const url=s=>'https://127.0.0.1:'+s.address().port;
+   const result=await exec(process.env.HC_PIN_BROWSER_PYTHON,['shared-web/gateway-pin-browser.py',url(admitted),url(denied)],{timeout:90000});assert.match(result.stdout,/PIN_BROWSER_DESKTOP_MOBILE_AND_DENIED_PASS/);t.diagnostic(result.stdout.trim());
+  }finally{await Promise.all([admitted,denied].map(s=>new Promise(r=>s.close(r))));await rm(dir,{recursive:true,force:true})}
+ }
 });
