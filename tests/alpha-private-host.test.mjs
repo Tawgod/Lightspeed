@@ -168,7 +168,10 @@ test('CR-05 bounded reviewed product port through existing PIN/session, Security
  assert.equal((await call('/private/session/roster',{device:'unregistered'})).status,403);
  const cookie=await login('store-fixture');
  for(const path of ['/products/OTHER?variantId=','/products/P?variantId=V','/catalog/lookup?value=0001','/inventory/products/P?variantId='])assert.ok([403,404,503].includes((await call(product+path,{cookie})).status));
- assert.equal((await call('/tools/product-scanner/api/hc/v1/products/P?variantId=',{cookie})).status,403);
+ // Scanner has no commissioned tool mapping for this product-only release;
+ // missing authority is unavailable (503), not an explicit grant denial (403).
+ assert.equal((await call('/tools/product-scanner/api/hc/v1/products/P?variantId=',{cookie})).status,503);
+ assert.equal(reads,0);
  assert.equal(reads,0);grantAllowed=false;assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,403);assert.equal(reads,0);grantAllowed=true;
  const detail=await call(product+'/products/P?variantId=',{cookie});assert.equal(detail.status,200,JSON.stringify(detail.body));assert.deepEqual(detail.body.data,{productId:'P',variantId:null,name:'Fixture kit'});assert.equal(detail.body.complete,false);assert.equal(reads,1);
  assert.equal((await call(product+'/products/P?variantId=',{cookie,device:'home-fixture'})).status,401);
