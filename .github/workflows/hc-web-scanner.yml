@@ -20,13 +20,13 @@ jobs:
           node-version: '22.16.0'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: a1d6cf3958342cab8e241cd1f2db13cef33e7cc0
+          ref: 064f931eb23adc4c55ac58481ef9fe5587211c0f
           path: .scanner-source
           persist-credentials: false
       - name: Install owner PDF acquisition runtime
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
-      - name: Owner native read and PDF regressions
-        run: node --test .scanner-source/tests/scanner-public-lookup.test.mjs .scanner-source/tests/scanner-pdf-extraction.test.mjs .scanner-source/tests/scanner-staged-writer.test.mjs
+      - name: Owner native changed read, intake and build regressions
+        run: node --test .scanner-source/tests/scanner-public-lookup.test.mjs .scanner-source/tests/scanner-document-intake.test.mjs .scanner-source/tests/scanner-webpage-template.test.mjs .scanner-source/tests/scanner-web-build.test.mjs
       - name: Install isolated Chromium
         run: |
           python3 -m venv /tmp/hc-scanner-browser
