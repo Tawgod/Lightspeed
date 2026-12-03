@@ -33,31 +33,17 @@ jobs:
           node-version: 22
       - uses: actions/checkout@v4
         with:
-          ref: dedfd874b4f29a7dcef232fd97bcfa90816529d3
-          path: .session-security-source
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 980d5732aecb5e93e356a8782a989c5fdb1d956a
+          ref: 555fe9ffdcc6d8f1607adae367589f19f102dcd4
           path: .timeclock-source
           persist-credentials: false
       - name: Verify exact isolated source pins
         run: |
           test "$(git rev-parse HEAD)" = c75da86185d238c032475c623121249be85313ce
-          test "$(git -C .session-security-source rev-parse HEAD)" = dedfd874b4f29a7dcef232fd97bcfa90816529d3
-          test "$(git -C .session-security-source hash-object services/security/hcContinuousSessionPg.mjs)" = dfa74406eddd946b20f60b440d48efce510edd6a
-          test "$(git -C .session-security-source hash-object services/security/hcInstoreSession.mjs)" = 23ed143524f10d41caee6bd00f4700608aa5fe7e
-          test "$(git -C .timeclock-source rev-parse HEAD)" = 980d5732aecb5e93e356a8782a989c5fdb1d956a
-          test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-outbox.mjs)" = e52e688dc29771be2fb724e27f018c180d8aa51e
-          test "$(git -C .timeclock-source hash-object timeclock/management/employment-change-disposable.test.mjs)" = 70a0fc46e25c41e2e228f198d8f0282169657fd8
-          test "$(git -C .timeclock-source hash-object timeclock/management/employment-receiver-disposable.test.mjs)" = e733a41719954bbda19c094de190f4e24976f4e0
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 555fe9ffdcc6d8f1607adae367589f19f102dcd4
           test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-preflight.mjs)" = ee26d104a1b99d830a9f7368fac7e7fc6bfdf70f
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-preflight.test.mjs)" = 6356d8ac3da022258b585cc761e7bb3fe99031b6
-          test "$(git -C .timeclock-source hash-object timeclock/management/admitted-identity-loopback.mjs)" = 9b56164d6104116319a325d985f6987c1468a106
-          test "$(git -C .timeclock-source hash-object timeclock/management/admitted-identity-loopback.test.mjs)" = 1ff7c95066d016f3e0554db39f9ac68448b965e5
-          test "$(git -C .session-security-source hash-object services/security/hcInstoreTimeclockClient.mjs)" = 1e5bd6921426de745eaedebafb1f4a09655673f1
+          test "$(git -C .timeclock-source hash-object timeclock/management/identity-runtime-review.mjs)" = 9b7b095c678275054019e2ca2da7faf5b4e32d23
+          test "$(git -C .timeclock-source hash-object timeclock/management/identity-runtime-review.test.mjs)" = 7b1eae64c380398b7d06b22204e3e95d2dba9b93
+          test "$(git -C .timeclock-source hash-object timeclock/management/identity-runtime-review-disposable.test.mjs)" = c61048431bd44e4e7cf51620e7994042dd439041
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-      - name: Restricted identity metadata acceptance on disposable PG
-        run: node --test .timeclock-source/timeclock/management/identity-role-preflight.test.mjs
-      - name: Existing admitted mTLS identity startup and withdrawal
-        run: node --test .timeclock-source/timeclock/management/admitted-identity-loopback.test.mjs
+      - name: CR-03 focused same-client and disposable catalog review
+        run: node --test .timeclock-source/timeclock/management/identity-runtime-review.test.mjs .timeclock-source/timeclock/management/identity-runtime-review-disposable.test.mjs
