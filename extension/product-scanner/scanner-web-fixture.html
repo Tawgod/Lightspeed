@@ -11,7 +11,7 @@
 <label for="web-host">Exact supplier hostname</label><input id="web-host" value="supplier.invalid" spellcheck="false">
 <label for="web-path">Page path prefix</label><input id="web-path" value="/orders" spellcheck="false">
 <label for="web-row">Repeated row CSS selector (blank for single product)</label><input id="web-row" value=".item" spellcheck="false">
-<div id="web-fields"></div><button id="web-preview" type="button" class="hc-button">Preview fictional page</button><button id="web-export" type="button" class="hc-button hc-button--secondary">Show webpage template JSON</button><label>Copyable webpage template JSON<textarea id="web-json" rows="5" readonly></textarea></label><label for="web-import">Import webpage template JSON</label><input id="web-import" type="file" accept=".json,application/json"><p id="web-status" role="status"></p>
+<div id="web-fields"></div><label for="web-teach-target">Teach from the fictional sample</label><select id="web-teach-target"></select><button id="web-teach" type="button" class="hc-button hc-button--secondary">Select field or repeated row</button><button id="web-apply-teach" type="button" class="hc-button hc-button--secondary" disabled>Apply suggested selector</button><pre id="web-teach-review" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button id="web-preview" type="button" class="hc-button">Preview fictional page</button><button id="web-export" type="button" class="hc-button hc-button--secondary">Show webpage template JSON</button><label>Copyable webpage template JSON<textarea id="web-json" rows="5" readonly></textarea></label><label for="web-import">Import webpage template JSON</label><input id="web-import" type="file" accept=".json,application/json"><p id="web-status" role="status"></p>
 <details><summary>Fictional example page and selectors</summary><div id="web-sample"><div class="item"><span class="sku">0001</span> — <span class="name">Model kit</span> — Qty <span class="qty">02</span> — Cost <span class="cost">12.50</span></div><div class="item"><span class="sku">0002</span> — <span class="name">Paint set</span> — Qty <span class="qty">3</span> — Cost <span class="cost">8.00</span></div></div><p>Sample hostname supplier.invalid; path /orders/100; row .item; fields .sku, .name, .qty and .cost.</p></details><pre id="web-result" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></section>
 </main><script>{
 // Scanner UI consumer only: injected shared Catalog operations, no transport or auth.
@@ -354,6 +354,51 @@ function validateWebpageTemplate(t){
  if(!entries.length||entries.some(([k,v])=>!fields.includes(k)||!selector(v)))throw Error('INVALID_WEB_MAPPING');
  return {version:WEB_TEMPLATE_VERSION,name:t.name,documentType:t.documentType,hostname:t.hostname,pathPrefix:t.pathPrefix,rowSelector:t.rowSelector,fields:Object.fromEntries(entries)};
 }
+// A click is only a suggestion, never saved or applied without explicit review.
+// The caller must supply an already admitted page root and a user-selected element.
+const unsafeRegion='input,textarea,select,script,style,iframe,object,embed,[contenteditable],[hidden],[aria-hidden="true"],[inert]';
+const unsafeElement=hit=>!!(hit.matches?.(unsafeRegion)||hit.closest?.(unsafeRegion));
+const unsafeText=hit=>unsafeElement(hit)||!!hit.querySelector?.(unsafeRegion);
+function simpleCandidates(element,{allowId=false}={}){
+ const token=x=>typeof x==='string'&&x.length<=64&&/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(x);
+ const tag=typeof element.localName==='string'&&/^[a-zA-Z][a-zA-Z0-9-]*$/.test(element.localName)?element.localName:null;
+ const classes=Array.from(element.classList??[]).filter(token).slice(0,8);
+ const candidates=classes.flatMap(c=>['.'+c,...(tag?[tag+'.'+c]:[])]);
+ if(allowId&&token(element.id))candidates.push('#'+element.id);
+ if(tag)candidates.push(tag);
+ return [...new Set(candidates)].filter(selector);
+}
+function suggestWebpageSelection({root,selected,rowSelector=null,mode='field'}={}){
+ const unresolved=reason=>({status:'UNRESOLVED',reason,requiresReview:true});
+ if(!root||typeof root.querySelectorAll!=='function'||typeof root.contains!=='function'||!selected||selected===root||!root.contains(selected)||!['field','row'].includes(mode)||unsafeElement(selected))return unresolved('UNSAFE_OR_OUTSIDE_ROOT');
+ try{
+  if(mode==='row'){
+   for(const proposed of simpleCandidates(selected)){
+    const rows=Array.from(root.querySelectorAll(proposed));
+    if(rows.length<2||rows.length>2000||!rows.includes(selected)||rows.some(r=>unsafeElement(r)))continue;
+    const rowSet=new Set(rows);let nested=false;
+    for(const row of rows){for(let parent=row.parentElement;parent&&parent!==root;parent=parent.parentElement)if(rowSet.has(parent)){nested=true;break;}if(nested)break;}
+    if(!nested)return {status:'SUGGESTED',mode,selector:proposed,rowCount:rows.length,requiresReview:true};
+   }
+   return unresolved('NO_SAFE_REPEATED_ROW');
+  }
+  if(rowSelector!==null&&!selector(rowSelector))return unresolved('INVALID_ROW_SELECTOR');
+  const rows=rowSelector===null?[root]:Array.from(root.querySelectorAll(rowSelector));
+  if(!rows.length||rows.length>2000)return unresolved('INVALID_ROW_COUNT');
+  const owners=rows.filter(row=>row!==selected&&row.contains(selected));
+  if(owners.length!==1||unsafeText(selected)||!literal(selected.textContent,8192)||!selected.textContent.trim())return unresolved('AMBIGUOUS_OR_UNSAFE_FIELD');
+  for(const proposed of simpleCandidates(selected,{allowId:rowSelector===null})){
+   let valid=true,total=0;
+   for(const row of rows){
+    const hits=row.querySelectorAll(proposed);
+    if(hits.length!==1||unsafeText(hits[0])||!literal(hits[0].textContent,8192)||row===owners[0]&&hits[0]!==selected){valid=false;break;}
+    total+=hits[0].textContent.length;if(total>2000000){valid=false;break;}
+   }
+   if(valid)return {status:'SUGGESTED',mode,selector:proposed,value:selected.textContent,rowCount:rows.length,requiresReview:true};
+  }
+  return unresolved('NO_UNAMBIGUOUS_SELECTOR');
+ }catch{return unresolved('INVALID_SELECTION');}
+}
 function previewWebpageTemplate({template,root,source}){
  const t=validateWebpageTemplate(template);
  const matchingPath=source?.pathname===t.pathPrefix||source?.pathname?.startsWith(t.pathPrefix.endsWith('/')?t.pathPrefix:t.pathPrefix+'/');
@@ -363,7 +408,6 @@ function previewWebpageTemplate({template,root,source}){
  const nodes=t.rowSelector===null?[root]:query(root,t.rowSelector);
  if(nodes.length>2000)return {status:'LIMIT_EXCEEDED',requiresReview:true,lines:[]};
  const lines=[];let total=0;
- const unsafe='input,textarea,select,script,style,iframe,object,embed,[contenteditable],[hidden],[aria-hidden="true"],[inert]';
  for(let i=0;i<nodes.length;i++){
   const values={},warnings=[];
   for(const [field,s] of Object.entries(t.fields)){
@@ -371,7 +415,7 @@ function previewWebpageTemplate({template,root,source}){
    if(hits.length!==1){values[field]=null;warnings.push(hits.length?'AMBIGUOUS_'+field:'MISSING_'+field);continue}
    const hit=hits[0];
    // Never read form inputs, embedded content, executable or editable regions.
-   if(hit.matches?.(unsafe)||hit.closest?.(unsafe)||hit.querySelector?.(unsafe)){values[field]=null;warnings.push('UNSAFE_'+field);continue}
+   if(unsafeText(hit)){values[field]=null;warnings.push('UNSAFE_'+field);continue}
    const value=hit.textContent;
    if(!literal(value,8192)){values[field]=null;warnings.push('INVALID_'+field);continue}
    total+=value.length;if(total>2000000)return {status:'LIMIT_EXCEEDED',requiresReview:true,lines:[]};
@@ -388,16 +432,34 @@ const $=id=>document.getElementById(id);
 const fields=new Map(),initial={supplierSku:'.sku',description:'.name',quantity:'.qty',unitCost:'.cost'};
 const status=s=>$('web-status').textContent=s;
 const clear=()=>$('web-result').textContent='';
-let epoch=0;
+let epoch=0,armed=false,pending=null;
+const teaching=$('web-teach-target'),applyTeach=$('web-apply-teach'),teachReview=$('web-teach-review'),sample=$('web-sample');
+const cancelTeach=()=>{armed=false;pending=null;applyTeach.disabled=true;teachReview.textContent='';};
+for(const [value,label] of [['__row__','Repeated row container'],...WEB_TEMPLATE_FIELDS.map(f=>[f,f])]){const option=document.createElement('option');option.value=value;option.textContent=label;teaching.append(option);}
+teaching.value='supplierSku';
 for(const t of WEB_TEMPLATE_TYPES){const option=document.createElement('option');option.value=t;option.textContent=t.replaceAll('_',' ');$('web-type').append(option);}
 $('web-type').value='ORDER_CONFIRMATION';
 for(const field of WEB_TEMPLATE_FIELDS){const label=document.createElement('label'),input=document.createElement('input');label.textContent=field+' selector (optional)';input.value=initial[field]||'';input.spellcheck=false;label.append(input);$('web-fields').append(label);fields.set(field,input);}
 const current=()=>validateWebpageTemplate({version:WEB_TEMPLATE_VERSION,name:$('web-name').value,documentType:$('web-type').value,hostname:$('web-host').value,pathPrefix:$('web-path').value,rowSelector:$('web-row').value||null,fields:Object.fromEntries([...fields].filter(([,input])=>input.value!=='').map(([field,input])=>[field,input.value]))});
-$('web-template-editor').addEventListener('input',()=>{epoch++;clear();});
-$('web-template-editor').addEventListener('change',e=>{if(e.target!==$('web-import')){epoch++;clear();}});
+$('web-template-editor').addEventListener('input',()=>{epoch++;clear();cancelTeach();});
+$('web-template-editor').addEventListener('change',e=>{if(e.target!==$('web-import')){epoch++;clear();cancelTeach();}});
+$('web-teach').addEventListener('click',()=>{epoch++;cancelTeach();armed=true;sample.closest('details').open=true;status('Click the '+(teaching.value==='__row__'?'repeated row container':'field value')+' in the fictional sample.');});
+const suggest=(selected,target)=>suggestWebpageSelection({root:sample,selected,rowSelector:$('web-row').value||null,mode:target==='__row__'?'row':'field'});
+sample.addEventListener('click',e=>{
+ if(!armed)return;e.preventDefault();armed=false;const target=teaching.value,selected=e.target,result=suggest(selected,target);
+ if(result.status!=='SUGGESTED'){status('No safe unique selector: '+result.reason+'. Select another element or enter a selector manually.');return;}
+ pending={target,selected,result,epoch};applyTeach.disabled=false;teachReview.textContent='Suggested selector: '+result.selector+'\nMatching rows: '+result.rowCount+(result.mode==='field'?'\nExact sample value: '+JSON.stringify(result.value):'');status('Review the suggestion, then apply it if correct.');
+});
+applyTeach.addEventListener('click',()=>{
+ if(!pending)return;const {target,selected,result,epoch:originalEpoch}=pending;
+ const fresh=suggest(selected,target);
+ if(originalEpoch!==epoch||target!==teaching.value||JSON.stringify(fresh)!==JSON.stringify(result)){cancelTeach();status('Selection changed. Teach the selector again.');return;}
+ if(target==='__row__')$('web-row').value=result.selector;else fields.get(target).value=result.selector;
+ epoch++;clear();cancelTeach();status('Selector applied locally. Preview and verify all mapped rows.');
+});
 $('web-preview').addEventListener('click',()=>{clear();try{const result=previewWebpageTemplate({template:current(),root:$('web-sample'),source:{protocol:'https:',hostname:'supplier.invalid',pathname:'/orders/100'}});$('web-result').textContent=JSON.stringify(result,null,2);status(result.status==='SOURCE_MISMATCH'?'Template saved layout does not match the fictional sample. Live page preview is not connected.':'Preview only — verify every extracted field.');}catch(e){status('Cannot preview: '+e.message);}});
 $('web-export').addEventListener('click',()=>{try{const t=current();document.getElementById('web-json').value=JSON.stringify(t,null,2);status('Copy webpage template JSON.');}catch(e){status('Cannot export: '+e.message);}});
-$('web-import').addEventListener('change',async()=>{const g=++epoch,f=$('web-import').files[0];clear();if(!f)return;if(f.size>100000){status('Template file too large.');return;}try{const t=validateWebpageTemplate(JSON.parse(await f.text()));if(g!==epoch)return;$('web-name').value=t.name;$('web-type').value=t.documentType;$('web-host').value=t.hostname;$('web-path').value=t.pathPrefix;$('web-row').value=t.rowSelector??'';for(const [key,input] of fields)input.value=t.fields[key]??'';status('Template loaded — preview and verify mappings.');}catch(e){if(g===epoch)status('Cannot import: '+e.message);}});
+$('web-import').addEventListener('change',async()=>{const g=++epoch,f=$('web-import').files[0];clear();cancelTeach();if(!f)return;if(f.size>100000){status('Template file too large.');return;}try{const t=validateWebpageTemplate(JSON.parse(await f.text()));if(g!==epoch)return;$('web-name').value=t.name;$('web-type').value=t.documentType;$('web-host').value=t.hostname;$('web-path').value=t.pathPrefix;$('web-row').value=t.rowSelector??'';for(const [key,input] of fields)input.value=t.fields[key]??'';status('Template loaded — preview and verify mappings.');}catch(e){if(g===epoch)status('Cannot import: '+e.message);}});
 
 }
 }</script></html>
