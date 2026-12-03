@@ -20,16 +20,16 @@ export function createRoutinePunchStage({enabled=false,environment,verifyLockedA
   const decision=Object.freeze({effect:operation,actorEmployeeId,entryId:entryId??null,expectedUpdatedAt:expectedUpdatedAt??null});
   const fence=async phase=>{if(await verifyLockedAuthority({client,admittedContext,decision,phase})!==true)fail();};
   await fence('before-preflight');
+  const employee=one(await client.query('SELECT id::text AS id FROM employees WHERE id=$1::bigint AND active IS TRUE FOR UPDATE',[actorEmployeeId]));
+  if(!exact(employee,['id'])||employee.id!==actorEmployeeId)fail();
   const time=one(await client.query("SELECT "+stamp('statement_timestamp()')+' AS "observedAt"'));
   if(!exact(time,['observedAt']))fail();
   const now=time.observedAt;utcMicros(now);
-  const employee=one(await client.query('SELECT id::text AS id FROM employees WHERE id=$1::bigint AND active IS TRUE FOR UPDATE',[actorEmployeeId]));
-  if(!exact(employee,['id'])||employee.id!==actorEmployeeId)fail();
   const before=closing?one(await client.query('SELECT '+cols+' FROM time_entries WHERE id=$1::bigint AND employee_id=$2::bigint FOR UPDATE',[entryId,actorEmployeeId])):null;
   if(closing&&(!valid(before,actorEmployeeId)||before.id!==entryId||before.status!=='OPEN'||before.clockOut!==null||!same(before.updatedAt,expectedUpdatedAt)||utcMicros(now)<=utcMicros(before.clockIn)||utcMicros(now)-utcMicros(before.clockIn)>=50400000000n))fail();
   // Preserve legacy 14-hour auto-close/review workflow; do not quietly overrun it.
   const start=closing?before.clockIn:now;
-  const checks=one(await client.query(`SELECT EXISTS(SELECT 1 FROM time_entries WHERE employee_id=$1::bigint AND ($4::bigint IS NULL OR id<>$4::bigint) AND (clock_out IS NULL OR clock_out>$2::timestamptz) AND ($4::bigint IS NULL OR clock_in<$3::timestamptz)) AS overlaps, EXISTS(SELECT 1 FROM pay_periods p WHERE p.locked_at IS NOT NULL AND $2::timestamptz<(((p.end_date+(7-EXTRACT(DOW FROM p.end_date)::int))::timestamp) AT TIME ZONE 'America/Chicago') AND ($3::timestamptz>=(((p.start_date-EXTRACT(DOW FROM p.start_date)::int)::timestamp) AT TIME ZONE 'America/Chicago'))) AS payroll_locked`,[actorEmployeeId,start,now,closing?entryId:null]));
+  const checks=one(await client.query(`SELECT EXISTS(SELECT 1 FROM time_entries WHERE employee_id=$1::bigint AND ($4::bigint IS NULL OR id<>$4::bigint) AND (clock_out IS NULL OR clock_out>$2::timestamptz) AND ($4::bigint IS NULL OR clock_in<$3::timestamptz)) AS overlaps, EXISTS(SELECT 1 FROM pay_periods p WHERE p.locked_at IS NOT NULL AND $2::timestamptz<(((p.end_date+(7-EXTRACT(DOW FROM p.end_date)::int))::timestamp) AT TIME ZONE 'America/Chicago') AND (CASE WHEN $4::bigint IS NULL THEN $3::timestamptz>=(((p.start_date-EXTRACT(DOW FROM p.start_date)::int)::timestamp) AT TIME ZONE 'America/Chicago') ELSE $3::timestamptz>(((p.start_date-EXTRACT(DOW FROM p.start_date)::int)::timestamp) AT TIME ZONE 'America/Chicago') END)) AS payroll_locked`,[actorEmployeeId,start,now,closing?entryId:null]));
   if(!exact(checks,['overlaps','payroll_locked'])||checks.overlaps!==false||checks.payroll_locked!==false)fail();
   await fence('before-effect');
   const changed=one(await client.query(closing?
