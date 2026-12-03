@@ -13,6 +13,18 @@ catalog=f5bdb315081c0f3a2689a398938a81ab75f5a097
 pm=6a508507dc543f936875e47860458e7dd50fb734
 check(){ [[ "$(git -C "$1" rev-parse HEAD)" = "$2" ]] || { echo "Pinned checkout mismatch: $1" >&2; exit 2; }; }
 check . "$web"; check .core-source "$core"; check .security-source "$security"; check .catalog-source "$catalog"; check .pm-source "$pm"
+# RM-02: both independent owner modules must have migrated their exact
+# deployment guard before an operational context is emitted. This is only
+# a build compatibility check, not evidence of owner admission.
+project=bb6eb74e-5990-44d0-abb5-d65ed89e4154
+environment=64f32196-52c6-4f42-a299-406e181adde8
+for spec in ".core-source:$core:services/lightspeed/alphaHostedProductReads.mjs" ".security-source:$security:services/security/hcHostedBrowserSession.mjs"; do
+  IFS=: read -r checkout revision module <<< "$spec"
+  body="$(git -C "$checkout" show "$revision:$module")"
+  if ! grep -Fq "$project" <<< "$body" || ! grep -Fq "$environment" <<< "$body"; then
+    echo "RM-02 owner target compatibility pending: $module" >&2; exit 4
+  fi
+done
 cfg=shared-web/private-host-config
 # Config source is a reviewed commit-specific artifact, never generated
 # from a template, local environment, credential value or test fixture.
@@ -32,7 +44,7 @@ git -C .pm-source archive "$pm" product-manager/operational/mount.mjs product-ma
 mv "$temp/runtime/$cfg/package.json" "$temp/runtime/package.json"
 mv "$temp/runtime/$cfg/package-lock.json" "$temp/runtime/package-lock.json"
 git show "$web:shared-web/Dockerfile.hosted-product-read" > "$temp/Dockerfile"
-printf 'web=%s\ncore=%s\nsecurity=%s\ncatalog=%s\npm=%s\nports_blob=%s\n' "$web" "$core" "$security" "$catalog" "$pm" "$ports" > "$temp/SOURCE-REVISIONS"
+printf 'project=%s\nenvironment=%s\nweb=%s\ncore=%s\nsecurity=%s\ncatalog=%s\npm=%s\nports_blob=%s\n' "$project" "$environment" "$web" "$core" "$security" "$catalog" "$pm" "$ports" > "$temp/SOURCE-REVISIONS"
 (cd "$temp" && find runtime -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
 mv "$temp" "$out"
 trap - EXIT
