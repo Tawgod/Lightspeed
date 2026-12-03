@@ -8,6 +8,11 @@ import {startDevelopmentPinFixture} from '../.timeclock-source/timeclock/managem
 import pg from 'pg';
 import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
+import {createServer as createHttpsServer} from 'node:https';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync,spawn} from 'node:child_process';
 import {createHcInstoreTimeclockClient} from '../.security-source/services/security/hcInstoreTimeclockClient.mjs';
 import {createHcContinuousSessionPg,initializeHcContinuousSessionPgFixture} from '../.security-source/services/security/hcContinuousSessionPg.mjs';
 import {launchHostedProductReadProcess} from './hosted-product-read-process.mjs';
@@ -56,11 +61,22 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  assert.equal(pointer.applyEvent(freeze({verified:true,scope,sequence:1,kind:'PUBLISH',manifest})).status,'PUBLISHED');assert.equal((await lifecycle.refresh()).status,'PUBLISHED');
  const currentScope=lifecycle.currentScope(),reviewed=createCatalogAlphaReviewedReferences({readReviewedManifest:pointer.readReviewedManifest,currentScope:lifecycle.currentScope,maxProofs:6});
 
- const origin='https://private.example.invalid';
+ let origin='https://private.example.invalid';
+ let browserProxy;
  const policies={'91001':assigned({products:role(true,kinds),scanner:role(false,['UPC']),count:role(false,kinds)}),'91003':assigned({scanner:role(false,['UPC'])})};
  const makeQuery=(q,p)=>{const allowed=q.searchScope.identifierKinds.every(k=>p.policy.identifierKinds.includes(k));return {grant:{...q,revision:p.revision,allowed,restricted:false,visibility:'FULL_QUERY'},evaluateCandidate:c=>({...c,revision:p.revision,allowed:p.policy.ids.includes(c.target.id),restricted:false,fields:['productId','variantId','name','active'],identifierKinds:p.policy.identifierKinds,supplierIds:[]})}};
  const deployment={projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046',environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'};
  const temporary=createServer();await new Promise((resolve,reject)=>temporary.once('error',reject).listen(0,'127.0.0.1',resolve));const port=temporary.address().port;await new Promise(resolve=>temporary.close(resolve));
+ if(process.env.HC_HOSTED_BROWSER==='1'){
+  const dir=mkdtempSync(join(tmpdir(),'hc-hosted-browser-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',join(dir,'key'),'-out',join(dir,'cert')],{stdio:'ignore'});
+  browserProxy=createHttpsServer({key:readFileSync(join(dir,'key')),cert:readFileSync(join(dir,'cert'))},(incoming,outgoing)=>{
+   const forward=request({hostname:'127.0.0.1',port,method:incoming.method,path:incoming.url,headers:incoming.headers},remote=>{outgoing.writeHead(remote.statusCode,remote.headers);remote.pipe(outgoing)});
+   forward.on('error',()=>{if(!outgoing.headersSent)outgoing.writeHead(503);outgoing.end()});incoming.pipe(forward);
+  });
+  await new Promise((resolve,reject)=>browserProxy.once('error',reject).listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>browserProxy.close(resolve)));origin='https://127.0.0.1:'+browserProxy.address().port;
+ }
  const config={enabled:true,environment:'test',deployment,origin,basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',listenHost:'127.0.0.1',port,releaseOperations:['catalog.lookup','catalog.name','catalog.selection','product.read']};
  const environment={RAILWAY_PROJECT_ID:deployment.projectId,RAILWAY_ENVIRONMENT_ID:deployment.environmentId,PORT:String(port)};
  let sessionClosed=false;
@@ -87,7 +103,7 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  host=await launchHostedProductReadProcess({config,ports,environment});
  t.after(()=>host.close());
  const base='http://127.0.0.1:'+host.address.port+'/HobbyCorner';
- const call=(path,{method='GET',body,cookie,source=origin,headers={}}={})=>new Promise((resolve,reject)=>{const raw=body===undefined?null:JSON.stringify(body);const req=request(base+path,{method,headers:{Host:'private.example.invalid',...(source?{Origin:source}:{}),...(cookie?{Cookie:cookie}:{}),...(raw!==null?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:res.headers['content-type']?.includes('application/json')?JSON.parse(Buffer.concat(chunks).toString()):Buffer.concat(chunks).toString(),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined)});
+ const call=(path,{method='GET',body,cookie,source=origin,headers={}}={})=>new Promise((resolve,reject)=>{const raw=body===undefined?null:JSON.stringify(body);const req=request(base+path,{method,headers:{Host:new URL(origin).host,...(source?{Origin:source}:{}),...(cookie?{Cookie:cookie}:{}),...(raw!==null?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:res.headers['content-type']?.includes('application/json')?JSON.parse(Buffer.concat(chunks).toString()):Buffer.concat(chunks).toString(),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined)});
  const login=(id='91001',extra={})=>call('/private/session/login',{method:'POST',body:{employeeId:id,pin:fixture.fixturePin(id)},...extra});
  const product='/tools/product-manager/api/hc/v1',scanner='/tools/product-scanner/api/hc/v1',count='/tools/inventory-counting/api/hc/v1';
  commissioned=false;assert.equal((await call('/private/session/roster')).status,403);commissioned=true;
@@ -107,6 +123,7 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  for(const path of routes)assert.equal((await call(product+path,{cookie})).status,404);
  const before=paths.length;assert.equal((await call(scanner+'/categories',{cookie})).status,404);assert.equal(paths.length,before);assert.equal((await call(product+'/categories',{cookie,method:'POST'})).status,405);
  assert.deepEqual(fixture.metrics(),{pinReads:1,statusReads:0,limiterWrites:1,permissionLoads:1});
+ if(browserProxy){await new Promise((resolve,reject)=>{const child=spawn(process.env.HC_HOSTED_PYTHON||'python3',['shared-web/hosted-product-read-browser.py'],{stdio:['pipe','pipe','pipe']});let output='';const timer=setTimeout(()=>{child.kill();reject(Error('Hosted browser timeout'))},60000);child.stdout.on('data',v=>output+=v.toString());child.stderr.resume();child.on('error',e=>{clearTimeout(timer);reject(e)});child.on('close',code=>{clearTimeout(timer);if(code===0&&output.includes('PASS_HOSTED_BROWSER 1280')&&output.includes('PASS_HOSTED_BROWSER 390')){t.diagnostic(output.trim());resolve()}else reject(Error('Hosted browser acceptance failed: '+output.trim()))});child.stdin.end(JSON.stringify({origin,pin:fixture.fixturePin('91001')}))});}
  withdrawAfter=true;assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,503);withdrawAfter=false;current=true;
  assert.equal(await fixture.withdrawEmployee('91001'),true);assert.equal((await call(product+'/catalog/lookup?value=0001',{cookie})).status,401);assert.equal((await call('/tools/product-manager/mount.js',{cookie})).status,401);
  t.diagnostic('R1_R2 '+JSON.stringify({metrics:fixture.metrics(),providerGets:paths.length,referenceRoutesReleased:0}));
