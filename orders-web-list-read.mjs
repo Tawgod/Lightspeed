@@ -30,6 +30,7 @@ export function createOrdersWebListRead({admit,transport,clock=()=>Date.now()}={
   const b=reply?.body;
   if(reply?.status!==200||!exact(b,['revision','coverage','observedAt','value'])||b.coverage!=='COMPLETE'||!utc(b.observedAt)||!Array.isArray(b.value)||b.value.length>2000)return unavailable();
   if(b.revision!==revision)return denied();
+  const observedAt=b.observedAt;
   let value;
   try{
    // Existing list validation also copies only known display fields.
@@ -38,8 +39,8 @@ export function createOrdersWebListRead({admit,transport,clock=()=>Date.now()}={
    value=filterUnifiedOrderView(b.value,{view:'all'});
   }catch{return unavailable();}
   if(!await current())return denied();
-  const age=clock()-Date.parse(b.observedAt);
+  let age;try{age=clock()-Date.parse(observedAt)}catch{return unavailable()}
   if(!Number.isFinite(age)||age<0||age>60000)return unavailable();
-  return {status:200,body:{revision,coverage:'COMPLETE',observedAt:b.observedAt,value}};
+  return {status:200,body:{revision,coverage:'COMPLETE',observedAt,value}};
  };
 }
