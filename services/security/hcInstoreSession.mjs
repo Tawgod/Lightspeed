@@ -21,8 +21,8 @@ const safeEmployee=employeeId=>({id:employeeId,active:true,employeeNumber:null})
 // Optional continuous readCurrent(key,scope) returns one coherent {record,state,idleMs} view.
 // Read callbacks may be asynchronous; no stale-cache fallback is used.
 // Adapter methods must be atomic individually. No cross-system atomicity implied.
-export function createHcInstoreSession({enabled=false,identity,store,verifyContext,admitLogin,now=Date.now,idleMs=900000,absoluteMs=28800000,readEligibility,eligibilityMaxAgeMs,requestMaxMs,continuousSession}={}){
- const ready=enabled===true&&typeof identity?.verifyPin==='function'&&typeof identity?.checkActive==='function'&&['insert','get','touch','revoke'].every(k=>typeof store?.[k]==='function')&&typeof verifyContext==='function'&&typeof admitLogin==='function'&&Number.isSafeInteger(idleMs)&&Number.isSafeInteger(absoluteMs)&&idleMs>=1000&&absoluteMs>=idleMs&&absoluteMs<=86400000;
+export function createHcInstoreSession({enabled=false,identity,store,verifyContext,admitLogin,now=Date.now,idleMs=900000,absoluteMs=28800000,readEligibility,eligibilityMaxAgeMs,requestMaxMs,continuousSession,pinOnly=false}={}){
+ const ready=enabled===true&&typeof pinOnly==='boolean'&&(pinOnly?typeof identity?.verifyPinOnly==='function'&&continuousSession!==undefined:typeof identity?.verifyPin==='function')&&typeof identity?.checkActive==='function'&&['insert','get','touch','revoke'].every(k=>typeof store?.[k]==='function')&&typeof verifyContext==='function'&&typeof admitLogin==='function'&&Number.isSafeInteger(idleMs)&&Number.isSafeInteger(absoluteMs)&&idleMs>=1000&&absoluteMs>=idleMs&&absoluteMs<=86400000;
  // The host may supply a synchronous, independently current local eligibility
  // view. It owns refresh/invalidation; no stale or remote fallback in that mode.
  const continuous=continuousSession!==undefined;
@@ -71,14 +71,27 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
  const sameRecord=(a,b)=>a&&b&&a.employeeId===b.employeeId&&a.createdAt===b.createdAt&&a.expiresAt===b.expiresAt&&same(a.scope,b.scope)&&(!continuous||a.employmentGeneration===b.employmentGeneration&&a.permissionSnapshot?.revision===b.permissionSnapshot?.revision);
  async function login(request,input){
   if(!ready||!localReady||!continuousReady)return unavailable();
-  const {employeeId,pin}=input??{};
-  if(!id(employeeId)||typeof pin!=='string'||!/^\d{4}$/.test(pin))return denied();
+  let {employeeId,pin}=input??{};
+  if((pinOnly?!exact(input,['pin']):!id(employeeId))||typeof pin!=='string'||!/^\d{4}$/.test(pin))return denied();
   try{
    const s=await context(request);if(!s)return denied();
-   if(await admitLogin({employeeId,scope:{...s}})!==true)return denied();
-   const before=continuous?await centralState(employeeId,s):null;
-   if(continuous&&(!before||before.status!=='ACTIVE'))return before?denied():unavailable();
-   const r=await identity.verifyPin(employeeId,pin);if(r?.status==='NOT_VERIFIED')return denied();if(!verified(r,employeeId))return unavailable();
+   let before;
+   if(pinOnly){
+    // Existing PIN-only verifier reserves the shared durable login limit before
+    // querying Timeclock. The canonical ID is returned by Timeclock, never the browser.
+    const r=await identity.verifyPinOnly(pin,{...s});
+    if(r?.status==='RATE_LIMITED')return {status:'RATE_LIMITED'};
+    if(r?.status==='NOT_VERIFIED')return denied();
+    employeeId=r?.employee?.id;if(!id(employeeId)||!verified(r,employeeId))return unavailable();
+    if(!same(s,await context(request))||await admitLogin({employeeId,scope:{...s}})!==true)return denied();
+    before=await centralState(employeeId,s);if(!before||before.status!=='ACTIVE')return before?denied():unavailable();
+    const active=await identity.checkActive(employeeId);if(active?.status==='INACTIVE')return denied();if(!verified(active,employeeId))return unavailable();
+   }else{
+    if(await admitLogin({employeeId,scope:{...s}})!==true)return denied();
+    before=continuous?await centralState(employeeId,s):null;
+    if(continuous&&(!before||before.status!=='ACTIVE'))return before?denied():unavailable();
+    const r=await identity.verifyPin(employeeId,pin);if(r?.status==='NOT_VERIFIED')return denied();if(!verified(r,employeeId))return unavailable();
+   }
    if(!same(s,await context(request)))return denied();
    let assigned;
    if(continuous){
