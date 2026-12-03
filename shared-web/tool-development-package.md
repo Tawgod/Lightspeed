@@ -7,7 +7,7 @@ One shared Web shell, route directory and browser-session consumer. The local pa
 Node 22.16.0+. Download the exact private GitHub Actions shared-web-tool-package artifact from PR143, extract it, and use its tgz and SHA256SUMS. Verify the checksum. Install the local tarball in your tool workspace:
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund ./hobby-corner-shared-web-0.1.0-alpha.1.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./hobby-corner-shared-web-0.1.0-alpha.2.tgz
 ```
 
 Or run from the reviewed repository checkout, with no dependency installation:
@@ -32,6 +32,9 @@ Provide a reviewed fictional standalone HTML string and its exact UTF-8 SHA256 p
 ## Protected tool browser interface
 
 Import `createSharedToolSession` from `@hobby-corner/shared-web/session` in the owner module build or use the shared host's reviewed static asset. It consumes existing same-origin Security and Core routes only; server authorization remains mandatory. Tool IDs currently products/scanner/count, exact root or /HobbyCorner, GET only. Use `await client.check()` before mounting; pass `get: client.get` and `onSessionInvalidated: client.onSessionInvalidated` to owner UI; call `client.schedule()` for passive currentness, `client.invalidate()` on teardown and `client.logout()` for shared signout. No token exposure or direct vendor connection. Denials clear mounted state; late responses cannot redisplay data after invalidation. Do not use the client as an authorization check on the server. It does not make fictional preview API calls succeed. Further operations/tools require approved Core/Security interfaces, not a client-side allowlist extension.
+
+## Shared PIN-only shell
+The `@hobby-corner/shared-web/pin-only-presentation` export `createPinOnlyPresentation()` supplies the existing Core router's literal presentation and renderTool ports. It has been exercised with Security's isolated PIN-only fixture and actual loopback HTTPS/Chromium (ordinary, manager, restricted fictional employees). It mounts common employee picker, login, authorization-filtered dashboard and logout; only PM, Scanner, Count currently recognized by Core. Actual business operations unavailable. It is presentation, not an identity/session provider. Use Security's reviewed fixture for development and owner-approved actual adapters for deployment. Never expose fixture sign-in on a public URL.
 
 ## Operational deployment
 
