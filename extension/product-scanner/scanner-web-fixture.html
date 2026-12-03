@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scanner rehearsal</title><style>*{box-sizing:border-box}body{margin:0;padding:12px;font:15px system-ui;color:#14283e;background:#edf4fc}main{display:grid;gap:12px;min-width:0}section{background:white;border:1px solid #ccdced;border-radius:12px;padding:14px;min-width:0}h2{font-size:18px;margin:0 0 12px;color:#102b48}label{display:block;margin:8px 0}input,select,textarea,button{font:inherit;max-width:100%;min-width:0;border:1px solid #ccdced;border-radius:7px;padding:8px}input:not([type=file]),textarea,select{width:100%}button{background:#1856a2;color:white;cursor:pointer;margin:4px 4px 4px 0}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #3489e9}pre,p{overflow-wrap:anywhere}table{border-collapse:collapse}td,th{padding:6px;border:1px solid #ccdced;text-align:left}#column-map,#web-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}</style><main><p>FICTIONAL REHEARSAL — no live access. Use only fictional data.</p><section><h2>Product lookup</h2><p id="lookup-mode"></p><form id="identifier-lookup"><label>Search mode<select id="scan-search-mode"><option value="identifier">Barcode / identifier</option><option value="name">Product name</option><option value="ranked">Ranked search (fixture name simulation)</option></select></label><label>Search<input id="scan-identifier" maxlength="256" disabled></label><button type="button" disabled>Find product</button></form><p id="lookup-status" role="status"></p><div id="lookup-results"></div><p>Try 000123, SHARED, INACTIVE, or model.</p></section>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scanner rehearsal</title><style>*{box-sizing:border-box}body{margin:0;padding:12px;font:15px system-ui;color:#14283e;background:#edf4fc}main{display:grid;gap:12px;min-width:0}section{background:white;border:1px solid #ccdced;border-radius:12px;padding:14px;min-width:0}h2{font-size:18px;margin:0 0 12px;color:#102b48}label{display:block;margin:8px 0}input,select,textarea,button{font:inherit;max-width:100%;min-width:0;border:1px solid #ccdced;border-radius:7px;padding:8px}input:not([type=file]),textarea,select{width:100%}button{background:#1856a2;color:white;cursor:pointer;margin:4px 4px 4px 0}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #3489e9}pre,p{overflow-wrap:anywhere}table{border-collapse:collapse}td,th{padding:6px;border:1px solid #ccdced;text-align:left}#column-map,#web-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}</style><main><p>FICTIONAL REHEARSAL — no live access. Use only fictional data.</p><section><h2>Product lookup</h2><p id="lookup-mode"></p><form id="identifier-lookup"><label>Search mode<select id="scan-search-mode"><option value="identifier">Barcode / identifier</option><option value="name">Product name</option><option value="ranked">Ranked search (fixture name simulation)</option></select></label><label>Identifier type<select id="scan-kind" disabled><option value="">All identifier types</option><option value="STORE_TAG">Store tag</option><option value="SKU">SKU</option><option value="UPC">UPC</option><option value="EAN">EAN</option><option value="ISBN">ISBN</option><option value="GTIN">GTIN</option><option value="SUPPLIER_SKU">Supplier SKU (all admitted suppliers)</option><option value="MANUFACTURER_PART">Manufacturer part</option><option value="ALIAS">Alias</option><option value="CUSTOM">Custom</option><option value="ITF">ITF</option><option value="JAN">JAN</option></select></label><label>Search<input id="scan-identifier" maxlength="256" disabled></label><button type="button" disabled>Find product</button></form><p id="lookup-status" role="status"></p><div id="lookup-results"></div><p>Try 000123 (Custom), VEND-0001 (Supplier SKU), SHARED, INACTIVE, or model.</p></section>
 <section class="hc-panel"><h2>Document Scanner</h2><label for="document-file">Open CSV or TSV export</label><input id="document-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain">
 <label for="source-text">Or paste spreadsheet cells / CSV</label><textarea id="source-text" rows="7" placeholder="Supplier SKU&#9;Description&#9;Quantity&#9;Unit cost"></textarea>
 <label for="delimiter">Column separator</label><select id="delimiter"><option value="tab">Tab (spreadsheet)</option><option value="comma">Comma (CSV)</option><option value="semicolon">Semicolon</option></select>
@@ -127,58 +127,63 @@ function createPublicScannerLookup({request}){
 
 // Feature-local DOM binding. Caller supplies admitted shared operations; no network or session implementation.
 function mountScannerLookup(root,operations){
+ const doc=root?.ownerDocument??root;
+ if(typeof doc?.createElement!=='function'||typeof root?.querySelector!=='function')return null;
  const form=root.querySelector('#identifier-lookup'), input=root.querySelector('#scan-identifier'), status=root.querySelector('#lookup-status'), results=root.querySelector('#lookup-results'), mode=root.querySelector('#lookup-mode'), submit=form?.querySelector('button');
  if(!form||!input||!status||!results||!mode||!submit)return null;
  const publicMode=typeof operations?.request==='function';
  if(!publicMode && (!operations || operations.fixture!==true || typeof operations.resolve!=='function'||typeof operations.verifySelection!=='function'))return null;
  const lookup=publicMode?createPublicScannerLookup(operations):createScannerLookup(operations);
- const searchMode=root.querySelector('#scan-search-mode');
- if(searchMode)searchMode.disabled=!publicMode;
+ const searchMode=root.querySelector('#scan-search-mode'),kind=root.querySelector('#scan-kind');
+ const isName=()=>['name','ranked'].includes(searchMode?.value);
+ const syncKind=()=>{if(kind)kind.disabled=!publicMode||isName();};
+ if(searchMode)searchMode.disabled=!publicMode;syncKind();
  let epoch=0, disposed=false;
  const messages={INVALID:'Enter a valid search value.',DENIED:'Shared access denied. Check employee access.',ACTIVE_UNKNOWN:'Product identity verified, but active status is unavailable.',NO_MATCH:'No matching product.',INCOMPLETE:'Lookup could not be verified.',UNAVAILABLE:'Shared lookup unavailable. Try again after checking access.',AMBIGUOUS:'Choose the exact product from the results.',INACTIVE:'Product is inactive.',SELECTED:'Verified product selected.'};
  const render=(state)=>{
   if(!state||disposed)return;
   results.replaceChildren();status.textContent=messages[state.status]||'Lookup unavailable.';
   if(state.status==='AMBIGUOUS')for(const item of state.candidates){
-   const button=root.createElement('button');button.type='button';button.className='hc-button hc-button--secondary';
+   const button=doc.createElement('button');button.type='button';button.className='hc-button hc-button--secondary';
    button.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId)+(item.active===false?' (inactive)':item.active===undefined?' (active status unknown)':'');
    const renderedEpoch=epoch;
    button.addEventListener('click',async()=>{if(disposed||renderedEpoch!==epoch)return;const g=++epoch;results.replaceChildren();status.textContent='Verifying selection…';const next=await lookup.select(item);if(g===epoch)render(next);});
    results.append(button);
   }
   if(state.status==='SELECTED'){
-   const item=state.selected, p=root.createElement('p');p.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId);results.append(p);
+   const item=state.selected, p=doc.createElement('p');p.textContent=item.name+' — '+item.productId+(item.variantId===null?'':' / '+item.variantId);results.append(p);
    if(publicMode){
-    const detail=root.createElement('button');detail.type='button';detail.className='hc-button hc-button--secondary';detail.textContent='Product details';
-    const panel=root.createElement('div'),g=epoch;
+    const detail=doc.createElement('button');detail.type='button';detail.className='hc-button hc-button--secondary';detail.textContent='Product details';
+    const panel=doc.createElement('div'),g=epoch;
     detail.addEventListener('click',async()=>{if(disposed||g!==epoch||detail.disabled)return;detail.disabled=true;panel.textContent='Loading product details…';try{
      const response=await lookup.details();if(disposed||g!==epoch)return;
      panel.replaceChildren();
      if(!['DETAIL','DETAIL_PARTIAL'].includes(response?.status)){panel.textContent='Product details '+(response?.status==='DENIED'?'denied.':'unavailable or changed; rescan.');return;}
-     if(response.status==='DETAIL_PARTIAL'){const note=root.createElement('p');note.textContent='Incomplete product details — read only. Unlisted fields are unknown or unavailable; do not use this view to stage changes.';panel.append(note);}
+     if(response.status==='DETAIL_PARTIAL'){const note=doc.createElement('p');note.textContent='Incomplete product details — read only. Unlisted fields are unknown or unavailable; do not use this view to stage changes.';panel.append(note);}
      for(const [key,value] of Object.entries(response.fields)){
-      const line=root.createElement('p');line.textContent=key+': '+(Array.isArray(value)?value.map(x=>x.kind+' '+x.value).join(', '):typeof value==='object'?value.currency+' '+value.amount+' ('+value.basis+')':value);panel.append(line);
+      const line=doc.createElement('p');line.textContent=key+': '+(Array.isArray(value)?value.map(x=>x.kind+' '+x.value).join(', '):typeof value==='object'?value.currency+' '+value.amount+' ('+value.basis+')':value);panel.append(line);
      }
      if(!Object.keys(response.fields).length)panel.textContent='No additional fields disclosed.';
     }finally{if(!disposed&&g===epoch)detail.disabled=false;}});
     results.append(detail);results.append(panel);
    }
    if(typeof operations.openProductManager==='function'){
-    const button=root.createElement('button');button.type='button';button.className='hc-button';button.textContent='Open Product Manager';
+    const button=doc.createElement('button');button.type='button';button.className='hc-button';button.textContent='Open Product Manager';
     const g=epoch;button.addEventListener('click',async()=>{if(g!==epoch||disposed||button.disabled)return;button.disabled=true;try{await operations.openProductManager({productId:item.productId,variantId:item.variantId});}catch{if(g===epoch&&!disposed)status.textContent='Product Manager unavailable.';}finally{if(g===epoch&&!disposed)button.disabled=false;}});results.append(button);
    }
   }
  };
  const clear=()=>{epoch++;lookup.reset();results.replaceChildren();status.textContent='Ready to scan.';};
- const onSubmit=async e=>{e.preventDefault();const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=publicMode?await lookup.search(input.value,{mode:['name','ranked'].includes(searchMode?.value)?'name':'identifier',...(searchMode?.value==='ranked'?{matchFields:['name','description','supplierDescription','brand','manufacturer','identifier']}:{})}):await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
+ const onSubmit=async e=>{e.preventDefault();if(disposed)return;const g=++epoch;results.replaceChildren();status.textContent='Checking identifier…';const next=publicMode?await lookup.search(input.value,{mode:isName()?'name':'identifier',...(!isName()&&kind?.value?{kind:kind.value}:{}),...(searchMode?.value==='ranked'?{matchFields:['name','description','supplierDescription','brand','manufacturer','identifier']}:{})}):await lookup.search(input.value);if(g===epoch&&!disposed){render(next);input.focus();input.select();}};
  const onKey=e=>{if(e.key==='Enter'){e.preventDefault();onSubmit(e);return;}if(e.key==='Escape'){e.preventDefault();input.value='';clear();input.focus();}};
- searchMode?.addEventListener('change',clear);
+ const changeMode=()=>{syncKind();clear();};
+ searchMode?.addEventListener('change',changeMode);kind?.addEventListener('change',clear);
  form.addEventListener('submit',onSubmit);if(submit.type==='button')submit.addEventListener('click',onSubmit);input.addEventListener('input',clear);input.addEventListener('keydown',onKey);
  input.disabled=false;submit.disabled=false;mode.textContent=operations.fixture===true?'FICTIONAL TEST DATA — no live access':'Shared Catalog lookup';status.textContent='Ready to scan.';
- return ()=>{disposed=true;clear();searchMode?.removeEventListener('change',clear);if(searchMode)searchMode.disabled=true;form.removeEventListener('submit',onSubmit);submit.removeEventListener('click',onSubmit);input.removeEventListener('input',clear);input.removeEventListener('keydown',onKey);input.disabled=true;submit.disabled=true;mode.textContent='Shared Catalog connection unavailable.';status.textContent='Lookup disabled.';};
+ return ()=>{if(disposed)return;disposed=true;clear();searchMode?.removeEventListener('change',changeMode);kind?.removeEventListener('change',clear);if(searchMode)searchMode.disabled=true;if(kind)kind.disabled=true;form.removeEventListener('submit',onSubmit);submit.removeEventListener('click',onSubmit);input.removeEventListener('input',clear);input.removeEventListener('keydown',onKey);input.disabled=true;submit.disabled=true;mode.textContent='Shared Catalog connection unavailable.';status.textContent='Lookup disabled.';};
 }
 
-const a={productId:'fictional-1',variantId:null,name:'Fictional model kit',active:true},b={productId:'fictional-2',variantId:'blue',name:'Fictional blue model',active:true},c={productId:'fictional-3',variantId:null,name:'Fictional retired item',active:false};const codes=new Map([['000123',[a]],['000124',[a]],['012345',[a]],['SHARED',[a,b]],['9780000000001',[b]],['INACTIVE',[c]]]);const env=(data)=>({version:'hc.alpha.read/1',readOnly:true,revision:'fictional-r1',complete:true,observedAt:'2026-12-02T00:00:00.000Z',data});mountScannerLookup(document,{fixture:true,request:async(op,q)=>{if(op==='product.read')return env({productId:q.productId,variantId:q.variantId||null,sku:'000123',description:'Fictional product detail',retail:{amount:'12.50',currency:'USD',basis:'fixture'}});let candidates=op==='catalog.lookup'?codes.get(q.value)||[]:op==='catalog.name'?[a,b,c].filter(x=>x.name.toLowerCase().includes(q.q.toLowerCase())):[a,b,c].filter(x=>x.productId===q.productId&&x.variantId===(q.variantId||null));return env({complete:true,status:!candidates.length?'NO_MATCH':op==='catalog.name'?'CANDIDATES':op==='catalog.selection'?'VERIFIED_SELECTION':candidates.length===1?'EXACT_UNIQUE':'AMBIGUOUS',candidates});}});
+const a={productId:'fictional-1',variantId:null,name:'Fictional model kit',active:true},b={productId:'fictional-2',variantId:'blue',name:'Fictional blue model',active:true},c={productId:'fictional-3',variantId:null,name:'Fictional retired item',active:false};const codes=new Map([['000123',[a]],['000124',[a]],['012345',[a]],['SHARED',[a,b]],['9780000000001',[b]],['INACTIVE',[c]],['VEND-0001',[a]],['MFR-0002',[b]]]);const codeKinds=new Map([['000123','CUSTOM'],['000124','SKU'],['012345','STORE_TAG'],['SHARED','CUSTOM'],['9780000000001','ISBN'],['INACTIVE','SKU'],['VEND-0001','SUPPLIER_SKU'],['MFR-0002','MANUFACTURER_PART']]);const env=(data)=>({version:'hc.alpha.read/1',readOnly:true,revision:'fictional-r1',complete:true,observedAt:'2026-12-02T00:00:00.000Z',data});mountScannerLookup(document,{fixture:true,request:async(op,q)=>{if(op==='product.read')return env({productId:q.productId,variantId:q.variantId||null,sku:'000123',description:'Fictional product detail',retail:{amount:'12.50',currency:'USD',basis:'fixture'}});let candidates=op==='catalog.lookup'?(!q.kind||codeKinds.get(q.value)===q.kind?codes.get(q.value)||[]:[]):op==='catalog.name'?[a,b,c].filter(x=>x.name.toLowerCase().includes(q.q.toLowerCase())):[a,b,c].filter(x=>x.productId===q.productId&&x.variantId===(q.variantId||null));return env({complete:true,status:!candidates.length?'NO_MATCH':op==='catalog.name'?'CANDIDATES':op==='catalog.selection'?'VERIFIED_SELECTION':candidates.length===1?'EXACT_UNIQUE':'AMBIGUOUS',candidates});}});
 }
 {
 // Pure document intake preview. No provider, persistence, network, OCR or reconciliation.
