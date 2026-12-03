@@ -81,3 +81,25 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
  }
  return Object.freeze({buildProtectedReads,verifySourceReady:connectionCurrent});
 }
+
+// Existing Hobby Corner lightspeed-api service owns this internal composition.
+// This is not a route, deployment authorization, caller authentication, or a
+// credential transport to Tools. The consumer deployment is a separate fact
+// from the owner service, and independently current service review is required.
+const canonicalService=Object.freeze({projectId:'f7e91de7-43f6-472e-b4ca-46b0623f8e0e',environmentId:'c562fbb2-8431-4beb-834d-6938b3a2ad10',serviceId:'ed2adc5f-686b-4cc7-98d8-15e50b4efe95'});
+export function createCoreCanonicalFirstProductReadPorts({enabled=false,environment='test',service,consumerDeployment,verifyService,readConnection,review,readReviewedRelease,catalog,security,clock=Date.now}={}){
+ if(environment!=='test'||typeof enabled!=='boolean')throw TypeError('Isolated development only');
+ if(!enabled)return null;
+ if(!equal(service,canonicalService)||!equal(consumerDeployment,deploymentIds)||!fn(verifyService)||!fn(readConnection))throw TypeError('Exact canonical service and consumer review required');
+ const context=q=>({service:{...canonicalService},consumerDeployment:{...deploymentIds},operation:'product.read',reference:q.reference,domain:q.domain,scope:structuredClone(q.scope),target:structuredClone(q.target)});
+ const confirmConnection=async q=>{try{return await verifyService(context(q))===true}catch{return false}};
+ const openReadConnection=async q=>{
+  if(!await confirmConnection(q))throw unavailable();
+  // readConnection is owner-local. No caller receives the returned credential;
+  // the existing Core transport consumes it, fenced to the reviewed GET.
+  const conn=await readConnection(context(q));
+  if(!await confirmConnection(q))throw unavailable();
+  return conn;
+ };
+ return createCoreFirstProductReadPorts({enabled,environment,deployment:consumerDeployment,review,readReviewedRelease,openReadConnection,confirmConnection,catalog,security,clock});
+}
