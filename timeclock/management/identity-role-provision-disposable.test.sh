@@ -3,7 +3,12 @@
 set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test -n "${PG_CONTAINER:-}"
-test "$(docker inspect --format '{{.Config.Image}}' "$PG_CONTAINER")" = postgres:16
+case "$(docker inspect --format '{{.Config.Image}}' "$PG_CONTAINER")" in
+  postgres:16|postgres:18) ;;
+  *) echo 'Not an explicitly supported disposable PostgreSQL image'; exit 1;;
+esac
+major="$(docker exec -i "$PG_CONTAINER" psql -X -U hc_test -d hc_test -At -c 'SHOW server_version_num')"
+case "$major" in 16????|18????) ;; *) exit 1;; esac
 test "$#" = 1
 plan="$1"
 sql() { docker exec -i "$PG_CONTAINER" psql -X -U hc_test -d hc_test -v ON_ERROR_STOP=1 -At -c "$1"; }
