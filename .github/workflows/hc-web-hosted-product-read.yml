@@ -36,17 +36,17 @@ jobs:
           node-version: '22.16.0'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 779c3cb5c9a0fb2c413b0068453086d408345961
+          ref: 2cefcd997769e374cc60f52a08dbeac3cb413cb3
           path: .core-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: fc68f28f05d163767957381432fe79677f60818e
+          ref: 30150b040bfc5194829654f7072b8a608d7cca17
           path: .security-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: da140de53ba070d6cf6a294c9a5e4cca88eedc65
+          ref: 3d94af8f7e65a039921bb0807b8cb50785c9c82b
           path: .timeclock-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -54,18 +54,32 @@ jobs:
           ref: f5bdb315081c0f3a2689a398938a81ab75f5a097
           path: .catalog-source
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6a508507dc543f936875e47860458e7dd50fb734
+          path: .pm-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 064f931eb23adc4c55ac58481ef9fe5587211c0f
+          path: .scanner-source
+          persist-credentials: false
       - name: Install disposable test PG driver
         run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false --no-save pg@8.13.1
       - name: Verify exact owner revisions
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git -C .core-source rev-parse HEAD)" = 779c3cb5c9a0fb2c413b0068453086d408345961
-          test "$(git -C .security-source rev-parse HEAD)" = fc68f28f05d163767957381432fe79677f60818e
-          test "$(git -C .timeclock-source rev-parse HEAD)" = da140de53ba070d6cf6a294c9a5e4cca88eedc65
+          test "$(git -C .core-source rev-parse HEAD)" = 2cefcd997769e374cc60f52a08dbeac3cb413cb3
+          test "$(git -C .security-source rev-parse HEAD)" = 30150b040bfc5194829654f7072b8a608d7cca17
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 3d94af8f7e65a039921bb0807b8cb50785c9c82b
           test "$(git -C .catalog-source rev-parse HEAD)" = f5bdb315081c0f3a2689a398938a81ab75f5a097
-          test "$(git -C .core-source hash-object services/lightspeed/alphaHostedProductReads.mjs)" = 9ab07331c39c21214b0b23eac488d1ebd243cdac
+          test "$(git -C .core-source hash-object services/lightspeed/alphaHostedProductReads.mjs)" = 5051791853a7a70868f3d46bc85fb5388bfa7ff5
           test "$(git -C .security-source hash-object services/security/hcHostedBrowserSession.mjs)" = 49e715ecc22ad8fe90074988e571982c11ba786d
+          test "$(git -C .core-source hash-object services/lightspeed/alphaPrivateHost.mjs)" = 007d26967ae0ea6b6fced18524cbdec0e6798995
+          test "$(git -C .pm-source rev-parse HEAD)" = 6a508507dc543f936875e47860458e7dd50fb734
+          test "$(git -C .scanner-source rev-parse HEAD)" = 064f931eb23adc4c55ac58481ef9fe5587211c0f
           node --version
+          node --check shared-web/hosted-product-read-presentation.mjs
           node --check shared-web/hosted-product-read-process.mjs
           node --check shared-web/hosted-product-read-main.mjs
           bash -n shared-web/prepare-hosted-product-read.sh
