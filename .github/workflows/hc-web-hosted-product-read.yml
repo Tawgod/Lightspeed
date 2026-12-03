@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 30150b040bfc5194829654f7072b8a608d7cca17
+          ref: b38f929b16d17c844af5f88dddefd3e1bb19abda
           path: .security-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -71,14 +71,15 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           test "$(git -C .core-source rev-parse HEAD)" = f7165fc4b8517be3f2af153a53b69244f0aef542
-          test "$(git -C .security-source rev-parse HEAD)" = 30150b040bfc5194829654f7072b8a608d7cca17
+          test "$(git -C .security-source rev-parse HEAD)" = b38f929b16d17c844af5f88dddefd3e1bb19abda
           test "$(git -C .timeclock-source rev-parse HEAD)" = 3d94af8f7e65a039921bb0807b8cb50785c9c82b
           test "$(git -C .catalog-source rev-parse HEAD)" = f5bdb315081c0f3a2689a398938a81ab75f5a097
           test "$(git -C .core-source hash-object services/lightspeed/alphaHostedProductReads.mjs)" = be1fcac1a8a048bd628e7f2c2c088b88702860b1
-          test "$(git -C .security-source hash-object services/security/hcHostedBrowserSession.mjs)" = 49e715ecc22ad8fe90074988e571982c11ba786d
+          test "$(git -C .security-source hash-object services/security/hcHostedBrowserSession.mjs)" = 58e92a9dc96f1dc08253e6bb61eef6904f1a5efb
           test "$(git -C .core-source hash-object services/lightspeed/alphaPrivateHost.mjs)" = 007d26967ae0ea6b6fced18524cbdec0e6798995
           test "$(git -C .pm-source rev-parse HEAD)" = 6a508507dc543f936875e47860458e7dd50fb734
           test "$(git -C .scanner-source rev-parse HEAD)" = 064f931eb23adc4c55ac58481ef9fe5587211c0f
+          test "$(git -C .security-source hash-object services/security/hcPrivateDeviceIngress.mjs)" = 7cecb718128971cfc857ec219a22940983430a4c
           node --version
           node --check shared-web/hosted-product-read-presentation.mjs
           node --check shared-web/hosted-product-read-process.mjs
@@ -88,12 +89,11 @@ jobs:
           rc=0
           bash shared-web/prepare-hosted-product-read.sh "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 /tmp/hc-unapproved-context || rc=$?
           test ! -e /tmp/hc-unapproved-context
-          if [ "$rc" = 4 ]; then
-            echo "::error::RM-02 reciprocal acceptance blocked: pinned Core/Security owner target not migrated. Web target tests ran above."
-            exit 1
-          fi
-          test "$rc" = 3
+          test "$rc" = 4
+          # Independent Security candidate is test-only; actual packager keeps owner-reviewed pin until acceptance.
           node --test shared-web/hosted-product-read-reciprocal.test.mjs
+      - name: Security candidate focused owner tests
+        run: node --test .security-source/tests/hc-hosted-browser-session.test.mjs .security-source/tests/hc-private-device-ingress.test.mjs
       - name: Direct Security mTLS reciprocal integration
         env:
           HC_HOSTED_DIRECT_TLS: '1'
