@@ -33,14 +33,14 @@ jobs:
           node-version: 22
       - uses: actions/checkout@v4
         with:
-          ref: b18e20a2bf0ae006466adfd775dbdb166d82b8b6
+          ref: e534d6194836fff15eb7a966dbcad966488628da
           path: .timeclock-source
           persist-credentials: false
       - name: Verify exact isolated source pins
         run: |
           test "$(git rev-parse HEAD)" = c75da86185d238c032475c623121249be85313ce
-          test "$(git -C .timeclock-source rev-parse HEAD)" = b18e20a2bf0ae006466adfd775dbdb166d82b8b6
-          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-stage.mjs)" = b9eeadc37e1c251e4fa648295d5dc23d774ddeeb
+          test "$(git -C .timeclock-source rev-parse HEAD)" = e534d6194836fff15eb7a966dbcad966488628da
+          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-stage.mjs)" = 00e210b4d3f181075d45532182433d3443ba9df5
           test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-disposable.test.mjs)" = 0e21663a4c931dded1783450ba1aff21014bc909
           test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-provision.review.sql)" = b46e4f78962fb6605a71ada782f1a94a6068e782
           test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-provision-disposable.test.sh)" = bd41fa141805765585c555436b4e40c241912101
@@ -49,6 +49,8 @@ jobs:
           test "$(git -C .timeclock-source hash-object timeclock/management/historical-correction-stage.mjs)" = e89b6f7e5744a610b478a62fada45239c543be4d
           test "$(git -C .timeclock-source hash-object timeclock/management/historical-correction-stage.test.mjs)" = 3afb1353f2b9a448a0524b7d0687ac5a5d233787
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Corrected automatic clock-out stage on PG18
+        run: node --test .timeclock-source/timeclock/management/routine-punch-disposable.test.mjs
       - name: Flagged auto-closure historical correction regression
         run: node --test .timeclock-source/timeclock/management/historical-correction-stage.test.mjs
       - name: PG18 catalog compatibility
