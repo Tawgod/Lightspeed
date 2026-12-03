@@ -7,7 +7,7 @@ import multer from 'multer';
 import { importLegacyWorkbook } from './special-orders-import.js';
 import { registerSpecialOrderProductRoutes } from './routes/specialOrderProducts.js';
 import { completeReadyDiscordReport } from './special-orders-notification-lifecycle.mjs';
-import { fetchGwApprovedFormHtml, reviewGwSourceCandidates, gwSourceEntryKey } from './gw-form-source.mjs';
+import { fetchGwApprovedFormHtml, reviewGwSourceCandidates, gwSourceEntryKey, selectGwExistingSource } from './gw-form-source.mjs';
 export { orderSnoozeUntil, orderReviewState } from './special-orders-review.mjs';
 
 const { Pool } = pg;
@@ -1742,44 +1742,17 @@ export function createSpecialOrdersRouter({
           "SELECT * FROM preorder_products WHERE preorder_campaign_id=$1 AND external_entry_id=$2 FOR UPDATE",
           [campaign.id,key]
         );
-        let target=byExternal.rows[0]||null;
-
-        if(!target && desiredSku){
-          const bySku=await client.query(
-            "SELECT * FROM preorder_products WHERE preorder_campaign_id=$1 AND upper(coalesce(sku,''))=upper($2) FOR UPDATE",
-            [campaign.id,desiredSku]
-          );
-          if(bySku.rows[0]){
-            target=bySku.rows[0];
-            reconciled++;
-          }
-        }
+        const bySku=desiredSku?await client.query(
+          "SELECT * FROM preorder_products WHERE preorder_campaign_id=$1 AND upper(coalesce(sku,''))=upper($2) FOR UPDATE",
+          [campaign.id,desiredSku]
+        ):{rows:[]};
+        const resolution=selectGwExistingSource({key,sku:desiredSku,sourceName,externalRows:byExternal.rows,skuRows:bySku.rows});
+        const target=resolution.target;
+        if(resolution.reconciled)reconciled++;
 
         if(target){
-          let safeSku=desiredSku||target.sku||null;
-          let conflictRow=null;
-          if(desiredSku){
-            const duplicate=await client.query(
-              "SELECT id,item_description,external_entry_id FROM preorder_products WHERE preorder_campaign_id=$1 AND upper(coalesce(sku,''))=upper($2) AND id<>$3 LIMIT 1 FOR UPDATE",
-              [campaign.id,desiredSku,target.id]
-            );
-            conflictRow=duplicate.rows[0]||null;
-          }
-
-          const sameItem=conflictRow
-            ? String(conflictRow.item_description||'').trim().toLowerCase()===desiredName.toLowerCase()
-              || String(conflictRow.external_entry_id||'')===key
-            : false;
-
-          if(conflictRow && !sameItem){
-            safeSku=target.sku||null;
-            conflicts++;
-          }
-
+          const safeSku=desiredSku||target.sku||null;
           const reviewNotes=[...(item.reasons||[])];
-          if(conflictRow && !sameItem){
-            reviewNotes.push('Short code '+desiredSku+' already belongs to another row in this campaign; kept existing SKU and flagged for review');
-          }
 
           await client.query(
             "UPDATE preorder_products SET "+
@@ -1821,17 +1794,9 @@ export function createSpecialOrdersRouter({
           inserted++;
         }catch(error){
           if(error?.code!=='23505')throw error;
-          // A concurrent/legacy SKU collision should not abort the entire GW campaign refresh.
-          conflicts++;
-          const fallback=await client.query(
-            "SELECT id FROM preorder_products WHERE preorder_campaign_id=$1 AND (external_entry_id=$2 OR ($3::text IS NOT NULL AND upper(coalesce(sku,''))=upper($3))) ORDER BY id LIMIT 1",
-            [campaign.id,key,desiredSku]
-          );
-          if(!fallback.rows[0])throw error;
-          await client.query(
-            "UPDATE preorder_products SET gw_review_note=concat_ws('; ',NULLIF(gw_review_note,''),$2) WHERE id=$1",
-            [fallback.rows[0].id,'GW Sync & Scrape detected a duplicate short-code/external-entry collision; review this row']
-          );
+          // A unique-key violation aborts this PG transaction. Never pick another
+          // row or retry an uncertain write; let the outer handler roll back.
+          throw Object.assign(Error('GW stored product identity collision. Review and resolve before syncing again.'),{status:409});
         }
       }
 
