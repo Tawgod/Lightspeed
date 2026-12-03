@@ -230,9 +230,10 @@ export function createSplitSharedReadConsumer({ get } = {}) {
 // Feature-owned employee read review. Host supplies the approved same-session GET
 // adapter; no transport, credentials, permission decisions or Register effects.
 // Kept separate from the accepted fixture simulation and legacy production routes.
-export function mountSplitSharedReview({root,get}={}) {
+export function mountSplitSharedReview({root,get,disconnected=false}={}) {
   if(!root?.ownerDocument||typeof root.replaceChildren!=='function')throw new TypeError('Review root required.');
-  const consumer=createSplitSharedReadConsumer({get});
+  if(typeof disconnected!=='boolean'||(disconnected&&get!==undefined))throw new TypeError('Disconnected review cannot receive a data adapter.');
+  const consumer=disconnected?null:createSplitSharedReadConsumer({get});
   const doc=root.ownerDocument;
   const node=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const heading=node('h1','Split / Recall');
@@ -258,6 +259,29 @@ export function mountSplitSharedReview({root,get}={}) {
     const b=node('button',text);b.type='button';b.disabled=true;actions.append(b);
   }
   root.replaceChildren(heading,notice,form,status,suggestions,label('Customer',customer),customerLabel,label('Order',sale),credit,lines,combine,actions);
+  if(disconnected){
+    heading.textContent='Split / Recall / Partial Pickup';
+    notice.textContent='Employee and order connections are not enabled. No business records are loaded.';
+    notice.className='hc-split-notice';form.className='hc-split-toolbar';
+    suggestions.className='hc-split-panel';combine.className='hc-split-panel';lines.className='hc-split-lines';actions.className='hc-split-actions';
+    query.disabled=true;searchButton.disabled=true;
+    const empty=(select,text)=>{const o=node('option',text);o.value='';select.replaceChildren(o);select.disabled=true;};
+    empty(customer,'No customers loaded');empty(sale,'No orders loaded');empty(base,'No base order selected');
+    credit.textContent='Customer credit: unavailable';status.textContent='Search unavailable until an authorized connection is enabled.';suggestionStatus.textContent='No suggestions loaded.';combineSummary.textContent='No orders selected.';
+    const table=node('table'),head=node('thead'),header=node('tr'),body=node('tbody');
+    for(const title of ['Product / variant','Line ID','Order quantity','Fulfilled','Outstanding','Pickup quantity']){const th=node('th',title);th.scope='col';header.append(th);}
+    head.append(header);table.append(head,body);lines.append(node('h3','Order lines'),table,node('p','No order loaded.'));
+    const splitOnly=node('button','Split Only');splitOnly.type='button';splitOnly.disabled=true;actions.append(splitOnly);
+    const tools=node('div');tools.className='hc-split-panel';
+    const workflow=node('select');for(const [value,text] of [['review','Order review / Recall'],['pickup','Partial Pickup / Split'],['combine','Combine orders'],['credit','Deposit transfer']]){const o=node('option',text);o.value=value;workflow.append(o);}
+    const guidance=node('p');guidance.setAttribute('role','status');
+    const instructions={review:'Select the exact customer and order before recalling into Register.',pickup:'Choose only verified outstanding items being collected. The original order remains for uncollected items. Payment stays in Register.',combine:'Select only orders to combine and identify the base. Unselected orders remain unchanged.',credit:'Review the eligible deposit and proposed transfer amount. Credit is read-only until financial operations are enabled.'};
+    const update=()=>{guidance.textContent=instructions[workflow.value]||instructions.review;};workflow.value='review';workflow.addEventListener('change',update);update();
+    const amount=node('input');amount.type='text';amount.inputMode='decimal';amount.disabled=true;amount.placeholder='Not available';
+    tools.append(label('Workflow',workflow),guidance,label('Deposit transfer amount',amount));root.append(tools);
+    let closed=false;const unavailable=()=>undefined;
+    return Object.freeze({search:unavailable,selectCustomer:unavailable,selectOrder:unavailable,discoverSuggestions:unavailable,clear(){if(!closed){workflow.value='review';sort.value='asc';update();}},destroy(){if(!closed){closed=true;root.replaceChildren();}}});
+  }
   let generation=0, destroyed=false, searchResult=null, orderResult=null, selectedCustomer=null, combineIds=new Set(), baseId='', suggestionRun=0, suggested=[], suggestionBusy=false;
   const active=seq=>!destroyed&&seq===generation;
   const resetSelect=(select,text)=>{const o=node('option',text);o.value='';select.replaceChildren(o);select.value='';select.disabled=true;};
