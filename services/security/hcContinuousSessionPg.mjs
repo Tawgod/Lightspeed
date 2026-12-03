@@ -2,6 +2,7 @@
 // No DB opener, credential discovery, production schema or notification ingress.
 import {isDeepStrictEqual as equal} from 'node:util';
 import {randomUUID} from 'node:crypto';
+import {verifyHcSessionRuntimeRole} from './hcSessionRuntimeRole.mjs';
 const label=x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(x);
 const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x)&&BigInt(x)<=9223372036854775807n;
 const int=x=>Number.isSafeInteger(x)&&x>=0&&x<=Number.MAX_SAFE_INTEGER-86400000;
@@ -29,13 +30,41 @@ export async function initializeHcContinuousSessionPgFixture({pool,schema,tenant
 export function createHcContinuousSessionPg({pool,schema,tenant,environment,isCurrent,employmentNotifications}={}){
  if(environment!=='test'||!label(tenant)||typeof pool?.query!=='function'||typeof pool?.connect!=='function'||typeof isCurrent!=='function')throw TypeError('Isolated trusted pool required');
  if(employmentNotifications!==undefined&&(!plain(employmentNotifications)||typeof employmentNotifications.authorizeFence!=='function'||typeof employmentNotifications.verifyCommittedEvent!=='function'))throw TypeError('Trusted employment callbacks required');
- const t=tables(schema),within=s=>s?.tenant===tenant&&s.environment==='test',ready=async()=>await isCurrent()===true;
+ return createSessionPgEngine({pool,t:tables(schema),tenant,isCurrent,employmentNotifications});
+}
+// Operational runtime only: the same engine, not the fixture initializer or a
+// second policy/session store. No control-plane writer exposed to this role.
+const targetProject='c9c7d020-6fce-4b53-b308-8e7034c0b046';
+const targetEnvironment='7efa9be9-b138-4d1b-872e-9ebba461c5fe';
+const dbName=x=>typeof x==='string'&&/^[a-z_][a-z0-9_]{0,62}$/.test(x);
+export const hcSessionLockProtocol='hc.secure.session/1';
+export function createHcOperationalSessionPgRuntime({enabled=false,environment,deployment,tenant,pool,review,verifyTransport,verifyControlPlane,isCurrent}={}){
+ if(enabled!==true||environment!=='test')return null;
+ if(deployment?.projectId!==targetProject||deployment?.environmentId!==targetEnvironment||!label(tenant)||typeof pool?.connect!=='function'||![verifyTransport,verifyControlPlane,isCurrent].every(f=>typeof f==='function')||!exact(review,['database','role','schema','catalogDigest','tenant','lockProtocol'])||![review.database,review.role,review.schema].every(dbName)||review.schema.startsWith('hc_session_fixture_')||!key(review.catalogDigest)||review.tenant!==tenant||review.lockProtocol!==hcSessionLockProtocol)throw TypeError('Reviewed operational session role and shared lock required');
+ const target=Object.freeze({projectId:targetProject,environmentId:targetEnvironment}),approved=Object.freeze({...review});
+ const facts=Object.freeze({deployment:target,tenant,review:approved});
+ const current=async()=>await isCurrent()===true&&await verifyControlPlane(facts)===true;
+ // Verify actual role and transport on the exact checked-out connection used
+ // by each read or transaction; no unverified pool.query or cached success.
+ const connect=async()=>{const c=await pool.connect();try{
+  if(typeof c?.query!=='function'||typeof c?.release!=='function'||await verifyTransport(c,facts)!==true||!await verifyHcSessionRuntimeRole({enabled:true,environment,deployment:target,client:c,review:approved})||await verifyTransport(c,facts)!==true)throw Error('SESSION_ROLE_UNAVAILABLE');
+  return c;
+ }catch{if(typeof c?.release==='function')c.release(Error('Discard unverified session connection'));throw Error('SESSION_ROLE_UNAVAILABLE');}};
+ const checkedPool=Object.freeze({connect,async query(sql,args){const c=await connect();try{return await c.query(sql,args);}finally{c.release();}}});
+ const t=Object.fromEntries(['settings','state','revisions','sessions','employment_receipts'].map(x=>[x,'"'+approved.schema+'".'+x]));
+ const lockTenant=c=>c.query('SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0::bigint))',[hcSessionLockProtocol+':'+tenant]);
+ const {store,continuousSession}=createSessionPgEngine({pool:checkedPool,t,tenant,isCurrent:current,lockTenant});
+ const preflight=async()=>{try{if(!await current())return false;const c=await connect();try{return await current();}finally{c.release();}}catch{return false;}};
+ return Object.freeze({store,continuousSession,preflight});
+}
+function createSessionPgEngine({pool,t,tenant,isCurrent,employmentNotifications,lockTenant}){
+ const within=s=>s?.tenant===tenant&&s.environment==='test',ready=async()=>await isCurrent()===true;
  const requireCurrent=async()=>{if(!await ready())throw Error('STATE_UNAVAILABLE');};
  const one=async(c,sql,args)=>(await c.query(sql,args)).rows[0]??null;
  // Serialize all changes to a fixture tenant through the existing settings row.
  // This conservative lock is a correctness baseline, not a production scaling decision.
  async function tx(work){const c=await pool.connect();let begun=false,committing=false,discard=false;
-  try{await c.query('BEGIN');begun=true;const settings=await one(c,`SELECT version,idle_ms FROM ${t.settings} WHERE tenant=$1 FOR UPDATE`,[tenant]);if(!settings)throw Error('SETTINGS_UNAVAILABLE');
+  try{await c.query(lockTenant?'BEGIN ISOLATION LEVEL READ COMMITTED':'BEGIN');begun=true;if(lockTenant)await lockTenant(c);const settings=await one(c,`SELECT version,idle_ms FROM ${t.settings} WHERE tenant=$1${lockTenant?'':' FOR UPDATE'}`,[tenant]);if(!settings)throw Error('SETTINGS_UNAVAILABLE');
    const out=await work(c,{version:n(settings.version),idleMs:n(settings.idle_ms)});committing=true;await c.query('COMMIT');return out;
   }catch(e){if(committing){discard=true;throw Object.assign(Error('Commit acknowledgement uncertain'),{code:'SESSION_COMMIT_UNKNOWN'});}if(begun){try{await c.query('ROLLBACK');}catch{discard=true;}}throw e;}finally{c.release(discard?Error('Discard uncertain transaction connection'):undefined);}}
  const state=(c,e)=>one(c,`SELECT employee,version,status,generation,policy,employment_version,employment_hold,employment_fence::text,employment_expected::text FROM ${t.state} WHERE tenant=$1 AND employee=$2`,[tenant,e]);
