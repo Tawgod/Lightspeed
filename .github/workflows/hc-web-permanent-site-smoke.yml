@@ -1,0 +1,47 @@
+name: Shared Web permanent website live acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths: ['.github/workflows/hc-web-permanent-site-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify deployed upstream and permanent gateway
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          check() {
+            local origin="$1" label="$2"
+            curl -fsS --connect-timeout 5 --max-time 15 -D "$temp/headers" "$origin/HobbyCorner/" -o "$temp/body"
+            grep -F 'Tool Dashboard' "$temp/body" >/dev/null
+            grep -F '<link rel="canonical" href="https://timcorp-projects.com/HobbyCorner/">' "$temp/body" >/dev/null
+            grep -F 'No live data is displayed' "$temp/body" >/dev/null
+            grep -qi '^cache-control: no-store' "$temp/headers"
+            grep -qi '^content-security-policy:' "$temp/headers"
+            ! grep -qi '^set-cookie:' "$temp/headers"
+            curl -fsS --connect-timeout 5 --max-time 15 "$origin/HobbyCorner/employee/" | grep -F '<link rel="canonical" href="https://timcorp-projects.com/HobbyCorner/employee/">' >/dev/null
+            curl -fsS --connect-timeout 5 --max-time 15 "$origin/HobbyCorner/portal-assets/portal.css" | grep -F '.dashboard-links' >/dev/null
+            for route in private/session private/session/roster api/hc/v1/products/P tools/product-manager/ tools/split-recall/ timeclock/ admin/settings/ downloads/; do
+              test "$(curl -sS --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "$origin/HobbyCorner/$route")" = 503
+            done
+            test "$(curl -sS --head --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "$origin/HobbyCorner/")" = 200
+            echo "PASS_PERMANENT_SITE $label"
+          }
+          check https://hobby-corner-tools-web-development.up.railway.app upstream
+          check https://timcorp-gateway-git-preview-production.up.railway.app gateway
+          status="$(curl -sS --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' https://timcorp-projects.com/HobbyCorner/)"
+          if [[ "$status" = 200 ]]; then
+            check https://timcorp-projects.com canonical
+          elif [[ "$status" = 403 ]]; then
+            echo 'CANONICAL_EDGE_403: direct custom-domain verification unavailable from this runner; not a pass'
+          else
+            echo "CANONICAL_UNEXPECTED_STATUS=$status"
+            exit 1
+          fi
