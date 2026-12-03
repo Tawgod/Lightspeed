@@ -17,7 +17,6 @@ BASE_FILES = frozenset({
     "shared-ui/portal-launchers.mjs", "product-scanner/page-capture.js",
     "product-scanner/hc-wordmark.webp",
 })
-PREVIEW_HOST = "https://hc-january-portal-fixture-preview.up.railway.app/*"
 NATIVE_HOST = "https://*.retail.lightspeed.app/*"
 ALLOWED_SUFFIXES = {".js", ".mjs", ".html", ".css", ".json", ".png", ".webp", ".svg", ".ico"}
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -47,8 +46,8 @@ def collect(repo, plan):
     revision = plan["sourceRevision"]
     if not SHA.fullmatch(revision) or git(repo, "rev-parse", revision + "^{commit}").decode().strip() != revision:
         raise ValueError("Exact source commit required")
-    if plan.get("mode") != "fictional-only":
-        raise ValueError("Only the isolated fictional preview is supported by this builder")
+    if plan.get("mode") != "permanent-website-shell":
+        raise ValueError("Only the reviewed permanent-website shell is supported by this builder")
     files = plan["files"]
     if not isinstance(files, dict) or not BASE_FILES.issubset(files) or len(files) > 200:
         raise ValueError("Missing required package files or invalid inventory")
@@ -70,8 +69,17 @@ def collect(repo, plan):
         if path.endswith((".js", ".mjs", ".html", ".css", ".json", ".svg")):
             lower = data.lower()
             if any(s in lower for s in (b"lightspeed-api-production", b"timeclock-production",
-                                        b"special-orders-test-production", b"timcorp-projects.com")):
-                raise ValueError("Unapproved production destination: " + path)
+                                        b"special-orders-test-production", b"hc-january-portal-fixture-preview",
+                                        b"hobby-corner-tools-web-development.up.railway.app")):
+                raise ValueError("Unapproved service or preview destination: " + path)
+            if b"timcorp-projects.com" in lower:
+                # Only the reviewed local launcher declaration may carry the website
+                # origin. This is a static guard, not a substitute for code review.
+                approved = b"export const WEBSITE_BASE='https://timcorp-projects.com/HobbyCorner';"
+                if path != "shared-ui/portal-launchers.mjs" or approved not in data.splitlines() or lower.count(b"timcorp-projects.com") != 1:
+                    raise ValueError("Unapproved website destination: " + path)
+        if path == "shared-ui/portal-launchers.mjs" and b"export const WEBSITE_BASE='https://timcorp-projects.com/HobbyCorner';" not in data.splitlines():
+            raise ValueError("Permanent website launcher declaration required")
         payload[path] = data
     manifest = json.loads(payload["manifest.json"])
     version = manifest.get("version", "")
@@ -79,7 +87,7 @@ def collect(repo, plan):
         raise ValueError("Invalid Chrome version")
     if version != plan.get("version") or manifest.get("manifest_version") != 3:
         raise ValueError("Version or manifest mismatch")
-    if set(manifest.get("host_permissions", [])) != {PREVIEW_HOST, NATIVE_HOST}:
+    if set(manifest.get("host_permissions", [])) != {NATIVE_HOST}:
         raise ValueError("Unreviewed host permissions")
     if set(manifest.get("permissions", [])) != {"activeTab", "tabs", "scripting", "storage"}:
         raise ValueError("Unreviewed extension permissions")

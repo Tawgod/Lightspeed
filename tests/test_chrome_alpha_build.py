@@ -26,13 +26,14 @@ class ChromeBuildTest(unittest.TestCase):
         self.git("config", "user.email", "fixture@example.invalid")
         self.manifest = {
             "manifest_version": 3, "name": "Fictional builder test", "version": "0.4.0",
-            "host_permissions": [builder.NATIVE_HOST, builder.PREVIEW_HOST],
+            "host_permissions": [builder.NATIVE_HOST],
             "permissions": ["activeTab", "tabs", "scripting", "storage"],
             "action": {"default_popup": "alpha-popup.html"},
             "content_scripts": [{"matches": [builder.NATIVE_HOST], "js": ["alpha-context.js"], "run_at": "document_idle"}],
         }
         for path in builder.BASE_FILES:
             self.write(path, json.dumps(self.manifest) if path == "manifest.json" else "fictional placeholder")
+        self.write("shared-ui/portal-launchers.mjs", "export const WEBSITE_BASE='https://timcorp-projects.com/HobbyCorner';\n")
         self.write("legacy.js", "https://lightspeed-api-production.invalid")
         self.plan = self.commit_plan()
 
@@ -49,7 +50,7 @@ class ChromeBuildTest(unittest.TestCase):
         self.git("commit", "-qm", "synthetic revision")
         revision = self.git("rev-parse", "HEAD")
         files = set(builder.BASE_FILES if files is None else files)
-        return {"sourceRevision": revision, "mode": "fictional-only", "version": version,
+        return {"sourceRevision": revision, "mode": "permanent-website-shell", "version": version,
                 "files": {p: self.git("rev-parse", revision + ":extension/" + p) for p in files},
                 "reviewedBridgeFiles": sorted(files-builder.BASE_FILES), "integrations": ["settings"],
                 "excluded": ["legacy.js"], "releaseQueueRevision": "a"*40, "reviewRecord": "fictional-test-only",
@@ -107,6 +108,21 @@ class ChromeBuildTest(unittest.TestCase):
         plan = self.commit_plan(builder.BASE_FILES | {"bridge.js"})
         with self.assertRaises(ValueError):
             builder.collect(self.repo, plan)
+
+
+    def test_permanent_launcher_and_obsolete_preview_fail_closed(self):
+        with self.assertRaises(ValueError):
+            builder.collect(self.repo, {**self.plan, "mode": "fictional-only"})
+        for url in ("https://hc-january-portal-fixture-preview.up.railway.app/HobbyCorner/",
+                    "https://timcorp-projects.com/OtherProject/",
+                    "https://hobby-corner-tools-web-development.up.railway.app/HobbyCorner/"):
+            self.write("alpha-popup.mjs", url)
+            with self.assertRaises(ValueError):
+                builder.collect(self.repo, self.commit_plan())
+        self.write("alpha-popup.mjs", "fictional placeholder")
+        self.write("shared-ui/portal-launchers.mjs", "export const WEBSITE_BASE='https://timcorp-projects.com/HobbyCorner/extra';")
+        with self.assertRaises(ValueError):
+            builder.collect(self.repo, self.commit_plan())
 
 
 if __name__ == "__main__":
