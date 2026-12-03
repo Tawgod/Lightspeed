@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: b38f929b16d17c844af5f88dddefd3e1bb19abda
+          ref: 1e82ad18cceabe55e060c3027567ed2262bae51f
           path: .security-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -71,7 +71,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           test "$(git -C .core-source rev-parse HEAD)" = f7165fc4b8517be3f2af153a53b69244f0aef542
-          test "$(git -C .security-source rev-parse HEAD)" = b38f929b16d17c844af5f88dddefd3e1bb19abda
+          test "$(git -C .security-source rev-parse HEAD)" = 1e82ad18cceabe55e060c3027567ed2262bae51f
           test "$(git -C .timeclock-source rev-parse HEAD)" = 3d94af8f7e65a039921bb0807b8cb50785c9c82b
           test "$(git -C .catalog-source rev-parse HEAD)" = f5bdb315081c0f3a2689a398938a81ab75f5a097
           test "$(git -C .core-source hash-object services/lightspeed/alphaHostedProductReads.mjs)" = be1fcac1a8a048bd628e7f2c2c088b88702860b1
@@ -93,7 +93,9 @@ jobs:
           # Independent Security candidate is test-only; actual packager rejects its unreviewed checkout pin.
           node --test shared-web/hosted-product-read-reciprocal.test.mjs
       - name: Security candidate focused owner tests
-        run: node --test .security-source/tests/hc-hosted-browser-session.test.mjs .security-source/tests/hc-private-device-ingress.test.mjs
+        run: |
+          ln -s ../.core-source .security-source/.core-source
+          node --test .security-source/tests/hc-hosted-browser-session.test.mjs .security-source/tests/hc-private-device-ingress.test.mjs
       - name: Direct Security mTLS reciprocal integration
         env:
           HC_HOSTED_DIRECT_TLS: '1'
