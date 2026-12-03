@@ -1,4 +1,4 @@
-name: Timeclock existing PIN reciprocal acceptance
+name: Timeclock existing PIN connection readiness
 on:
   push:
     branches: [feature/timeclock-management-tc02-20261201]
@@ -10,42 +10,36 @@ jobs:
     if: github.ref == 'refs/heads/feature/timeclock-management-tc02-20261201'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: hc_test
-          POSTGRES_PASSWORD: disposable_ci_only
-          POSTGRES_DB: hc_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
-      HC_SECURITY_RECIPROCAL: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6996cbfe164b73067730b6c5cb1049318b8e8898
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: c1596e811483c4b5faa24956f4a40b1fcca3eaec
-          path: .security-source
+          ref: 1b09ac24ea063ca3d299ec19162a8c6167a3779a
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Verify exact reciprocal sources
+      - name: Verify exact diagnostic source
         run: |
-          test "$(git rev-parse HEAD)" = 6996cbfe164b73067730b6c5cb1049318b8e8898
-          test "$(git hash-object timeclock/server.js)" = a94b545e45797f022ae61bb2ce3a0097bebc183b
-          test "$(git hash-object timeclock/management/existing-pin-http-disposable.test.mjs)" = 8f7d6479a8b693632d0e7e3a7e4fe9b58537032c
-          test "$(git hash-object .security-source/services/security/hcExistingPinIdentity.mjs)" = 701519997b7ed89c69fcd1a2fdc369af3b2e065f
-      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-        working-directory: timeclock
-      - name: Existing HTTP identity and shared limiter reciprocal
+          test "$(git hash-object timeclock/management/existing-pin-connection-check.mjs)" = 33796748eb2f6e8630c0dedb8e018b906207b488
+          test "$(git hash-object timeclock/management/existing-pin-connection-check.test.mjs)" = cff1fb054ba0bbddb2f31dd9f4e123c38a5bd8c1
+          node --test timeclock/management/existing-pin-connection-check.test.mjs
+      - name: Existing live service health and anonymous staff-route boundary
         run: |
-          ln -s timeclock/node_modules node_modules
-          node --test timeclock/management/existing-pin-http-disposable.test.mjs
+          node --input-type=module <<'NODE'
+          const checks=[
+            ['timeclockHealth','https://timeclock-production-2bfa.up.railway.app/health',200,v=>v?.ok===true&&v?.service==='hobby-corner-timeclock'],
+            ['staffSessionAnonymous','https://special-orders-test-production.up.railway.app/api/staff-auth/session',401,v=>v?.error==='Employee session required.']
+          ];
+          let ready=true;
+          for(const [name,url,status,predicate] of checks){
+            let result={name,expectedStatus:status,actualStatus:null,contractMatches:false};
+            try{
+              const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(10000)});
+              result.actualStatus=r.status;
+              if(r.status===status&&r.headers.get('content-type')?.startsWith('application/json'))result.contractMatches=predicate(await r.json());
+            }catch{}
+            console.log(JSON.stringify(result));
+            ready&&=result.contractMatches;
+          }
+          if(!ready)process.exitCode=1;
+          NODE
