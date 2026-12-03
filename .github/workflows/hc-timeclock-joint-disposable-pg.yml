@@ -17,19 +17,31 @@ jobs:
           POSTGRES_USER: hc_test
           POSTGRES_PASSWORD: disposable_ci_only
           POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ac74ea7763bdbbada412ffc9c62eb215f5c37a42
+          ref: c75da86185d238c032475c623121249be85313ce
           persist-credentials: false
-      - name: Verify exact review and test pins
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/checkout@v4
+        with:
+          ref: c8af187e9f5ba1f4514645a2c770240c68913cae
+          path: .timeclock-source
+          persist-credentials: false
+      - name: Verify exact isolated source pins
         run: |
-          test "$(git rev-parse HEAD)" = ac74ea7763bdbbada412ffc9c62eb215f5c37a42
-          test "$(git hash-object timeclock/management/identity-role-provision.review.sql)" = b46e4f78962fb6605a71ada782f1a94a6068e782
-          test "$(git hash-object timeclock/management/identity-role-provision-disposable.test.sh)" = 529405d1dfac254b775266092ae6325f62c6a0f7
-      - name: Disposable guarded DDL acceptance
-        env:
-          PG_CONTAINER: ${{ job.services.postgres.id }}
-        run: bash timeclock/management/identity-role-provision-disposable.test.sh timeclock/management/identity-role-provision.review.sql
+          test "$(git rev-parse HEAD)" = c75da86185d238c032475c623121249be85313ce
+          test "$(git -C .timeclock-source rev-parse HEAD)" = c8af187e9f5ba1f4514645a2c770240c68913cae
+          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-stage.mjs)" = 6eabb1aa968358b55ac3052b9be87348dc6866f9
+          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-disposable.test.mjs)" = 7c7596ea245b7ea62ea17fdb61b15267225545ac
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Routine clock-in and clock-out transaction staging
+        run: node --test .timeclock-source/timeclock/management/routine-punch-disposable.test.mjs
