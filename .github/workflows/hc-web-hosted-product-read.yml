@@ -84,9 +84,16 @@ jobs:
           node --check shared-web/hosted-product-read-process.mjs
           node --check shared-web/hosted-product-read-main.mjs
           bash -n shared-web/prepare-hosted-product-read.sh
-          if bash shared-web/prepare-hosted-product-read.sh "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 /tmp/hc-unapproved-context; then exit 1; else test "$?" = 3; fi
+          node --test shared-web/hosted-product-read-entry.test.mjs
+          rc=0
+          bash shared-web/prepare-hosted-product-read.sh "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 /tmp/hc-unapproved-context || rc=$?
           test ! -e /tmp/hc-unapproved-context
-          node --test shared-web/hosted-product-read-entry.test.mjs shared-web/hosted-product-read-reciprocal.test.mjs
+          if [ "$rc" = 4 ]; then
+            echo "::error::RM-02 reciprocal acceptance blocked: pinned Core/Security owner target not migrated. Web target tests ran above."
+            exit 1
+          fi
+          test "$rc" = 3
+          node --test shared-web/hosted-product-read-reciprocal.test.mjs
       - name: Install isolated Chromium
         run: |
           python3 -m venv /tmp/hc-hosted-browser
