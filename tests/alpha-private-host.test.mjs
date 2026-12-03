@@ -2,7 +2,7 @@
 // Fictional reviewed source only. No real credentials, employee, actual vendor, listener deployment or browser claim.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {request} from 'node:http';
+import {request,createServer} from 'node:http';
 import {startDevelopmentPinFixture} from '../.timeclock-source/timeclock/management/development-pin-fixture.mjs';
 import {startHcTimeclockDevelopmentSession} from '../.security-source/tests/fixtures/hcTimeclockDevelopmentSession.mjs';
 import {createHcPrivateDevelopmentBrowserSession} from '../.security-source/tests/fixtures/hcPrivateDevelopmentBrowserSession.mjs';
@@ -141,7 +141,7 @@ test('CR-05 bounded reviewed product port through existing PIN/session, Security
  // RM-02: reject retired, mixed and arbitrary target pairs before any owner
  // callback or provider connection can run. Retired IDs are negative test data.
  const retired={projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046',environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'};
- let commissioningChecks=0;
+ let commissioningChecks=0,transportBuilds=0;
  for(const badDeployment of [retired,{...deployment,projectId:retired.projectId},{...deployment,environmentId:retired.environmentId},{...deployment,projectId:'unknown'},{...deployment,environmentId:'unknown'}]){
   assert.throws(()=>createCoreFirstProductReadPorts({...config,deployment:badDeployment}),/Exact owner release/);
   await assert.rejects(startCoreHostedProductReads({enabled:true,deployment:badDeployment,releaseOperations:['product.read'],verifyCommissioning:()=>{commissioningChecks++;return true},admitHost:()=>null,buildSession:()=>{throw Error('no session')},buildProtectedReads:()=>{throw Error('no reads')},admitTool:()=>false,renderTool:()=>{}}),/Exact private release configuration/);
@@ -154,6 +154,7 @@ test('CR-05 bounded reviewed product port through existing PIN/session, Security
  assert.equal(await ports.verifySourceReady(),true);
  const origin='https://private.example.invalid',policies={'91001':assigned({products:role(false,kinds),scanner:role(false,kinds)})};
  const host=await startCoreHostedProductReads({enabled:true,deployment,origin,basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',listenHost:'127.0.0.1',releaseOperations:['product.read'],verifyCommissioning:ports.verifySourceReady,
+  createTransportServer:handler=>{transportBuilds++;return createServer(handler)}, // isolated HTTP fixture only
   // These are fictional device labels ONLY; actual ingress must be supplied by Security.
   admitHost:req=>['store-fixture','home-fixture'].includes(req.headers['x-test-device'])?{site:'store',device:req.headers['x-test-device'],generation:'g1'}:null,
   buildSession:async({verifyContext,verifyHostAdmission})=>{fixture=await startHcTimeclockDevelopmentSession({enabled:true,environment:'test',startIdentityFixture:startDevelopmentPinFixture,assignedPolicies:policies,verifyContext,admitLogin:()=>true});return {session:fixture.session,browserSession:createHcPrivateDevelopmentBrowserSession({enabled:true,environment:'test',privateOrigin:origin,verifyHostAdmission,session:fixture.session,profiles:fixture.profiles}),close:fixture.close}},
@@ -179,5 +180,6 @@ test('CR-05 bounded reviewed product port through existing PIN/session, Security
  assert.equal((await call(product+'/products/P?variantId=',{cookie,method:'POST'})).status,405);assert.equal(reads,2);
  withdrawAfter=true;assert.notEqual((await call(product+'/products/P?variantId=',{cookie})).status,200);assert.equal(reads,3);
  assert.equal(await ports.verifySourceReady(),false);assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,403);assert.equal(reads,3);assert.equal(opens,1);
- t.diagnostic('CR05 fictional only: exact egress, '+JSON.stringify({opens,reads,metrics:fixture.metrics()}));
+ assert.equal(transportBuilds,1);
+ t.diagnostic('CR05 fictional only: exact egress, '+JSON.stringify({opens,reads,transportBuilds,metrics:fixture.metrics()}));
 });
