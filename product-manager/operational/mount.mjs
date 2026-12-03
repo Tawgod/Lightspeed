@@ -59,3 +59,24 @@ export function mountProductManager({root,get,onSessionInvalidated,buildLabelPri
   return Object.freeze({dispose:close});
  }catch(e){close();throw e;}
 }
+
+// Explicit data-free public presentation. Not an authenticated mount or a
+// fallback from failure. Host must dispose and perform independent admission
+// before mounting the protected workspace. No connection configuration here.
+export function mountProductManagerShell(options={}){
+ if(!options||Object.getPrototypeOf(options)!==Object.prototype||Reflect.ownKeys(options).length!==1||!Object.hasOwn(Object.getOwnPropertyDescriptor(options,'root')??{},'value'))throw Error('DATA_FREE_SHELL_REQUIRED');
+ const {root}=options;
+ if(!root||typeof root.querySelector!=='function'||typeof root.replaceChildren!=='function')throw Error('SHELL_ROOT_REQUIRED');
+ if(mountedRoots.has(root))throw Error('PRODUCT_MANAGER_ALREADY_MOUNTED');
+ mountedRoots.add(root);let view,closed=false;
+ const close=()=>{if(closed)return;closed=true;try{view?.dispose();}finally{mountedRoots.delete(root);root.replaceChildren();}};
+ try{
+  root.innerHTML=pageBody;
+  const doc=root.ownerDocument,notice=doc.createElement('section');notice.className='hc-pm-shell-notice';notice.setAttribute?.('role','status');
+  notice.textContent='Product Manager — application shell. Employee authentication and live catalog connection are not enabled. No simulated or actual product records are loaded. You can configure the table layout; search, editing, creation and printing require the shared services.';
+  // Root is an exclusive owner container; no external HTML or user data.
+  const top=root.querySelector('.hc-pm');if(typeof top?.prepend!=='function')throw Error('SHELL_ROOT_REQUIRED');top.prepend(notice);
+  view=bindCoreAlphaView(root,null,{extended:true,workspace:createWorkspace(),disconnected:true});
+  return Object.freeze({dispose:close});
+ }catch(e){close();throw e;}
+}
