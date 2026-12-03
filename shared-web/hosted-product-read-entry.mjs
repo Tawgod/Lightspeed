@@ -1,7 +1,7 @@
 // Web lifecycle composition for the exact Core hosted launcher and Security owner.
 // No listener, credentials discovery, fixture fallback, migration or permission issuer.
-const projectId='c9c7d020-6fce-4b53-b308-8e7034c0b046';
-const environmentId='7efa9be9-b138-4d1b-872e-9ebba461c5fe';
+const projectId='bb6eb74e-5990-44d0-abb5-d65ed89e4154';
+const environmentId='64f32196-52c6-4f42-a299-406e181adde8';
 const productOps=new Set(['catalog.lookup','catalog.name','catalog.selection','product.read']);
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const fn=x=>typeof x==='function';
