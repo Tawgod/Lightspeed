@@ -9,7 +9,8 @@ const target=Object.freeze({project:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',envir
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const head={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive, nosnippet','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
 const styles=sharedPortalStylesheet+'\n.dashboard-links{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}.dashboard-links .card{display:flex;flex-direction:column;gap:8px}.dashboard-links .card button{width:100%;text-align:left}.status-pill{font-size:12px;color:#596c80}.dashboard-nav a[aria-current=page]{font-weight:bold}.dashboard-links h2{margin:0}.metric strong{font-size:20px}.dashboard-nav{display:block}.dashboard-nav a{display:block}';
-export function createCommissioningDashboard({basePath='/HobbyCorner'}={}){
+export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime=null}={}){
+ if(pinRuntime!==null&&(basePath!==intendedBase||typeof pinRuntime.handle!=='function'||typeof pinRuntime.close!=='function'))throw TypeError('Reviewed PIN runtime required');
  if(!['','/HobbyCorner'].includes(basePath))throw TypeError('Exact dashboard base path required');
  const url=p=>basePath+p;
  const canonical=p=>intendedOrigin+intendedBase+p;
@@ -21,7 +22,7 @@ export function createCommissioningDashboard({basePath='/HobbyCorner'}={}){
  const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"></head><body>'+header+'<div class="layout">'+navigation(active)+'<main><h1>'+title+'</h1>'+notice+body+'</main></div></body></html>';
  const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p><section class="dashboard-grid"><article class="panel"><h2>Operational status</h2><div class="panel-body"><p>Employee sign-in: unavailable</p><p>Product and inventory connection: unavailable</p><p>Order and receiving connection: unavailable</p></div></article><article class="panel"><h2>Store activity</h2><div class="panel-body"><p>Order counts, inventory totals and employee activity will appear only after their authorized services are connected.</p></div></article></section>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g))+'</div></section>').join(''));
  const employee=page('/employee/','Employee Home','<p class="intro">Employee services are separate from the store tool dashboard.</p><div class="dashboard-links">'+cards(routes.filter(r=>r.group==='Employee'&&r.id!=='employee'))+'</div>');
- return createServer((req,res)=>{
+ const publicHandler=(req,res)=>{
   const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...head,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body)};
   const path=req.url;
   if(typeof path!=='string'||path.length>2048||!path.startsWith('/')||/[?#%\\\x00-\x20\x7f]/.test(path)||path.includes('//')||path.split('/').some(x=>x==='.'||x==='..'))return send(404,'Not found');
@@ -37,7 +38,11 @@ export function createCommissioningDashboard({basePath='/HobbyCorner'}={}){
   const relative=path.slice(basePath.length);
   if(/^\/(?:private|api|tools|admin|downloads|employee)\//.test(relative)||routes.some(r=>r.path===relative))return send(503,'Shared service not enabled');
   return send(404,'Not found');
+ };
+ const server=createServer(async(req,res)=>{
+  try{if(pinRuntime&&await pinRuntime.handle(req,res))return;publicHandler(req,res)}catch{if(!res.headersSent){res.writeHead(503,{'Cache-Control':'no-store','Content-Type':'text/plain; charset=utf-8'});res.end('Shared service unavailable')}else res.destroy()}
  });
+ return server;
 }
 export function startCommissioningDashboard(environment=process.env){
  if(environment.RAILWAY_PROJECT_ID!==target.project||environment.RAILWAY_ENVIRONMENT_ID!==target.environment||environment.HC_PRIVATE_PRODUCT_READ_ENABLED!=='false')throw Error('Exact Tools dashboard-only deployment required');
