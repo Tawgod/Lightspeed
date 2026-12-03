@@ -1,4 +1,4 @@
-name: Timeclock joint disposable PG acceptance
+name: Timeclock permanent website acceptance
 on:
   push:
     branches: [feature/timeclock-management-tc02-20261201]
@@ -10,35 +10,17 @@ jobs:
     if: github.ref == 'refs/heads/feature/timeclock-management-tc02-20261201'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: hc_test
-          POSTGRES_PASSWORD: disposable_ci_only
-          POSTGRES_DB: hc_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7444f3ff4a9e4b0de051780388721eb2759be1d8
+          ref: bc92144def1d313e7391c0ceadddbca470f300cc
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Verify exact source pins
+      - name: Verify exact public smoke source
         run: |
-          test "$(git rev-parse HEAD)" = 7444f3ff4a9e4b0de051780388721eb2759be1d8
-          test "$(git hash-object timeclock/server.js)" = a94b545e45797f022ae61bb2ce3a0097bebc183b
-          test "$(git hash-object timeclock/management/existing-pin-http-disposable.test.mjs)" = ed56e5db242de16e05b2b71b1a928593ec41e795
-      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-        working-directory: timeclock
-      - name: Existing assigned PIN and durable staff login
-        run: |
-          ln -s timeclock/node_modules node_modules
-          node --test timeclock/management/existing-pin-http-disposable.test.mjs
+          test "$(git rev-parse HEAD)" = bc92144def1d313e7391c0ceadddbca470f300cc
+          test "$(git hash-object timeclock/management/permanent-website-smoke.test.mjs)" = 3164136eb992f06213898547d8fb26dffa335ca5
+      - name: Public site and protected Timeclock path acceptance
+        run: node --test timeclock/management/permanent-website-smoke.test.mjs
