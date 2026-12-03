@@ -7,7 +7,7 @@ if [ "$#" != 3 ]; then echo "usage: bash shared-web/prepare-hosted-product-read.
 web="$1"; ports="$2"; out="$3"
 [[ "$web" =~ ^[a-f0-9]{40}$ && "$ports" =~ ^[a-f0-9]{40}$ ]] || { echo 'Exact reviewed revisions required' >&2; exit 2; }
 [[ ! -e "$out" ]] || { echo 'Output must not exist' >&2; exit 2; }
-core=dfb78e6f30331819b003bc0b1c3fa73cb5a87f3d
+core=f7165fc4b8517be3f2af153a53b69244f0aef542
 security=30150b040bfc5194829654f7072b8a608d7cca17
 catalog=f5bdb315081c0f3a2689a398938a81ab75f5a097
 pm=6a508507dc543f936875e47860458e7dd50fb734
