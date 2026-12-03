@@ -34,18 +34,18 @@ const c5Rows=[
  {id:'C1',first_name:'Sam',last_name:'Example',email:'one@example.invalid',mobile:'(319) 555-0101',notes:'private'},
  {id:'C2',first_name:'Sam',last_name:'Example',email:'two@example.invalid',phone:'319-555-0102'}
 ];
-function c5Setup({query='Sam Ex',limit=20,field='name',rows=c5Rows,complete=true,detail=null,patch={},receiptPatch={},allow=true}={}){
+function c5Setup({query='Sam Ex',limit=20,field='name',rows=c5Rows,complete=true,detail=null,patch={},receiptPatch={},allow=true,clockOnResolve,clockOnAuthorize}={}){
  const auth={binding:'c5-request',scope},operation=detail?'customer.read':'customer.search',input=detail?{id:detail}:{q:query,limit},raw=detail?{data:rows[0]}:rows;
  const canonical={C1:'0001',C2:'0002'},provider={ '0001':'C1','0002':'C2' };
  const retrieval={operation,input,providerInput:detail?{id:provider[detail]}:input,scope,binding:auth.binding,rawDigest:hash(raw),attemptedPathDigests:['fictional-path-digest'],retrievedAt:observedAt,...receiptPatch};
  let proof={verified:true,operation,input,scope,binding:auth.binding,searchField:detail?null:field,rawDigest:hash(raw),retrievalDigest:hash(retrieval),sourceRevision:'fixture-source-v1',observedAt,complete,...patch};
- let mapping={...provider},time=now,calls=0;
+ let mapping={...provider},time=now,calls=0,resolves=0;
  const domain=createJanuaryCustomerSearchDomain({fingerprint:hash,clock:()=>time,
  readRetrievalReceipt:async()=>retrieval,
  readSourceProof:async()=>proof,
  readMapping:async q=>({verified:true,scope,canonicalId:q.canonicalId,providerId:mapping[q.canonicalId]}),
- resolveCanonical:async q=>({verified:true,scope,type:'customer',providerId:q.providerId,canonicalId:canonical[q.providerId]}),
- authorizeProjection:async q=>{calls++;assert.equal(q.operation,operation);assert.equal(q.verified,true);return allow}});
+ resolveCanonical:async q=>{resolves++;if(clockOnResolve)time=clockOnResolve(time,resolves);return {verified:true,scope,type:'customer',providerId:q.providerId,canonicalId:canonical[q.providerId]}},
+ authorizeProjection:async q=>{calls++;assert.equal(q.operation,operation);assert.equal(q.verified,true);if(clockOnAuthorize)time=clockOnAuthorize(time);return allow}});
  const run=()=>domain.admissions[operation]({operation,input,authority:auth,raw});
  const fence=r=>{const {verified,...projection}=r;return domain.confirmDisclosure({operation,input,authority:auth,projection})};
  return {domain,run,fence,proof:p=>{proof=p===null?null:{...proof,...p}},mapping:(id,v)=>{mapping[id]=v},advance:()=>{time+=300001},calls:()=>calls,auth,input,operation};
@@ -62,6 +62,22 @@ test('C5 current independent proof withdrawal/revision change/expiry rejects fin
 test('C5 exact customer detail is explicit selection, separate grant and mapping',async()=>{const f=c5Setup({detail:'0002',rows:[c5Rows[1]]}),m=await f.domain.mappings['customer.read']({operation:'customer.read',canonicalId:'0002',authority:f.auth});assert.equal(m.providerId,'C2');const r=await f.run();assert.deepEqual(r.data,{customerId:'0002',name:'Sam Example'});assert.equal(await f.fence(r),true);await assert.rejects(c5Setup({detail:'0002',rows:[c5Rows[0]]}).run());await assert.rejects(c5Setup({detail:'0002',rows:[c5Rows[1]],allow:false}).run())});
 test('C5 whole projection authorization refusal and final altered candidate denied',async()=>{const d=c5Setup({allow:false});await assert.rejects(d.run());assert.equal(d.calls(),1);const f=c5Setup(),r=await f.run();assert.equal(await f.fence({...r,data:[{customerId:'0002',name:'Other'}]}),false);assert.equal(f.calls(),1)});
 test('C5 closed domain cannot be reused across requests',async()=>{const f=c5Setup();f.domain.close();await assert.rejects(f.run());const g=c5Setup(),r=await g.run();assert.equal(await g.fence(r),true);await assert.rejects(g.run())});
+
+// C5 freshness is checked at completion, not only at the start of a read.
+test('C5 expiry during mapping or projection authorization denies admission',async()=>{
+ const expired=()=>Date.parse(observedAt)+300001;
+ const mapping=c5Setup({clockOnResolve:expired});await assert.rejects(mapping.run());assert.equal(mapping.calls(),0);
+ const authorization=c5Setup({clockOnAuthorize:expired});await assert.rejects(authorization.run());assert.equal(authorization.calls(),1);
+ const empty=c5Setup({rows:[],clockOnAuthorize:expired});await assert.rejects(empty.run());assert.equal(empty.calls(),1);
+});
+test('C5 expiry during final mapping denies disclosure and closes domain',async()=>{
+ const f=c5Setup({detail:'0001',clockOnResolve:(time,calls)=>calls===2?Date.parse(observedAt)+300001:time});
+ const r=await f.run();assert.equal(r.verified,true);assert.equal(await f.fence(r),false);assert.equal(await f.fence(r),false);assert.equal(f.calls(),1);
+});
+test('C5 exact freshness boundary is allowed and clock before retrieval is denied',async()=>{
+ const f=c5Setup({clockOnResolve:()=>Date.parse(observedAt)+300000}),r=await f.run();assert.equal(r.verified,true);assert.equal(await f.fence(r),true);
+ const rollback=c5Setup({clockOnResolve:()=>Date.parse(observedAt)-1});await assert.rejects(rollback.run());assert.equal(rollback.calls(),0);
+});
 
 const {createJanuaryCustomerSourceProof}=await import('../services/lightspeed/januaryOrderEvidence.js');
 test('C5 reviewed source proof joins independent record to actual retrieval only',async()=>{
