@@ -7,8 +7,8 @@ if [ "$#" != 3 ]; then echo "usage: bash shared-web/prepare-hosted-product-read.
 web="$1"; ports="$2"; out="$3"
 [[ "$web" =~ ^[a-f0-9]{40}$ && "$ports" =~ ^[a-f0-9]{40}$ ]] || { echo 'Exact reviewed revisions required' >&2; exit 2; }
 [[ ! -e "$out" ]] || { echo 'Output must not exist' >&2; exit 2; }
-core=f7165fc4b8517be3f2af153a53b69244f0aef542
-security=30150b040bfc5194829654f7072b8a608d7cca17
+core=ffc0e422ce1aae6071e038aaa78b400eeb246a8f
+security=ca5af026895c954c14e01bec537829f4ca7c9aea
 catalog=f5bdb315081c0f3a2689a398938a81ab75f5a097
 pm=6a508507dc543f936875e47860458e7dd50fb734
 check(){ [[ "$(git -C "$1" rev-parse HEAD)" = "$2" ]] || { echo "Pinned checkout mismatch: $1" >&2; exit 2; }; }
@@ -35,7 +35,7 @@ for p in package.json package-lock.json; do git cat-file -e "$web:$cfg/$p" || { 
 temp="$(mktemp -d "${out}.tmp.XXXXXXXX")"
 trap 'rm -rf -- "$temp"' EXIT
 mkdir -p "$temp/runtime/.core-source" "$temp/runtime/.security-source" "$temp/runtime/.catalog-source" "$temp/runtime/.pm-source"
-git archive "$web" shared-web/hosted-product-read-entry.mjs shared-web/hosted-product-read-process.mjs shared-web/hosted-product-read-main.mjs shared-web/hosted-product-read-presentation.mjs "$cfg/ports.mjs" "$cfg/package.json" "$cfg/package-lock.json" | tar -x -C "$temp/runtime"
+git archive "$web" shared-web/hosted-product-read-entry.mjs shared-web/hosted-product-read-process.mjs shared-web/hosted-product-read-main.mjs shared-web/hosted-product-read-presentation.mjs shared-web/tool-session-client.mjs "$cfg/ports.mjs" "$cfg/package.json" "$cfg/package-lock.json" | tar -x -C "$temp/runtime"
 git -C .core-source archive "$core" package.json services/lightspeed routes/alphaSharedReads.js | tar -x -C "$temp/runtime/.core-source"
 git -C .security-source archive "$security" services/security | tar -x -C "$temp/runtime/.security-source"
 git -C .catalog-source archive "$catalog" package.json services/lightspeed | tar -x -C "$temp/runtime/.catalog-source"
