@@ -55,7 +55,7 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
     confirmDisclosure:async q=>current()&&q?.operation==='product.read'&&targetMatches(q.input)&&equal(q.authority?.scope,scope)&&allowedProjection(q.projection)&&await guard.confirmDisclosure(q)===true&&current()
    });
   }});
-  const authority=security.createHcInstoreProductAuthority({enabled:true,session,requestBound:true,sessionPermissions:true,toolScopedPermissions:true,
+  const authority=security.createHcInstoreProductAuthority({enabled:true,session,requestBound:true,sessionPermissions:true,toolScopedPermissions:true,specialOrdersSearch:true,
    resolveTool:(req,op)=>resolveTool(req,op)==='products'?'products':null,
    readScope:async q=>{
     if(!current())return null;const mapped=await security.readScope(q);
