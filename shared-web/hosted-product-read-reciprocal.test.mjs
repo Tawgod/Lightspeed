@@ -11,6 +11,8 @@ import {createServer} from 'node:net';
 import {createHcInstoreTimeclockClient} from '../.security-source/services/security/hcInstoreTimeclockClient.mjs';
 import {createHcContinuousSessionPg,initializeHcContinuousSessionPgFixture} from '../.security-source/services/security/hcContinuousSessionPg.mjs';
 import {launchHostedProductReadProcess} from './hosted-product-read-process.mjs';
+import {createPrivateProductPresentation} from './hosted-product-read-presentation.mjs';
+import {createPublicScannerLookup} from '../.scanner-source/extension/product-scanner/scanner-public-lookup.mjs';
 import {selectHcToolPolicySnapshot} from '../.security-source/services/security/hcToolPolicySnapshot.mjs';
 import {createHcInstoreProductAuthority} from '../.security-source/services/security/hcInstoreProductAuthority.mjs';
 import {createCatalogAlphaLifecycle} from '../.catalog-source/services/lightspeed/catalogAlphaLifecycle.js';
@@ -62,7 +64,7 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  const config={enabled:true,environment:'test',deployment,origin,basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',listenHost:'127.0.0.1',port,releaseOperations:['catalog.lookup','catalog.name','catalog.selection','product.read']};
  const environment={RAILWAY_PROJECT_ID:deployment.projectId,RAILWAY_ENVIRONMENT_ID:deployment.environmentId,PORT:String(port)};
  let sessionClosed=false;
- const ports={verifyCommissioning:()=>commissioned,admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null,openSessionDependencies:async()=>{
+ const ports={...createPrivateProductPresentation(),verifyCommissioning:()=>commissioned,admitHost:()=>admitted?{site:'store',device:'desk',generation:'g1'}:null,openSessionDependencies:async()=>{
    const u=new URL(process.env.HC_TEST_DATABASE_URL);
    if(!['postgres:','postgresql:'].includes(u.protocol)||!['127.0.0.1','localhost'].includes(u.hostname)||u.pathname!=='/hc_test'||u.username!=='hc_test'||u.search||u.hash)throw Error('Explicit local disposable hc_test required');
    const schema='hc_session_fixture_'+randomBytes(16).toString('hex');
@@ -77,7 +79,7 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
     fixture={fixturePin:identityFixture.fixturePin,metrics:()=>({...identityFixture.metrics(),permissionLoads}),withdrawEmployee:id=>{const prior=states.get(id);return !!prior&&storage.publishState({...prior,status:'INACTIVE',employmentGeneration:randomBytes(16).toString('hex')})}};
     return {identity:identityFixture.identity,store:storage.store,continuousSession:{...storage.continuousSession,loadPermissions:q=>{permissionLoads++;return storage.continuousSession.loadPermissions(q)}},admitLogin:()=>true,readAdmittedProfiles:()=>({verified:true,revision:'fixture-roster',profiles:structuredClone(identityFixture.profiles)}),close};
    }catch(e){await close();throw e}
- },admitTool:({tool,lease})=>selectHcToolPolicySnapshot(lease.permissionSnapshot,tool).status==='SELECTED',renderTool:({res,tool})=>{res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({tool}))},buildProtectedReads:({session,resolveTool,readSessionToken})=>{
+ },admitTool:({tool,lease})=>selectHcToolPolicySnapshot(lease.permissionSnapshot,tool).status==='SELECTED',buildProtectedReads:({session,resolveTool,readSessionToken})=>{
   const authority=createHcInstoreProductAuthority({enabled:true,session,requestBound:true,sessionPermissions:true,toolScopedPermissions:true,specialOrdersSearch:true,essentialReads:true,resolveTool,readScope:()=>current?{site:'store',scope:currentScope}:null,readEssentialScope:()=>current?{site:'store',scope:currentScope}:null,readGrant:(q,p)=>({...q,revision:p.revision,allowed:p.policy.ids.includes(q.target.id),restricted:false,fields:p.policy.fields,identifierKinds:[],supplierIds:[]}),readQueryPolicy:makeQuery,readEssentialPolicy:(q,p)=>({grant:{...q,revision:p.revision,allowed:p.policy.reference,restricted:false,visibility:q.readScope.mode},evaluateCandidate:c=>({...c,revision:p.revision,allowed:p.policy.ids.includes(c.target.id)&&(!c.target.definitionId||p.policy.ids.includes(c.target.definitionId)),restricted:false})}),checkAuthorityFence:()=>current?'CURRENT':'UNAVAILABLE'});
   const requestDomains={createAdapters({authorizeProjection,readRetrievalReceipt}){return createCatalogAlphaReferenceDomain({fingerprint:hash,readRetrievalReceipt,readReviewedReference:q=>current?reviewed.readReviewedReference(q):null,readMapping:lifecycle.source.readMapping,authorizeProjection})}};
   return {authority,readSessionToken,requireFinalAuthority:true,classifyActivity:()=>{if(withdrawAfter)current=false;return true},catalogProofIndex:lifecycle.catalogProofIndex,requestDomains,composition:{createCatalogAlphaLookup,createCatalogAlphaTargetMapping,readCurrent:lifecycle.source.readCurrent,readMapping:lifecycle.source.readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection,readObservation:lifecycle.source.readObservation},provider:providerOptions}};
@@ -85,25 +87,28 @@ test('R1/R2 private shared PIN login and real protected product HTTP, narrow rel
  host=await launchHostedProductReadProcess({config,ports,environment});
  t.after(()=>host.close());
  const base='http://127.0.0.1:'+host.address.port+'/HobbyCorner';
- const call=(path,{method='GET',body,cookie,source=origin,headers={}}={})=>new Promise((resolve,reject)=>{const raw=body===undefined?null:JSON.stringify(body);const req=request(base+path,{method,headers:{Host:'private.example.invalid',...(source?{Origin:source}:{}),...(cookie?{Cookie:cookie}:{}),...(raw!==null?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(Buffer.concat(chunks).toString()),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined)});
+ const call=(path,{method='GET',body,cookie,source=origin,headers={}}={})=>new Promise((resolve,reject)=>{const raw=body===undefined?null:JSON.stringify(body);const req=request(base+path,{method,headers:{Host:'private.example.invalid',...(source?{Origin:source}:{}),...(cookie?{Cookie:cookie}:{}),...(raw!==null?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:res.headers['content-type']?.includes('application/json')?JSON.parse(Buffer.concat(chunks).toString()):Buffer.concat(chunks).toString(),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined)});
  const login=(id='91001',extra={})=>call('/private/session/login',{method:'POST',body:{employeeId:id,pin:fixture.fixturePin(id)},...extra});
  const product='/tools/product-manager/api/hc/v1',scanner='/tools/product-scanner/api/hc/v1',count='/tools/inventory-counting/api/hc/v1';
  commissioned=false;assert.equal((await call('/private/session/roster')).status,403);commissioned=true;
  assert.equal((await fetch('http://127.0.0.1:'+host.address.port+'/healthz')).status,200);
- admitted=false;assert.equal((await call('/private/session/roster')).status,403);admitted=true;
+ admitted=false;assert.equal((await call('/private/session/roster')).status,403);assert.equal((await call('/')).status,403);admitted=true;
+ const signIn=await call('/');assert.equal(signIn.status,200);assert.match(signIn.body,/Employee PIN sign-in/);assert.match(signIn.headers['content-security-policy'],/frame-ancestors 'none'/);assert.equal((await call('/login.js')).status,200);assert.equal((await call('/tools/product-manager/mount.js')).status,401);assert.equal((await call('/tools/product-manager/assets/operational/mount.mjs')).status,401);
  assert.equal((await login('91001',{source:'https://evil.invalid'})).status,403);assert.equal((await call(product+'/catalog/lookup?value=0001')).status,401);
  const roster=await call('/private/session/roster');assert.deepEqual(roster.body.profiles.map(p=>p.employeeId),['91001','91002','91003']);
  const signed=await login();assert.equal(signed.status,200);const cookie=signed.headers['set-cookie'][0].split(';')[0];assert.match(signed.headers['set-cookie'][0],/; Path=\/; Secure; HttpOnly; SameSite=Strict$/);assert.ok(!JSON.stringify(signed.body).includes(cookie.split('=')[1]));
- assert.equal((await call('/tools/product-manager/',{cookie})).status,200);
+ const page=await call('/tools/product-manager/',{cookie});assert.equal(page.status,200);assert.match(page.body,/id="pm"/);for(const asset of ['/tools/product-manager/mount.js','/tools/product-manager/assets/operational/mount.mjs','/tools/product-manager/assets/rehearsal/core-alpha-view.mjs','/tools/product-manager/assets/operational/page.css']){const got=await call(asset,{cookie});assert.equal(got.status,200);assert.equal(got.headers['cache-control'],'no-store')}
+ assert.equal((await call('/tools/product-manager/assets/operational/mount.mjs?x=1',{cookie})).status,404);assert.equal((await call('/tools/product-manager/assets/../mount.js',{cookie})).status,403);
  for(const [route,value] of [[product,'0003'],[count,'0002'],[scanner,'0001']]){const r=await call(route+'/catalog/lookup?'+(route===scanner?'kind=UPC&':'')+'value='+value,{cookie});assert.equal(r.status,200);assert.equal(r.body.data.candidates[0].productId,'P')}
  assert.equal(paths.length,1);assert.equal((await call(scanner+'/catalog/lookup?value=0001',{cookie})).status,403);
  assert.equal((await call(product+'/inventory/products/P?variantId=',{cookie})).status,404);
  const detail=await call(product+'/products/P?variantId=',{cookie});assert.equal(detail.status,200);assert.equal(detail.body.data.retail.amount,'5.00');
+ const scannerLookup=createPublicScannerLookup({request:async(op,q)=>{const path=op==='product.read'?'/products/'+q.productId:{'catalog.lookup':'/catalog/lookup','catalog.name':'/catalog/search','catalog.selection':'/catalog/selection'}[op];return (await call(scanner+path+'?'+new URLSearchParams(op==='product.read'?{variantId:q.variantId}:q),{cookie})).body}});const selected=await scannerLookup.search('0001',{kind:'UPC'});assert.equal(selected.status,'SELECTED');const partial=await scannerLookup.details();assert.equal(partial.status,'DETAIL_PARTIAL');assert.equal(partial.fields.retail.amount,'5.00');
  for(const path of routes)assert.equal((await call(product+path,{cookie})).status,404);
  const before=paths.length;assert.equal((await call(scanner+'/categories',{cookie})).status,404);assert.equal(paths.length,before);assert.equal((await call(product+'/categories',{cookie,method:'POST'})).status,405);
  assert.deepEqual(fixture.metrics(),{pinReads:1,statusReads:0,limiterWrites:1,permissionLoads:1});
  withdrawAfter=true;assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,503);withdrawAfter=false;current=true;
- assert.equal(await fixture.withdrawEmployee('91001'),true);assert.equal((await call(product+'/catalog/lookup?value=0001',{cookie})).status,401);
+ assert.equal(await fixture.withdrawEmployee('91001'),true);assert.equal((await call(product+'/catalog/lookup?value=0001',{cookie})).status,401);assert.equal((await call('/tools/product-manager/mount.js',{cookie})).status,401);
  t.diagnostic('R1_R2 '+JSON.stringify({metrics:fixture.metrics(),providerGets:paths.length,referenceRoutesReleased:0}));
 });
 
