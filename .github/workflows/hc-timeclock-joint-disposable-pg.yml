@@ -26,30 +26,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c75da86185d238c032475c623121249be85313ce
+          ref: 916b69ef380c02444bb977fe56592c863f3d4f7b
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/checkout@v4
-        with:
-          ref: ff245fdd47f972df94a91c73734f2361c7cea0a0
-          path: .timeclock-source
-          persist-credentials: false
-      - name: Verify exact isolated source pins
+      - name: Verify exact source pins
         run: |
-          test "$(git rev-parse HEAD)" = c75da86185d238c032475c623121249be85313ce
-          test "$(git -C .timeclock-source rev-parse HEAD)" = ff245fdd47f972df94a91c73734f2361c7cea0a0
-          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-stage.mjs)" = 00e210b4d3f181075d45532182433d3443ba9df5
-          test "$(git -C .timeclock-source hash-object timeclock/management/routine-punch-disposable.test.mjs)" = 0e21663a4c931dded1783450ba1aff21014bc909
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-provision.review.sql)" = b46e4f78962fb6605a71ada782f1a94a6068e782
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-role-provision-disposable.test.sh)" = cff9a2ab65dccb005cc5d78cc118cbbd63075e1d
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-runtime-review.mjs)" = 9b7b095c678275054019e2ca2da7faf5b4e32d23
-          test "$(git -C .timeclock-source hash-object timeclock/management/identity-runtime-review-disposable.test.mjs)" = c61048431bd44e4e7cf51620e7994042dd439041
-          test "$(git -C .timeclock-source hash-object timeclock/management/historical-correction-stage.mjs)" = e89b6f7e5744a610b478a62fada45239c543be4d
-          test "$(git -C .timeclock-source hash-object timeclock/management/historical-correction-stage.test.mjs)" = 3afb1353f2b9a448a0524b7d0687ac5a5d233787
+          test "$(git rev-parse HEAD)" = 916b69ef380c02444bb977fe56592c863f3d4f7b
+          test "$(git hash-object timeclock/server.js)" = c1478c787c3e18af81026413e3d10b333cacd92c
+          test "$(git hash-object timeclock/management/legacy-bot-http-disposable.test.mjs)" = 16adcb7f288a7670512697fa85a271ee90be0f19
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
-      - name: PG18 guarded role provisioning
-        env:
-          PG_CONTAINER: ${{ job.services.postgres.id }}
-        run: bash .timeclock-source/timeclock/management/identity-role-provision-disposable.test.sh .timeclock-source/timeclock/management/identity-role-provision.review.sql
+        working-directory: timeclock
+      - name: Existing service and Bot HTTP compatibility
+        run: node --test timeclock/management/legacy-bot-http-disposable.test.mjs
