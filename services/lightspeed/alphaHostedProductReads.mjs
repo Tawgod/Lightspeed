@@ -3,8 +3,8 @@
 import {createServer} from 'node:http';
 import {createAlphaPrivateBindings,createAlphaPrivateHost} from './alphaPrivateHost.mjs';
 import {createAlphaRuntime} from './alphaRuntime.js';
-const projectId='c9c7d020-6fce-4b53-b308-8e7034c0b046';
-const environmentId='7efa9be9-b138-4d1b-872e-9ebba461c5fe';
+const projectId='bb6eb74e-5990-44d0-abb5-d65ed89e4154';
+const environmentId='64f32196-52c6-4f42-a299-406e181adde8';
 const eligible=new Set(['catalog.lookup','catalog.name','catalog.selection','product.read','catalog.categories','catalog.brands','catalog.tags','catalog.suppliers','catalog.customFields','catalog.productCustomFields']);
 const reply=(res,status,code)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify({status:code}))};
 // This is a server-side integration port. A reviewed build must supply exact
