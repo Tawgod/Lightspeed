@@ -43,6 +43,12 @@ export function createCatalogAlphaTargetOnly({scope,readReviewedTarget,fingerpri
   if(operation!=='product.read'||!literal(authority?.binding)||!same(bound,authority.scope)||!target(canonicalId,variantId)||!current())return null;
   return {verified:true,canonicalId,variantId,providerId:saved.providerId,revision:bound.revision};
  }
+ // Internal evidence-only reader for the Core connection fence. This is not
+ // an authorization decision and is never exposed to a browser.
+ async function readMapping({scope:requestScope,canonicalId,variantId}={}){
+  if(!same(bound,requestScope)||!target(canonicalId,variantId)||!current())return null;
+  return {verified:true,scope:bound,canonicalId,variantId,providerId:saved.providerId};
+ }
  function bindRequest(){
   let closed=false,accepted=null;
   const deny=()=>{closed=true;return null};
@@ -71,5 +77,5 @@ export function createCatalogAlphaTargetOnly({scope,readReviewedTarget,fingerpri
  // No source snapshot, lookup or coverage flag. Core must explicitly select this
  // mapping ONLY for product.read and use existing Catalog product projection and
  // final Security authority. Do not substitute it into the general catalog index.
- return Object.freeze({currentScope,mapTarget,catalogProofIndex:Object.freeze({bindRequest}),revoke});
+ return Object.freeze({currentScope,mapTarget,readMapping,catalogProofIndex:Object.freeze({bindRequest}),revoke});
 }
