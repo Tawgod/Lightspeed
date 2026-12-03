@@ -48,5 +48,8 @@ with sync_playwright() as p:
     except Exception as e:
         print('BROWSER_FAILURE '+type(e).__name__+' line '+str(traceback.extract_tb(e.__traceback__)[0].lineno),flush=True)
         print('SAFE_UI_STATE '+str(page.locator('#session-state').count())+' '+str(page.locator('#alphaNamespace').count())+' '+str(page.locator('#alphaQuery').count())+' '+str(page.locator('#alphaExact').count()),flush=True)
+        for reason in ('intercepts pointer events','outside of the viewport','element is not stable','element is not visible','element is not enabled'):
+            if reason in str(e): print('CLICK_REASON '+reason,flush=True)
+        print('CLICK_GEOMETRY '+str(page.locator('#alphaExact').evaluate("""el=>{const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);return {x,y,width:r.width,height:r.height,hit:hit?.tagName,hitId:hit?.id,disabled:el.disabled}}""")) if page.locator('#alphaExact').count() else 'CLICK_GEOMETRY unavailable',flush=True)
         raise
     finally:browser.close()
