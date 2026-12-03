@@ -1,7 +1,7 @@
 // Read-only preflight for the proposed operational session role. No DDL, grants,
 // connection opener, fixture substitution, policy publication or session engine.
 import {createHash} from 'node:crypto';
-const scope=Object.freeze({projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046',environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'});
+const scope=Object.freeze({projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c'});
 const name=x=>typeof x==='string'&&/^[a-z_][a-z0-9_]{0,62}$/.test(x);
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const tables={settings:['tenant','version','idle_ms'],state:['tenant','employee','version','status','generation','policy','employment_version','employment_hold','employment_fence','employment_expected'],revisions:['tenant','employee','kind','value'],sessions:['tenant','key','employee','scope','generation','policy','created','last_activity','idle_until','expires','revision','revoked'],employment_receipts:['tenant','event_id','employee','change_version','event']};
