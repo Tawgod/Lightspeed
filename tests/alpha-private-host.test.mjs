@@ -118,7 +118,7 @@ test('exact static Web presentation: root and prefix, passive lease and withdraw
  }
 });
 
-import {createCoreFirstProductReadPorts} from '../services/lightspeed/coreFirstProductReadPorts.mjs';
+import {createCoreFirstProductReadPorts,createCoreCanonicalFirstProductReadPorts} from '../services/lightspeed/coreFirstProductReadPorts.mjs';
 import {createCatalogAlphaTargetOnly} from '../.catalog-source/services/lightspeed/catalogAlphaTargetOnly.mjs';
 test('CR-05 target-only reviewed product port through existing PIN/session, Security and Catalog HTTP',async t=>{
  const now=Date.now(),at=new Date(now-1000).toISOString(),expiresAt=new Date(now+120000).toISOString();
@@ -151,7 +151,17 @@ test('CR-05 target-only reviewed product port through existing PIN/session, Secu
  const unavailable=createCoreFirstProductReadPorts(config);connectionOK=false;assert.equal(await unavailable.verifySourceReady(),false);assert.equal(opens,0);connectionOK=true;
  const bad=createCoreFirstProductReadPorts({...config,openReadConnection:()=>({reference:'wrong',domain:'fictional',token:'fixture',fetchImpl:()=>{throw Error('no send')}})});
  await assert.rejects(bad.buildProtectedReads({session:{beginRequest:()=>{}},resolveTool:()=> 'products',readSessionToken:()=>null,operations:['product.read']}));
- const ports=createCoreFirstProductReadPorts(config);
+ const service={projectId:'f7e91de7-43f6-472e-b4ca-46b0623f8e0e',environmentId:'c562fbb2-8431-4beb-834d-6938b3a2ad10',serviceId:'ed2adc5f-686b-4cc7-98d8-15e50b4efe95'};
+ let ownerChecks=0;
+ const {deployment:consumerDeployment,openReadConnection,confirmConnection,...coreOptions}=config;
+ const ownerConfig={...coreOptions,service,consumerDeployment,verifyService:q=>{
+  ownerChecks++;assert.deepEqual(q.service,service);assert.deepEqual(q.consumerDeployment,deployment);assert.equal(q.operation,'product.read');assert.equal(Object.hasOwn(q,'token'),false);return confirmConnection(q)
+ },readConnection:q=>{assert.deepEqual(q.service,service);return openReadConnection(q)}};
+ assert.equal(createCoreCanonicalFirstProductReadPorts(),null);
+ for(const rejected of [{...ownerConfig,service:{...service,serviceId:'unknown'}},{...ownerConfig,service:{...service,projectId:deployment.projectId}},{...ownerConfig,consumerDeployment:{...deployment,projectId:service.projectId}},{...ownerConfig,environment:'production'}])assert.throws(()=>createCoreCanonicalFirstProductReadPorts(rejected));
+ assert.equal(ownerChecks,0);assert.equal(opens,0);
+ const ports=createCoreCanonicalFirstProductReadPorts(ownerConfig);
+ connectionOK=false;assert.equal(await ports.verifySourceReady(),false);assert.equal(opens,0);connectionOK=true;
  assert.equal(await ports.verifySourceReady(),true);
  const origin='https://private.example.invalid',policies={'91001':assigned({products:role(false,kinds),scanner:role(false,kinds)})};
  const host=await startCoreHostedProductReads({enabled:true,deployment,origin,basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',listenHost:'127.0.0.1',releaseOperations:['product.read'],verifyCommissioning:ports.verifySourceReady,
@@ -182,6 +192,6 @@ test('CR-05 target-only reviewed product port through existing PIN/session, Secu
  changeRow=true;assert.notEqual((await call(product+'/products/P?variantId=',{cookie})).status,200);assert.equal(reads,3);changeRow=false;
  withdrawAfter=true;assert.notEqual((await call(product+'/products/P?variantId=',{cookie})).status,200);assert.equal(reads,4);
  assert.equal(await ports.verifySourceReady(),false);assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,403);assert.equal(reads,4);assert.equal(opens,1);
- assert.equal(transportBuilds,1);
- t.diagnostic('CR05 fictional only: exact egress, '+JSON.stringify({opens,reads,transportBuilds,metrics:fixture.metrics()}));
+ assert.equal(transportBuilds,1);assert.ok(ownerChecks>0);
+ t.diagnostic('CR05 fictional only: exact egress, '+JSON.stringify({opens,reads,transportBuilds,ownerChecks,metrics:fixture.metrics()}));
 });
