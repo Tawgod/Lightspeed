@@ -1208,6 +1208,7 @@ app.get('/api/timeclock/admin/employees', async (req,res) => {
 });
 
 app.post('/api/timeclock/admin/employees/:employeeId/pto-eligibility', async (req,res) => {
+  let client;
   try {
     if (!ADMIN_SECRET || req.get('x-timeclock-admin-secret') !== ADMIN_SECRET) {
       return res.status(403).json({ error:'Forbidden.' });
@@ -1221,20 +1222,23 @@ app.post('/api/timeclock/admin/employees/:employeeId/pto-eligibility', async (re
       return res.status(400).json({ error:'Valid employee ID is required.' });
     }
 
-    const existing = await pool.query(
-      'SELECT * FROM employees WHERE id=$1 LIMIT 1',
+    client=await pool.connect();
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT * FROM employees WHERE id=$1 LIMIT 1 FOR UPDATE',
       [employeeId]
     );
     if (!existing.rows.length) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error:'Employee not found.' });
     }
 
-    const updated = await pool.query(
+    const updated = await client.query(
       'UPDATE employees SET pto_eligible=$2 WHERE id=$1 RETURNING *',
       [employeeId, eligible]
     );
 
-    await pool.query(
+    await client.query(
       `INSERT INTO audit_log(actor,action,object_type,object_id,before_json,after_json)
        VALUES ($1,'SET_PTO_ELIGIBILITY','employee',$2,$3::jsonb,$4::jsonb)`,
       [
@@ -1245,6 +1249,7 @@ app.post('/api/timeclock/admin/employees/:employeeId/pto-eligibility', async (re
       ]
     );
 
+    await client.query('COMMIT');
     res.json({
       updated:true,
       employeeId,
@@ -1252,8 +1257,9 @@ app.post('/api/timeclock/admin/employees/:employeeId/pto-eligibility', async (re
       ptoEligible:updated.rows[0].pto_eligible
     });
   } catch (error) {
+    if(client)await client.query('ROLLBACK').catch(()=>{});
     res.status(error.status || 500).json({ error:error.message });
-  }
+  } finally {client?.release();}
 });
 
 app.post('/api/timeclock/admin/link-discord', async (req,res) => {
