@@ -16,6 +16,21 @@ function envelope(r){if(r?.status!==200){throw Error(r?.status===403?'DENIED':r?
 function candidates(b,kind){const d=b.data;if(!d||!statuses.has(d.status)||d.complete!==b.complete||!Array.isArray(d.candidates)||d.candidates.some(c=>!member(c)||!literal(c.name)||('active'in c&&typeof c.active!=='boolean'))||new Set(d.candidates.map(c=>JSON.stringify([c.productId,c.variantId]))).size!==d.candidates.length)throw Error('INVALID_LOOKUP');if(d.status==='AMBIGUOUS'&&d.candidates.length<2||(d.status==='EXACT_UNIQUE'||d.status==='VERIFIED_SELECTION')&&(!b.complete||d.candidates.length!==1)||d.status==='NO_MATCH'&&(!b.complete||d.candidates.length)||['INCOMPLETE','UNAVAILABLE'].includes(d.status)&&b.complete||kind==='name'&&['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(d.status)||kind!=='selection'&&d.status==='VERIFIED_SELECTION')throw Error('INVALID_LOOKUP');return {status:d.status,complete:b.complete,revision:b.revision,candidates:d.candidates.map(c=>({productId:c.productId,variantId:c.variantId,name:c.name,...('active'in c?{active:c.active}:{})}))};}
 function money(v){if(v==null)return null;if(!decimal(v.amount)||!/^[A-Z]{3}$/.test(v.currency)||!literal(v.basis))throw Error('INVALID_MONEY');return {amount:v.amount,currency:v.currency,basis:v.basis};}
 function product(b,t){const d=b.data;if(!member(d)||!same(d,t))throw Error('TARGET_MISMATCH');const out={productId:d.productId,variantId:d.variantId,revision:b.revision,complete:b.complete,observedAt:b.observedAt};for(const k of ['name','sku','description','categoryId','brandId'])if(Object.hasOwn(d,k)){if(d[k]!==null&&typeof d[k]!=='string')throw Error('INVALID_PRODUCT');out[k]=d[k];}for(const k of ['retail','wholesale'])if(Object.hasOwn(d,k))out[k]=money(d[k]);if(Object.hasOwn(d,'identifiers')){if(!Array.isArray(d.identifiers)||d.identifiers.some(x=>!x||!namespaces.has(x.kind)||!literal(x.value)))throw Error('INVALID_IDENTIFIERS');out.identifiers=d.identifiers.map(x=>({kind:x.kind,value:x.value}));}if(Object.hasOwn(d,'supplierLinks')){if(!Array.isArray(d.supplierLinks)||d.supplierLinks.some(x=>!id(x?.supplierId)))throw Error('INVALID_SUPPLIERS');out.supplierLinks=d.supplierLinks.map(x=>({supplierId:x.supplierId,...(typeof x.supplierCode==='string'?{supplierCode:x.supplierCode}:{}),...(Object.hasOwn(x,'cost')?{cost:money(x.cost)}:{})}));}if(Object.hasOwn(d,'tagIds')){if(!Array.isArray(d.tagIds)||!d.tagIds.every(id))throw Error('INVALID_TAGS');out.tagIds=[...d.tagIds];}return out;}
+// First CR-05 product.read only. Host independently admits this target;
+// this consumer does not confer lookup membership, edit or label authority.
+export function createReviewedProductReadConsumer({get,target}={}){
+ if(typeof get!=='function'||!target||Object.getPrototypeOf(target)!==Object.prototype||Reflect.ownKeys(target).length!==2||!['productId','variantId'].every(k=>Object.hasOwn(Object.getOwnPropertyDescriptor(target,k)??{},'value'))||!member(target))throw Error('REVIEWED_TARGET_REQUIRED');
+ const admitted=Object.freeze({productId:target.productId,variantId:target.variantId});
+ let closed=false,attempted=false;
+ async function read(){
+  if(closed||attempted)throw Error('REVIEWED_READ_NOT_AVAILABLE');
+  attempted=true;
+  const response=await get(path('products/'+admitted.productId,{variantId:admitted.variantId??''}));
+  if(closed)throw Error('STALE_REQUEST');
+  return clone(product(envelope(response),admitted));
+ }
+ return Object.freeze({target:admitted,read,dispose(){closed=true;}});
+}
 export function createCoreAlphaConsumer({get,environment}={}){
  if(environment!=='test')throw Error('APPROVED_TEST_PORT_REQUIRED');
  return createProductManagerReadConsumer({get});
