@@ -37,12 +37,12 @@ jobs:
           node-version: '22.16.0'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: f7165fc4b8517be3f2af153a53b69244f0aef542
+          ref: ffc0e422ce1aae6071e038aaa78b400eeb246a8f
           path: .core-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 1e82ad18cceabe55e060c3027567ed2262bae51f
+          ref: ca5af026895c954c14e01bec537829f4ca7c9aea
           path: .security-source
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -70,8 +70,8 @@ jobs:
       - name: Verify exact owner revisions
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git -C .core-source rev-parse HEAD)" = f7165fc4b8517be3f2af153a53b69244f0aef542
-          test "$(git -C .security-source rev-parse HEAD)" = 1e82ad18cceabe55e060c3027567ed2262bae51f
+          test "$(git -C .core-source rev-parse HEAD)" = ffc0e422ce1aae6071e038aaa78b400eeb246a8f
+          test "$(git -C .security-source rev-parse HEAD)" = ca5af026895c954c14e01bec537829f4ca7c9aea
           test "$(git -C .timeclock-source rev-parse HEAD)" = 3d94af8f7e65a039921bb0807b8cb50785c9c82b
           test "$(git -C .catalog-source rev-parse HEAD)" = f5bdb315081c0f3a2689a398938a81ab75f5a097
           test "$(git -C .core-source hash-object services/lightspeed/alphaHostedProductReads.mjs)" = be1fcac1a8a048bd628e7f2c2c088b88702860b1
@@ -89,13 +89,13 @@ jobs:
           rc=0
           bash shared-web/prepare-hosted-product-read.sh "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 /tmp/hc-unapproved-context || rc=$?
           test ! -e /tmp/hc-unapproved-context
-          test "$rc" = 2
-          # Independent Security candidate is test-only; actual packager rejects its unreviewed checkout pin.
+          test "$rc" = 3
+          # Owner-reviewed target pins match; actual static ports and lock remain mandatory.
           node --test shared-web/hosted-product-read-reciprocal.test.mjs
-      - name: Security candidate focused owner tests
+      - name: Security owner focused withdrawal and target tests
         run: |
           ln -s ../.core-source .security-source/.core-source
-          node --test .security-source/tests/hc-hosted-browser-session.test.mjs .security-source/tests/hc-private-device-ingress.test.mjs
+          node --test .security-source/tests/hc-hosted-browser-session.test.mjs .security-source/tests/hc-private-device-ingress.test.mjs .security-source/tests/hc-session-context-withdrawal.test.mjs
       - name: Direct Security mTLS reciprocal integration
         env:
           HC_HOSTED_DIRECT_TLS: '1'
