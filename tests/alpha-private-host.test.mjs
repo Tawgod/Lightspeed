@@ -117,3 +117,55 @@ test('exact static Web presentation: root and prefix, passive lease and withdraw
   assert.throws(()=>createAlphaPrivateHost({...dependencies,presentation:{paths:['/','/'],render:()=>''}}));
  }
 });
+
+import {createCoreFirstProductReadPorts} from '../services/lightspeed/coreFirstProductReadPorts.mjs';
+test('CR-05 bounded reviewed product port through existing PIN/session, Security and Catalog HTTP',async t=>{
+ const now=Date.now(),at=new Date(now-1000).toISOString(),expiresAt=new Date(now+120000).toISOString();
+ const row={id:'REMOTE-P',name:'Fixture kit',sku:'0003',product_codes:[{type:'UPC',code:'0001'}]};
+ const manifest=freeze({verified:true,scope,evidenceId:'review-1',provenance:'independently reviewed fictional source',observedAt:at,expiresAt,format:'legacy',coverage:Object.fromEntries([...kinds,'NAME','TARGET'].map(k=>[k,true])),members:[{verified:true,providerId:row.id,productId:'P',variantId:null,name:row.name,active:true,collectionDigest:catalogEvidenceDigest(row),supplementalIdentifiers:[],detail:{verified:true,rowDigest:catalogEvidenceDigest(row),format:'legacy',fields:{name:{state:'VERIFIED',value:row.name}},references:{}}}]});
+ let lifecycle,reviewCurrent,connectionOK=true,opens=0,reads=0,withdrawAfter=false,grantAllowed=true,fixture;
+ const providerOptions={domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{assert.equal(o.method,'GET');assert.equal(new URL(url).pathname,'/api/2026-07/products');return new Response(JSON.stringify({data:[row],next:null}))}};
+ const provider=createV10JanuaryReadProvider({transport:createLightspeedTransport({...providerOptions,mutationsAllowed:false,readRetries:0}),scope});
+ const pointer=createCatalogAlphaManifestPointer({scope,invalidateSource:()=>lifecycle.invalidate(),maxEvents:10,maxRows:10,maxNodes:1000,maxBytes:65536,maxAgeMs:60000});
+ lifecycle=createCatalogAlphaLifecycle({scope,provider,readReviewedManifest:pointer.readReviewedManifest,maxRows:10,maxDetails:2,maxConcurrent:2,maxAgeMs:60000});
+ assert.equal(pointer.applyEvent(freeze({verified:true,scope,sequence:1,kind:'PUBLISH',manifest})).status,'PUBLISHED');assert.equal((await lifecycle.refresh()).status,'PUBLISHED');
+ const review=freeze({reference:'reviewed-fixture-reference',domain:'fictional',scope:lifecycle.currentScope(),target:{productId:'P',variantId:null,providerId:'REMOTE-P'},fields:['productId','variantId','name'],expiresAt});
+ reviewCurrent=review;
+ const deployment={projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046',environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'};
+ const config={enabled:true,deployment,review,readReviewedRelease:()=>reviewCurrent,confirmConnection:q=>connectionOK&&q.reference===review.reference&&q.domain===review.domain&&q.target.providerId===row.id,
+ openReadConnection:q=>{opens++;assert.equal(q.reference,review.reference);return {reference:q.reference,domain:q.domain,token:'fixture',fetchImpl:async(url,o)=>{reads++;assert.equal(url,'https://fictional.retail.lightspeed.app/api/2.0/products/REMOTE-P');assert.equal(o.method,'GET');assert.equal(o.redirect,'error');if(withdrawAfter)reviewCurrent=null;return new Response(JSON.stringify({data:row}))}}},
+ catalog:{...lifecycle,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,createCatalogAlphaProductProjection},
+ security:{createHcInstoreProductAuthority,readScope:q=>({site:q.context.site,scope:review.scope}),readGrant:(q,p)=>({...q,revision:p.revision,allowed:grantAllowed,restricted:false,fields:['productId','variantId','name'],identifierKinds:[],supplierIds:[]}),checkAuthorityFence:()=> 'CURRENT',classifyActivity:()=>true}};
+ assert.equal(createCoreFirstProductReadPorts(),null);
+ assert.throws(()=>createCoreFirstProductReadPorts({...config,deployment:{projectId:'wrong'}}));
+ const unavailable=createCoreFirstProductReadPorts(config);connectionOK=false;assert.equal(await unavailable.verifySourceReady(),false);assert.equal(opens,0);connectionOK=true;
+ const bad=createCoreFirstProductReadPorts({...config,openReadConnection:()=>({reference:'wrong',domain:'fictional',token:'fixture',fetchImpl:()=>{throw Error('no send')}})});
+ await assert.rejects(bad.buildProtectedReads({session:{beginRequest:()=>{}},resolveTool:()=> 'products',readSessionToken:()=>null,operations:['product.read']}));
+ const ports=createCoreFirstProductReadPorts(config);
+ assert.equal(await ports.verifySourceReady(),true);
+ const origin='https://private.example.invalid',policies={'91001':assigned({products:role(false,kinds),scanner:role(false,kinds)})};
+ const host=await startCoreHostedProductReads({enabled:true,deployment,origin,basePath:'/HobbyCorner',tenant:scope.tenant,audience:'hc-dev-fixture',listenHost:'127.0.0.1',releaseOperations:['product.read'],verifyCommissioning:ports.verifySourceReady,
+  // These are fictional device labels ONLY; actual ingress must be supplied by Security.
+  admitHost:req=>['store-fixture','home-fixture'].includes(req.headers['x-test-device'])?{site:'store',device:req.headers['x-test-device'],generation:'g1'}:null,
+  buildSession:async({verifyContext,verifyHostAdmission})=>{fixture=await startHcTimeclockDevelopmentSession({enabled:true,environment:'test',startIdentityFixture:startDevelopmentPinFixture,assignedPolicies:policies,verifyContext,admitLogin:()=>true});return {session:fixture.session,browserSession:createHcPrivateDevelopmentBrowserSession({enabled:true,environment:'test',privateOrigin:origin,verifyHostAdmission,session:fixture.session,profiles:fixture.profiles}),close:fixture.close}},
+  buildProtectedReads:ports.buildProtectedReads,admitTool:()=>true,renderTool:()=>{throw Error('not mounted')}});
+ t.after(()=>host.close());
+ const base='http://127.0.0.1:'+host.address.port+'/HobbyCorner',product='/tools/product-manager/api/hc/v1';
+ const call=(path,{device='store-fixture',cookie,body,method='GET'}={})=>new Promise((resolve,reject)=>{
+  const raw=body===undefined?null:JSON.stringify(body);const req=request(base+path,{method,headers:{Host:'private.example.invalid',Origin:origin,'X-Test-Device':device,...(cookie?{Cookie:cookie}:{}),...(raw?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(raw)}:{})}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(Buffer.concat(chunks)),headers:res.headers}))});req.on('error',reject);req.end(raw??undefined);
+ });
+ const login=async device=>{const r=await call('/private/session/login',{device,method:'POST',body:{employeeId:'91001',pin:fixture.fixturePin('91001')}});assert.equal(r.status,200);return r.headers['set-cookie'][0].split(';')[0]};
+ assert.equal((await call(product+'/products/P?variantId=')).status,401);
+ assert.equal((await call('/private/session/roster',{device:'unregistered'})).status,403);
+ const cookie=await login('store-fixture');
+ for(const path of ['/products/OTHER?variantId=','/products/P?variantId=V','/catalog/lookup?value=0001','/inventory/products/P?variantId='])assert.ok([403,404,503].includes((await call(product+path,{cookie})).status));
+ assert.equal((await call('/tools/product-scanner/api/hc/v1/products/P?variantId=',{cookie})).status,403);
+ assert.equal(reads,0);grantAllowed=false;assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,403);assert.equal(reads,0);grantAllowed=true;
+ const detail=await call(product+'/products/P?variantId=',{cookie});assert.equal(detail.status,200,JSON.stringify(detail.body));assert.deepEqual(detail.body.data,{productId:'P',variantId:null,name:'Fixture kit'});assert.equal(detail.body.complete,false);assert.equal(reads,1);
+ assert.equal((await call(product+'/products/P?variantId=',{cookie,device:'home-fixture'})).status,401);
+ const home=await login('home-fixture');assert.equal((await call(product+'/products/P?variantId=',{cookie:home,device:'home-fixture'})).status,200);assert.equal(reads,2);
+ assert.equal((await call(product+'/products/P?variantId=',{cookie,method:'POST'})).status,405);assert.equal(reads,2);
+ withdrawAfter=true;assert.notEqual((await call(product+'/products/P?variantId=',{cookie})).status,200);assert.equal(reads,3);
+ assert.equal(await ports.verifySourceReady(),false);assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,403);assert.equal(reads,3);assert.equal(opens,1);
+ t.diagnostic('CR05 fictional only: exact egress, '+JSON.stringify({opens,reads,metrics:fixture.metrics()}));
+});
