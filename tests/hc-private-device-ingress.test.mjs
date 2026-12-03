@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {createHash,X509Certificate} from 'node:crypto';
 import {request} from 'node:https';
 import {createHcPrivateDeviceIngress as make} from '../services/security/hcPrivateDeviceIngress.mjs';
-const deployment={projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046',environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'};
+const deployment={projectId:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environmentId:'64f32196-52c6-4f42-a299-406e181adde8'};
 const dir=mkdtempSync(join(tmpdir(),'hc-device-tls-'));
 const openssl=(...args)=>execFileSync('openssl',args,{cwd:dir,stdio:'ignore'});
 const file=n=>readFileSync(join(dir,n));
@@ -30,3 +30,5 @@ test('current enrollment revocation, expiration and generation change are enforc
 test('mid-request withdrawal denies final check; fake request and duplicate listener deny',async()=>{withdrawDuring=true;assert.equal((await get('store')).status,403);withdrawDuring=false;enrollments.get(fingerprint('store')).active=true;assert.equal(await ingress.admitHost({headers:{host:'localhost'},socket:{encrypted:true,authorized:true,getPeerCertificate:()=>({raw:new X509Certificate(file('store.crt')).raw})}}),null);assert.throws(()=>ingress.createTransportServer(()=>{}));assert.ok(reads>0);});
 test('disabled/wrong target/invalid TLS configuration cannot start',()=>{assert.equal(make({...options,enabled:false}),null);assert.equal(make({...options,environment:'production'}),null);assert.throws(()=>make({...options,deployment:{...deployment,environmentId:'other'}}));assert.throws(()=>make({...options,tls:{...options.tls,ca:undefined}}));});
 test.after(async()=>{await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true});});
+
+test('retired or cross-project deployment pairs denied before TLS creation',()=>{for(const invalid of [{projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046',environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'},{projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c'},{...deployment,environmentId:'7efa9be9-b138-4d1b-872e-9ebba461c5fe'},{...deployment,projectId:'c9c7d020-6fce-4b53-b308-8e7034c0b046'},{...deployment,environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c'}])assert.throws(()=>make({...options,deployment:invalid}),/Reviewed direct private TLS ingress required/);});
