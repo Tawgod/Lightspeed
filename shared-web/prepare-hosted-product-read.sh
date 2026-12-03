@@ -10,7 +10,7 @@ web="$1"; ports="$2"; out="$3"
 core=ffc0e422ce1aae6071e038aaa78b400eeb246a8f
 security=ca5af026895c954c14e01bec537829f4ca7c9aea
 catalog=f5bdb315081c0f3a2689a398938a81ab75f5a097
-pm=6a508507dc543f936875e47860458e7dd50fb734
+pm=09e128ed4651c4a7415ce2490dea1d05adb8151f
 check(){ [[ "$(git -C "$1" rev-parse HEAD)" = "$2" ]] || { echo "Pinned checkout mismatch: $1" >&2; exit 2; }; }
 check . "$web"; check .core-source "$core"; check .security-source "$security"; check .catalog-source "$catalog"; check .pm-source "$pm"
 # RM-02: both independent owner modules must have migrated their exact
