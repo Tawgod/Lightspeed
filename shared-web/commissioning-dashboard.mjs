@@ -4,30 +4,33 @@
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {routes,sharedPortalStylesheet} from './portal.mjs';
+import {intendedOrigin,intendedBase} from './route-directory.mjs';
 const target=Object.freeze({project:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environment:'64f32196-52c6-4f42-a299-406e181adde8'});
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const head={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
+const head={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive, nosnippet','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
 const styles=sharedPortalStylesheet+'\n.dashboard-links{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}.dashboard-links .card{display:flex;flex-direction:column;gap:8px}.dashboard-links .card button{width:100%;text-align:left}.status-pill{font-size:12px;color:#596c80}.dashboard-nav a[aria-current=page]{font-weight:bold}.dashboard-links h2{margin:0}.metric strong{font-size:20px}.dashboard-nav{display:block}.dashboard-nav a{display:block}';
 export function createCommissioningDashboard({basePath='/HobbyCorner'}={}){
  if(!['','/HobbyCorner'].includes(basePath))throw TypeError('Exact dashboard base path required');
  const url=p=>basePath+p;
+ const canonical=p=>intendedOrigin+intendedBase+p;
  const groups=['Store tools','Orders & purchasing','Administration','Resources'];
  const cards=(ids)=>ids.map(r=>'<article class="card"><h2>'+esc(r.label)+'</h2><span class="status-pill">Connection not enabled</span><button disabled type="button">Unavailable</button></article>').join('');
  const navigation=active=>'<nav class="dashboard-nav" aria-label="Shared navigation">'+[['/','Tool Dashboard'],['/employee/','Employee Home']].map(([p,l])=>'<a href="'+url(p)+'"'+(active===p?' aria-current="page"':'')+'>'+l+'</a>').join('')+'</nav>';
  const header='<header class="topbar"><a class="brand" href="'+url('/')+'">Hobby Corner</a><span class="account">Shared tools · Sign-in unavailable</span></header>';
- const notice='<p class="notice" role="status">The shared website is starting up. Employee authentication and business connections are not enabled. No live data is displayed.</p>';
- const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"></head><body>'+header+'<div class="layout">'+navigation(active)+'<main><h1>'+title+'</h1>'+notice+body+'</main></div></body></html>';
+ const notice='<p class="notice" role="status">Hobby Corner’s shared website is online. Employee sign-in and business connections are not enabled yet. No live data is displayed.</p>';
+ const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"></head><body>'+header+'<div class="layout">'+navigation(active)+'<main><h1>'+title+'</h1>'+notice+body+'</main></div></body></html>';
  const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p><section class="dashboard-grid"><article class="panel"><h2>Operational status</h2><div class="panel-body"><p>Employee sign-in: unavailable</p><p>Product and inventory connection: unavailable</p><p>Order and receiving connection: unavailable</p></div></article><article class="panel"><h2>Store activity</h2><div class="panel-body"><p>Order counts, inventory totals and employee activity will appear only after their authorized services are connected.</p></div></article></section>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g))+'</div></section>').join(''));
  const employee=page('/employee/','Employee Home','<p class="intro">Employee services are separate from the store tool dashboard.</p><div class="dashboard-links">'+cards(routes.filter(r=>r.group==='Employee'&&r.id!=='employee'))+'</div>');
  return createServer((req,res)=>{
-  const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...head,'Content-Type':type,...extra});res.end(body)};
+  const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...head,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body)};
   const path=req.url;
   if(typeof path!=='string'||path.length>2048||!path.startsWith('/')||/[?#%\\\x00-\x20\x7f]/.test(path)||path.includes('//')||path.split('/').some(x=>x==='.'||x==='..'))return send(404,'Not found');
-  if(req.method!=='GET')return send(405,'Method not allowed','text/plain; charset=utf-8',{Allow:'GET'});
+  if(req.method!=='GET'&&req.method!=='HEAD')return send(405,'Method not allowed','text/plain; charset=utf-8',{Allow:'GET, HEAD'});
   if(path==='/healthz')return send(200,'{"status":"dashboard-ready","businessOperations":false}','application/json');
   if(path==='/readyz')return send(503,'{"status":"unavailable","businessOperations":false}','application/json');
   if(basePath&&path===basePath)return send(308,'','text/plain; charset=utf-8',{Location:url('/')});
   if(path===url('/'))return send(200,home,'text/html; charset=utf-8');
+  if(path===url('/employee'))return send(308,'','text/plain; charset=utf-8',{Location:url('/employee/')});
   if(path===url('/employee/'))return send(200,employee,'text/html; charset=utf-8');
   if(path===url('/portal-assets/portal.css'))return send(200,styles,'text/css; charset=utf-8');
   if(!path.startsWith(basePath+'/'))return send(404,'Not found');
@@ -39,7 +42,8 @@ export function createCommissioningDashboard({basePath='/HobbyCorner'}={}){
 export function startCommissioningDashboard(environment=process.env){
  if(environment.RAILWAY_PROJECT_ID!==target.project||environment.RAILWAY_ENVIRONMENT_ID!==target.environment||environment.HC_PRIVATE_PRODUCT_READ_ENABLED!=='false')throw Error('Exact Tools dashboard-only deployment required');
  const port=Number(environment.PORT);if(!Number.isSafeInteger(port)||port<1||port>65535)throw Error('Invalid deployment port');
- const server=createCommissioningDashboard({basePath:environment.HC_PUBLIC_BASE_PATH??'/HobbyCorner'});
+ if(environment.HC_PUBLIC_BASE_PATH!==undefined&&environment.HC_PUBLIC_BASE_PATH!==intendedBase)throw Error('Permanent website prefix required');
+ const server=createCommissioningDashboard({basePath:intendedBase});
  server.listen(port,'0.0.0.0',()=>console.log('HC_DASHBOARD_READY_NO_BUSINESS_OPERATIONS'));
  return server;
 }
