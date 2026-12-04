@@ -1,0 +1,59 @@
+// Owner-side mount candidate, not an authority or a listener. Only the existing
+// HC Secure service may supply the actual reviewed callbacks. No startup DDL.
+import {createHash} from 'node:crypto';
+const target={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
+const base='/internal/hc/pin/authority/v1/';
+const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x)&&BigInt(x)<=9223372036854775807n;
+const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
+const ints=xs=>xs.every(x=>Number.isSafeInteger(x)&&x>=0);
+const max=524288;
+export function createHcPinAuthorityHandler({enabled=false,deployment,tenant,audience,authority:a,peerFingerprint,admitCaller,resolveLoginBucket,now=Date.now}={}){
+ if(enabled!==true)return null;
+ if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||!atom(tenant)||!atom(audience)||!hex(peerFingerprint)||![admitCaller,resolveLoginBucket,now,a?.preflight,a?.isCurrent,a?.verifyCaller,a?.readEnrollment,a?.consumeNonce,a?.reserveLogin,a?.legacyIdentity?.verifyPin,a?.legacyIdentity?.authorize,a?.admitLogin,...['insert','get','readCurrent','touch','expireIfDue','revoke'].map(k=>a?.store?.[k]),...['readState','loadPermissions','readIdleMs'].map(k=>a?.continuousSession?.[k])].every(f=>typeof f==='function'))throw TypeError('Reviewed existing HC Secure authorities required');
+ const scope=s=>exact(s,['tenant','environment','audience','site','device','generation'])&&s.tenant===tenant&&s.environment==='test'&&s.audience===audience&&[s.site,s.device,s.generation].every(atom);
+ const employeeInput=x=>exact(x,['employeeId','scope'])&&id(x.employeeId)&&scope(x.scope);
+ const ops=new Map([
+ ['preflight',[0,()=>true,async()=>await a.preflight()===true?{...target,tenant,audience,ready:true}:null]],
+ ['isCurrent',[0,()=>true,()=>a.isCurrent()]],['verifyCaller',[0,()=>true,()=>a.verifyCaller()]],
+ ['readEnrollment',[1,([f])=>hex(f),f=>a.readEnrollment(f)]],
+ ['consumeNonce',[2,([n,t])=>typeof n==='string'&&/^[a-f0-9]{32}$/.test(n)&&ints([t])&&t>now()&&t<=now()+10000,(n,t)=>a.consumeNonce(n,t)]],
+ ['authenticatePin',[2,([p,s])=>typeof p==='string'&&/^\d{4}$/.test(p)&&scope(s),async(pin,s)=>{
+   const bucket=await resolveLoginBucket(s);if(typeof bucket!=='string'||bucket.length<1||bucket.length>512||/[\x00-\x20\x7f]/.test(bucket)||await a.verifyCaller()!==true)return {status:'UNAVAILABLE'};
+   const reserved=await a.reserveLogin({pin,ip:bucket});if(reserved===false)return {status:'RATE_LIMITED'};
+   if(reserved!==true||await resolveLoginBucket(s)!==bucket||await a.verifyCaller()!==true)return {status:'UNAVAILABLE'};
+   try{const e=await a.legacyIdentity.verifyPin(pin);const canonical=typeof e?.id==='number'&&Number.isSafeInteger(e.id)?String(e.id):e?.id;
+    return id(canonical)&&e.canLookup===true?{status:'VERIFIED',employee:{id:canonical,canLookup:true}}:{status:'UNAVAILABLE'};
+   }catch(err){return {status:err?.status===401?'NOT_VERIFIED':'UNAVAILABLE'}}
+ }]],
+ ['authorize',[1,([e])=>id(e),async e=>{const r=await a.legacyIdentity.authorize(e);return String(r?.id)===e&&r.canLookup===true?{id:e,canLookup:true}:null}]],
+ ['admitLogin',[1,([x])=>employeeInput(x),x=>a.admitLogin(x)]],
+ ['insert',[1,([r])=>hex(r?.key)&&id(r.employeeId)&&scope(r.scope),r=>a.store.insert(r)]],
+ ['get',[1,([k])=>hex(k),k=>a.store.get(k)]],
+ ['readCurrent',[2,([k,s])=>hex(k)&&scope(s),(k,s)=>a.store.readCurrent(k,s)]],
+ ['touch',[5,([k,...xs])=>hex(k)&&ints(xs),(...xs)=>a.store.touch(...xs)]],
+ ['expireIfDue',[3,([k,...xs])=>hex(k)&&ints(xs),(...xs)=>a.store.expireIfDue(...xs)]],
+ ['revoke',[1,([k])=>hex(k),k=>a.store.revoke(k)]],
+ ['readState',[1,([x])=>employeeInput(x),x=>a.continuousSession.readState(x)]],
+ ['loadPermissions',[1,([x])=>employeeInput(x),x=>a.continuousSession.loadPermissions(x)]],
+ ['readIdleMs',[1,([s])=>scope(s),s=>a.continuousSession.readIdleMs(s)]]
+ ]);
+ const current=async(req,op)=>{const peer=req.socket?.getPeerCertificate?.();return req.socket?.encrypted===true&&req.socket.authorized===true&&Buffer.isBuffer(peer?.raw)&&createHash('sha256').update(peer.raw).digest('hex')===peerFingerprint&&await admitCaller(req,op)===true&&await a.isCurrent()===true};
+ const send=(res,status,value)=>{const body=JSON.stringify({value});if(Buffer.byteLength(body)>max)throw Error('Unavailable');res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(body)};
+ return async(req,res)=>{
+  if(typeof req.url!=='string'||!req.url.startsWith(base))return false;
+  const op=req.url.slice(base.length),entry=ops.get(op);
+  try{
+   if(req.method!=='POST'||!entry||!await current(req,op)){send(res,403,null);return true}
+   const h=req.headers??{},length=h['content-length'];
+   if(h['content-type']!=='application/json'||h['transfer-encoding']||h['content-encoding']||h.cookie||h.authorization||typeof length!=='string'||!/^\d{1,6}$/.test(length)||+length<2||+length>max){send(res,400,null);return true}
+   const chunks=[];let n=0;for await(const chunk of req){n+=chunk.length;if(n>+length||n>max)throw Error('Invalid');chunks.push(chunk)}
+   const raw=Buffer.concat(chunks).toString('utf8'),b=JSON.parse(raw);
+   if(n!==+length||JSON.stringify(b)!==raw||!exact(b,['args'])||!Array.isArray(b.args)||b.args.length!==entry[0]||!entry[1](b.args)||!await current(req,op)){send(res,403,null);return true}
+   const result=await entry[2](...b.args);
+   if(result===undefined||!await current(req,op))throw Error('Unavailable');
+   send(res,200,result);return true;
+  }catch{if(!res.headersSent)send(res,503,null);else res.destroy();return true}
+ };
+}
