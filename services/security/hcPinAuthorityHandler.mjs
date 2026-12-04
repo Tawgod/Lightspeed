@@ -12,7 +12,9 @@ const ints=xs=>xs.every(x=>Number.isSafeInteger(x)&&x>=0);
 const max=524288;
 export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,audience,authority:a,resolveLoginBucket,now=Date.now}={}){
  if(enabled!==true)return null;
- if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||!atom(tenant)||!atom(audience)||![resolveLoginBucket,now,a?.preflight,a?.isCurrent,a?.verifyCaller,a?.readEnrollment,a?.consumeNonce,a?.reserveLogin,a?.legacyIdentity?.verifyPin,a?.legacyIdentity?.authorize,a?.admitLogin,...['insert','get','readCurrent','touch','expireIfDue','revoke'].map(k=>a?.store?.[k]),...['readState','loadPermissions','readIdleMs'].map(k=>a?.continuousSession?.[k])].every(f=>typeof f==='function'))throw TypeError('Reviewed existing HC Secure authorities required');
+ if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||!atom(tenant)||!atom(audience)||![resolveLoginBucket,now,a?.preflight,a?.isCurrent,a?.verifyCaller,a?.readEnrollment,a?.consumeNonce,a?.legacyIdentity?.authorize,a?.admitLogin,...['insert','get','readCurrent','touch','expireIfDue','revoke'].map(k=>a?.store?.[k]),...['readState','loadPermissions','readIdleMs'].map(k=>a?.continuousSession?.[k])].every(f=>typeof f==='function'))throw TypeError('Reviewed existing HC Secure authorities required');
+ const combined=typeof a.legacyIdentity.reserveAndVerifyPin==='function';
+ if(!combined&&![a.reserveLogin,a.legacyIdentity.verifyPin].every(f=>typeof f==='function'))throw TypeError('Existing rate-limited owner required');
  const scope=s=>exact(s,['tenant','environment','audience','site','device','generation'])&&s.tenant===tenant&&s.environment==='test'&&s.audience===audience&&[s.site,s.device,s.generation].every(atom);
  const employeeInput=x=>exact(x,['employeeId','scope'])&&id(x.employeeId)&&scope(x.scope);
  const ops=new Map([
@@ -22,6 +24,13 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
  ['consumeNonce',[2,([n,t])=>typeof n==='string'&&/^[a-f0-9]{32}$/.test(n)&&ints([t])&&t>now()&&t<=now()+10000,(n,t)=>a.consumeNonce(n,t)]],
  ['authenticatePin',[2,([p,s])=>typeof p==='string'&&/^\d{4}$/.test(p)&&scope(s),async(pin,s)=>{
    const bucket=await resolveLoginBucket(s);if(typeof bucket!=='string'||bucket.length<1||bucket.length>512||/[\x00-\x20\x7f]/.test(bucket)||await a.verifyCaller()!==true)return {status:'UNAVAILABLE'};
+   if(combined){
+    const r=await a.legacyIdentity.reserveAndVerifyPin(pin,s,bucket);
+    if(await resolveLoginBucket(s)!==bucket||await a.isCurrent()!==true||await a.verifyCaller()!==true)return {status:'UNAVAILABLE'};
+    if(r?.status==='RATE_LIMITED'||r?.status==='NOT_VERIFIED')return {status:r.status};
+    const employeeId=canonical(r?.employee?.id);
+    return r?.status==='VERIFIED'&&id(employeeId)&&r.employee.canLookup===true?{status:'VERIFIED',employee:{id:employeeId,canLookup:true}}:{status:'UNAVAILABLE'};
+   }
    const reserved=await a.reserveLogin({pin,ip:bucket});if(reserved===false)return {status:'RATE_LIMITED'};
    if(reserved!==true||await resolveLoginBucket(s)!==bucket||await a.verifyCaller()!==true||await a.isCurrent()!==true)return {status:'UNAVAILABLE'};
    try{const e=await a.legacyIdentity.verifyPin(pin);const employeeId=canonical(e?.id);
