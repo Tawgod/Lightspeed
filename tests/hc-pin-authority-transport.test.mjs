@@ -64,7 +64,7 @@ test('combined owner transport and mounted PIN session end to end',async()=>{
   const t=Date.now(),login=await call(base+'/login','POST','{"pin":"0123"}');assert.equal(login.status,200);
   const elapsed=Date.now()-t,body=await login.json(),cookie=login.headers.get('set-cookie').split(';')[0];assert.equal(body.session.employeeId,employeeId);assert.deepEqual(body.session.tools,[]);assert.deepEqual(x.calls,{reserve:1,verify:1,authorize:1});
   assert.equal((await call(base,'GET','',cookie)).status,200);
-  assert.equal((await fetch(origin+'/HobbyCorner/tools/product-manager/')).status,503);
+  assert.equal((await fetch(origin+'/HobbyCorner/tools/product-manager/api/hc/v1/products/P')).status,503);
   assert.equal((await call(base+'/logout','POST','',cookie)).status,200);
   assert.equal((await call(base,'GET','',cookie)).status,401);
   x.withdraw();assert.equal((await call(base)).status,403);assert.equal((await fetch(origin+'/HobbyCorner/')).status,200);
