@@ -23,7 +23,7 @@ export async function createReviewedPinAuthority({environment:e={},deployment}={
  const yes=op=>async()=>{try{return await call(op)===true}catch{return false}};
  const methods=ks=>Object.freeze(Object.fromEntries(ks.map(k=>[k,(...args)=>call(k,...args)])));
  const close=async()=>{if(!closed){closed=true;channel.close();transport.close();key.fill(0)}};
- return Object.freeze({key,tenant,audience,preflight,isCurrent:yes('isCurrent'),verifyCaller:yes('verifyCaller'),close,
+ return Object.freeze({key,tenant,audience,requireGeneration:true,preflight,isCurrent:yes('isCurrent'),verifyCaller:yes('verifyCaller'),close,
   readEnrollment:f=>call('readEnrollment',f),consumeNonce:(n,t)=>call('consumeNonce',n,t),admitLogin:x=>call('admitLogin',x),verifyGatewayLink:k=>call('verifyGatewayLink',k),consumeGatewayReplay:(n,t)=>call('consumeGatewayReplay',n,t),
   legacyIdentity:Object.freeze({reserveAndVerifyPin:(pin,scope)=>call('authenticatePin',pin,scope),authorize:id=>call('authorize',id)}),
   store:methods(['insert','get','readCurrent','touch','expireIfDue','revoke']),
