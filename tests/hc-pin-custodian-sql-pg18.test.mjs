@@ -1,0 +1,22 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {buildCommissionSql} from '../scripts/hc-pin-commission-local.mjs';
+import {fingerprintHcSessionRoleCatalog,verifyHcSessionRuntimeRole} from '../services/security/hcSessionRuntimeRole.mjs';
+const pw={session:'disposable_session_only',admission:'disposable_admission_only'};
+const run=(sql,user='hc_test',password='disposable_ci_only')=>spawnSync('psql',['-X','-qAt','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-U',user,'-d','hc_owner_stage_test'],{input:sql,encoding:'utf8',env:{...process.env,PGPASSWORD:password}});
+test('exact local commissioning transaction and restricted role login on disposable PG18',async()=>{
+ assert.equal(process.env.HC_PIN_CUSTODIAN_TEST,'disposable-pg18-only');
+ let r=run('REVOKE ALL ON DATABASE hc_owner_stage_test FROM PUBLIC; REVOKE ALL ON SCHEMA public FROM PUBLIC;');assert.equal(r.status,0,r.stderr);
+ const revision='pin-test',policy=JSON.stringify({revision,tools:[],operations:[],policy:{toolPolicies:{}}});
+ r=run(buildCommissionSql({pw,employeeId:'42',generation:'tc1-'+'a'.repeat(64),policy,revision,fingerprint:'b'.repeat(64),site:'store',device:'disposable',devGeneration:'g-test',expiry:Date.now()+86400000,links:['hc-web-secure','hc-timcorp-web','hc-timcorp-secure','hc-secure-orders','hc-orders-secure'].map(id=>({id,kid:'v1'}))}));
+ assert.equal(r.status,0,r.stderr); assert.match(r.stdout,/PIN_SCHEMA:COMMITTED/);
+ const get=p=>JSON.parse(r.stdout.split('\n').find(l=>l.startsWith(p)).slice(p.length));
+ const sc=get('SESSION_CATALOG:'),ac=get('ADMISSION_CATALOG:');
+ assert.equal(await verifyHcSessionRuntimeRole({enabled:true,environment:'test',deployment:{projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c'},client:{query:async()=>({rows:[{catalog:sc}]})},review:{database:'hc_owner_stage_test',role:'hc_pin_session_runtime',schema:'hc_pin_session',catalogDigest:fingerprintHcSessionRoleCatalog(sc)}}),true);
+ assert.equal(ac.tables.length,3);
+ assert.equal(run("SELECT employee FROM hc_pin_session.state WHERE tenant='hobby-corner';",'hc_pin_session_runtime',pw.session).stdout.trim(),'42');
+ assert.equal(run("SELECT count(*) FROM hc_pin_admission.links WHERE tenant='hobby-corner';",'hc_pin_admission_runtime',pw.admission).stdout.trim(),'5');
+ assert.notEqual(run("DELETE FROM hc_pin_session.state;",'hc_pin_session_runtime',pw.session).status,0);
+ assert.notEqual(run("SELECT * FROM hc_pin_session.state;",'hc_pin_admission_runtime',pw.admission).status,0);
+});
