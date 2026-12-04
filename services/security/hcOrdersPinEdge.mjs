@@ -14,7 +14,7 @@ export function createHcOrdersPinEdge({environment:e,loginLimiter,identity,scann
  const inbound=readHcPinLink(e,'hc-secure-orders');
  const current=async()=>{try{return await control.call('isCurrent',{kid:inbound.kid})===true}catch{return false}};
  const bucket=async s=>scope(s)?control.call('resolveLoginBucket',{scope:s,kid:inbound.kid}):null;
- const safeEmployee=r=>{const employeeId=canonical(r?.id);return id(employeeId)&&r.canLookup===true?{id:employeeId,canLookup:true}:null};
+ const safeEmployee=r=>{const employeeId=canonical(r?.id);return id(employeeId)&&r.canLookup===true&&typeof r.employmentGeneration==='string'&&/^tc1-[a-f0-9]{64}$/.test(r.employmentGeneration)?{id:employeeId,canLookup:true,employmentGeneration:r.employmentGeneration}:null};
  const preflight=async()=>{try{
   // Read-only proof of the exact already initialized shared limiter relation
   // and effective privileges; never spend a live attempt for health.
@@ -25,13 +25,13 @@ export function createHcOrdersPinEdge({environment:e,loginLimiter,identity,scann
   consumeReplay:({requestId,expiresAt})=>control.call('reserveInboundNonce',{requestId,expiresAt,kid:inbound.kid}),
   async dispatch({operation,body}){
    if(operation==='preflight'&&exact(body,[]))return preflight();
-   if(operation==='authorize'&&exact(body,['employeeId'])&&id(body.employeeId)){const r=safeEmployee(await identity.authorize(body.employeeId,{timeoutMs:1200}));return r?.id===body.employeeId?r:null}
+   if(operation==='authorize'&&exact(body,['employeeId'])&&id(body.employeeId)){const r=safeEmployee(await identity.authorize(body.employeeId,{timeoutMs:1200,employmentGeneration:true}));return r?.id===body.employeeId?r:null}
    if(operation!=='authenticatePin'||!exact(body,['pin','scope','bucket'])||typeof body.pin!=='string'||!/^\d{4}$/.test(body.pin)||!scope(body.scope)||typeof body.bucket!=='string'||!body.bucket.startsWith('device:')||body.bucket.length>512)throw fail();
    if(await bucket(body.scope)!==body.bucket||await current()!==true)return {status:'UNAVAILABLE'};
    const allowed=await loginLimiter({pin:body.pin,ip:body.bucket,deadlineMs:1000});
    if(allowed===false)return {status:'RATE_LIMITED'};
    if(allowed!==true||await bucket(body.scope)!==body.bucket||await current()!==true)return {status:'UNAVAILABLE'};
-   try{const r=safeEmployee(await identity.verifyPin(body.pin,{timeoutMs:1200}));return r?{status:'VERIFIED',employee:r}:{status:'UNAVAILABLE'}}catch(err){return {status:err?.status===401?'NOT_VERIFIED':'UNAVAILABLE'}}
+   try{const r=safeEmployee(await identity.verifyPin(body.pin,{timeoutMs:1200,employmentGeneration:true}));return r?{status:'VERIFIED',employee:r}:{status:'UNAVAILABLE'}}catch(err){return {status:err?.status===401?'NOT_VERIFIED':'UNAVAILABLE'}}
   }});
  return Object.freeze({handle:mount.handle,close(){mount.close();control.close()}});
 }
