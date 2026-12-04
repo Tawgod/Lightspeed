@@ -1570,11 +1570,24 @@ app.post('/api/timeclock/clock-out', async (req,res) => {
 });
 
 
+// Only for the explicitly opted-in server-side shared session consumer.
+ // The committed tuple version invalidates a session on any employee row update,
+ // including PIN reassignment or active off/on, without changing the employee DB.
+function scannerEmploymentProjection(req){
+ return req.get('x-hc-employment-generation')==='1';
+}
+function scannerEmploymentGeneration(row){
+ const secret=String(process.env.SCANNER_SERVICE_SECRET||'');
+ if(secret.length<32||!row?.row_version||!row?.row_location||!/^\d+$/.test(String(row.snapshot_epoch)))throw new Error('Employment currentness unavailable');
+ return 'tc1-'+crypto.createHmac('sha256',secret).update(JSON.stringify(['hc.employment.current/1',String(row.id),row.row_version,row.row_location,String(row.snapshot_epoch),row.active])).digest('hex');
+}
+const scannerCurrentProjection=',xmin::text AS row_version,ctid::text AS row_location, floor(pg_snapshot_xmax(pg_current_snapshot())::text::numeric/4294967296)::text AS snapshot_epoch';
 function scannerServiceAuthorized(req) {
   const secret=String(process.env.SCANNER_SERVICE_SECRET||'');
   const supplied=String(req.get('x-scanner-service-secret')||'');
-  if(secret.length<32 || supplied.length!==secret.length)return false;
-  return crypto.timingSafeEqual(Buffer.from(secret),Buffer.from(supplied));
+  const expectedBytes=Buffer.from(secret),suppliedBytes=Buffer.from(supplied);
+  if(secret.length<32||expectedBytes.length!==suppliedBytes.length)return false;
+  return crypto.timingSafeEqual(expectedBytes,suppliedBytes);
 }
 
 // Resolve an employee's linked Lightspeed user on each authorization request.
@@ -1619,12 +1632,14 @@ app.post('/api/timeclock/integrations/scanner/verify-pin', async (req,res) => {
   if(!/^\d{4}$/.test(pin))return res.status(401).json({error:'Invalid employee credentials.'});
   try{
     const rows=await pool.query(
-      'SELECT id,name,active FROM employees WHERE pin_hash=$1 AND active=TRUE LIMIT 1',
+      'SELECT id,name,active'+(scannerEmploymentProjection(req)?scannerCurrentProjection:'')+' FROM employees WHERE pin_hash=$1 AND active=TRUE LIMIT 1',
       [pinHash(pin)]
     );
     const employee=rows.rows[0];
     if(!employee)return res.status(401).json({error:'Invalid employee credentials.'});
-    return res.json({employee:await scannerEffectivePermissions(employee)});
+    const result=await scannerEffectivePermissions(employee);
+    if(scannerEmploymentProjection(req))result.employmentGeneration=scannerEmploymentGeneration(employee);
+    return res.json({employee:result});
   }catch(error){return res.status(503).json({error:'Employee verification unavailable.'});}
 });
 
@@ -1637,12 +1652,14 @@ app.post('/api/timeclock/integrations/scanner/authorize', async (req,res) => {
   if(!Number.isSafeInteger(employeeId)||employeeId<=0)return res.status(400).json({error:'Valid employee ID required.'});
   try{
     const rows=await pool.query(
-      'SELECT id,name,active FROM employees WHERE id=$1 AND active=TRUE LIMIT 1',
+      'SELECT id,name,active'+(scannerEmploymentProjection(req)?scannerCurrentProjection:'')+' FROM employees WHERE id=$1 AND active=TRUE LIMIT 1',
       [employeeId]
     );
     const employee=rows.rows[0];
     if(!employee)return res.status(403).json({error:'Employee access revoked.'});
-    return res.json({employee:await scannerEffectivePermissions(employee)});
+    const result=await scannerEffectivePermissions(employee);
+    if(scannerEmploymentProjection(req))result.employmentGeneration=scannerEmploymentGeneration(employee);
+    return res.json({employee:result});
   }catch(error){return res.status(503).json({error:'Employee authorization unavailable.'});}
 });
 
