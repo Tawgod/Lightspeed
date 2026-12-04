@@ -7,6 +7,7 @@ import * as admission from '../.security-source/services/security/hcGatewayPinAd
 import * as handler from '../.security-source/services/security/hcGatewayPinHandler.mjs';
 import * as identity from '../.security-source/services/security/hcExistingPinIdentity.mjs';
 import * as owner from '../.security-source/services/security/hcHostedBrowserSession.mjs';
+import {createHcPinGatewayEnvelopeWeb} from '../.security-source/services/security/hcPinGatewayEnvelopeWeb.mjs';
 import {createReviewedPinAuthority} from './private-pin-config/ports.mjs';
 const deployment=Object.freeze({projectId:process.env.RAILWAY_PROJECT_ID,environmentId:process.env.RAILWAY_ENVIRONMENT_ID});
 const port=Number(process.env.PORT);
@@ -15,7 +16,8 @@ let runtime=null,authority=null;
 if(process.env.HC_EMPLOYEE_PIN_ENABLED==='true'){
  try{
   authority=await createReviewedPinAuthority({environment:process.env,deployment});
-  runtime=await createGatewayPinRuntime({enabled:true,environment:'test',deployment,authority,security:{...admission,...handler,...identity,...owner}});
+  const inner=await createGatewayPinRuntime({enabled:true,environment:'test',deployment,authority,security:{...admission,...handler,...identity,...owner}});
+  runtime=createHcPinGatewayEnvelopeWeb({environment:process.env,authority,runtime:inner});
  }catch{
   try{await authority?.close?.()}catch{}
   console.error('HC_EMPLOYEE_PIN_UNAVAILABLE');
