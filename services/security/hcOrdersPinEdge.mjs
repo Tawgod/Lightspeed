@@ -11,8 +11,9 @@ export function createHcOrdersPinEdge({environment:e,loginLimiter,identity,scann
  if(e.RAILWAY_PROJECT_ID!=='f7e91de7-43f6-472e-b4ca-46b0623f8e0e'||e.RAILWAY_ENVIRONMENT_ID!=='c562fbb2-8431-4beb-834d-6938b3a2ad10'||e.RAILWAY_SERVICE_ID!=='51d921cd-70e4-47d7-9073-9dca6e83df5b'||e.SCANNER_ENABLED!=='true'||new URL(e.SCANNER_TIMECLOCK_ORIGIN).href!=='http://timeclock.railway.internal:8080/'||![loginLimiter,identity?.verifyPin,identity?.authorize,scannerPool?.query].every(f=>typeof f==='function'))throw fail();
  const control=createHcPinLinkClient({environment:e,linkId:'hc-orders-secure',origin:e.HC_PIN_AUTHORITY_ORIGIN});
  const scope=s=>exact(s,['tenant','environment','site','device','audience','generation'])&&s.tenant==='hobby-corner'&&s.environment==='test'&&s.audience==='hc-tools'&&[s.site,s.device,s.generation].every(atom);
- const current=async()=>{try{return await control.call('isCurrent',{})===true}catch{return false}};
- const bucket=async s=>scope(s)?control.call('resolveLoginBucket',{scope:s}):null;
+ const inbound=readHcPinLink(e,'hc-secure-orders');
+ const current=async()=>{try{return await control.call('isCurrent',{kid:inbound.kid})===true}catch{return false}};
+ const bucket=async s=>scope(s)?control.call('resolveLoginBucket',{scope:s,kid:inbound.kid}):null;
  const safeEmployee=r=>{const employeeId=canonical(r?.id);return id(employeeId)&&r.canLookup===true?{id:employeeId,canLookup:true}:null};
  const preflight=async()=>{try{
   // Read-only proof of the exact already initialized shared limiter relation
@@ -21,7 +22,7 @@ export function createHcOrdersPinEdge({environment:e,loginLimiter,identity,scann
   return q.rows?.length===1&&q.rows[0].db===true&&q.rows[0].present===true&&q.rows[0].rw===true&&await control.call('preflight',{})===true;
  }catch{return false}};
  const mount=createHcPinLinkMount({environment:e,linkId:'hc-secure-orders',verifyLink:current,
-  consumeReplay:({requestId,expiresAt})=>control.call('reserveInboundNonce',{requestId,expiresAt}),
+  consumeReplay:({requestId,expiresAt})=>control.call('reserveInboundNonce',{requestId,expiresAt,kid:inbound.kid}),
   async dispatch({operation,body}){
    if(operation==='preflight'&&exact(body,[]))return preflight();
    if(operation==='authorize'&&exact(body,['employeeId'])&&id(body.employeeId)){const r=safeEmployee(await identity.authorize(body.employeeId,{timeoutMs:1200}));return r?.id===body.employeeId?r:null}
