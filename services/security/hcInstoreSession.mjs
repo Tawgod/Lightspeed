@@ -86,6 +86,9 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
     if(!same(s,await context(request))||await admitLogin({employeeId,scope:{...s}})!==true)return denied();
     before=await centralState(employeeId,s);if(!before||before.status!=='ACTIVE')return before?denied():unavailable();
     const active=await identity.checkActive(employeeId);if(active?.status==='INACTIVE')return denied();if(!verified(active,employeeId))return unavailable();
+    // Operational identity includes a committed Timeclock generation. The PIN
+    // match, canonical active check and central state must describe the same row.
+    if(r.employee.employmentGeneration!==undefined&&(active.employee.employmentGeneration!==r.employee.employmentGeneration||before.employmentGeneration!==r.employee.employmentGeneration))return denied();
    }else{
     if(await admitLogin({employeeId,scope:{...s}})!==true)return denied();
     before=continuous?await centralState(employeeId,s):null;
