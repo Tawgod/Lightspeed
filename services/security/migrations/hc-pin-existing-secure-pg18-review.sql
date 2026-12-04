@@ -6,12 +6,13 @@ BEGIN;
 DO $$BEGIN
  IF current_database()<>'hc_owner_stage_test' OR current_setting('server_version_num')::int NOT BETWEEN 180000 AND 189999
  OR to_regnamespace('hc_pin_session') IS NOT NULL OR to_regnamespace('hc_pin_admission') IS NOT NULL
- OR EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('hc_pin_session_runtime','hc_pin_admission_runtime'))
+ OR EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('hc_pin_session_runtime','hc_pin_admission_runtime','hc_pin_control'))
  THEN RAISE EXCEPTION 'Wrong or nonempty PIN target'; END IF;
 END$$;
 CREATE ROLE hc_pin_session_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 CREATE ROLE hc_pin_admission_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-GRANT CONNECT ON DATABASE hc_owner_stage_test TO hc_pin_session_runtime,hc_pin_admission_runtime;
+CREATE ROLE hc_pin_control NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT CONNECT ON DATABASE hc_owner_stage_test TO hc_pin_session_runtime,hc_pin_admission_runtime,hc_pin_control;
 CREATE SCHEMA hc_pin_session;
 CREATE SCHEMA hc_pin_admission;
 REVOKE ALL ON SCHEMA hc_pin_session,hc_pin_admission FROM PUBLIC;
@@ -40,7 +41,7 @@ DO $$DECLARE t text;BEGIN
  FOREACH t IN ARRAY ARRAY['settings','state','revisions','sessions','employment_receipts'] LOOP
  EXECUTE format('ALTER TABLE hc_pin_session.%I ENABLE ROW LEVEL SECURITY',t);
  EXECUTE format('ALTER TABLE hc_pin_session.%I FORCE ROW LEVEL SECURITY',t);
- EXECUTE format('CREATE POLICY pin_tenant ON hc_pin_session.%I TO hc_pin_session_runtime USING (tenant=''hobby-corner'') WITH CHECK (tenant=''hobby-corner'')',t);
+ EXECUTE format('CREATE POLICY pin_tenant ON hc_pin_session.%I TO hc_pin_session_runtime,hc_pin_control USING (tenant=''hobby-corner'') WITH CHECK (tenant=''hobby-corner'')',t);
  EXECUTE format('CREATE TRIGGER pin_fence BEFORE INSERT OR UPDATE OR DELETE ON hc_pin_session.%I FOR EACH ROW EXECUTE FUNCTION hc_pin_session.fence_write()',t);
  END LOOP;
 END$$;
@@ -58,12 +59,19 @@ DO $$DECLARE t text;BEGIN
  FOREACH t IN ARRAY ARRAY['devices','links','nonces'] LOOP
  EXECUTE format('ALTER TABLE hc_pin_admission.%I ENABLE ROW LEVEL SECURITY',t);
  EXECUTE format('ALTER TABLE hc_pin_admission.%I FORCE ROW LEVEL SECURITY',t);
- EXECUTE format('CREATE POLICY pin_tenant ON hc_pin_admission.%I TO hc_pin_admission_runtime USING (tenant=''hobby-corner'') WITH CHECK (tenant=''hobby-corner'')',t);
+ EXECUTE format('CREATE POLICY pin_tenant ON hc_pin_admission.%I TO hc_pin_admission_runtime,hc_pin_control USING (tenant=''hobby-corner'') WITH CHECK (tenant=''hobby-corner'')',t);
  END LOOP;
 END$$;
 GRANT USAGE ON SCHEMA hc_pin_admission TO hc_pin_admission_runtime;
 GRANT SELECT ON hc_pin_admission.devices,hc_pin_admission.links TO hc_pin_admission_runtime;
 GRANT INSERT ON hc_pin_admission.nonces TO hc_pin_admission_runtime;
+GRANT USAGE ON SCHEMA hc_pin_session,hc_pin_admission TO hc_pin_control;
+GRANT SELECT,INSERT,UPDATE ON hc_pin_session.settings,hc_pin_session.state TO hc_pin_control;
+GRANT SELECT,INSERT ON hc_pin_session.revisions,hc_pin_session.employment_receipts TO hc_pin_control;
+GRANT SELECT ON hc_pin_session.sessions TO hc_pin_control;
+GRANT UPDATE(last_activity,idle_until,revision,revoked) ON hc_pin_session.sessions TO hc_pin_control;
+GRANT SELECT,INSERT,UPDATE ON hc_pin_admission.devices,hc_pin_admission.links TO hc_pin_control;
+-- Nonce retention is a separate reviewed custodian task; no runtime DELETE.
 -- Intentionally NO device, link, employee, policy, idle setting or credential rows.
 -- Review actual grants including inherited PUBLIC privileges. If isolation
 -- fails, do NOT alter legacy roles or database privileges automatically.
