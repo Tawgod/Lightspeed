@@ -5,7 +5,7 @@ import {createHcServiceHttpsHandler} from './hcServiceHttps.mjs';
 export const hcPinAuthorityEdgePath='/internal/hc/pin/authority-envelope/v1';
 export function createHcPinAuthorityEdge({enabled=false,deployment,tenant,audience,authority,resolveLoginBucket,verifyLink,consumeReplay,kid,requestKey,responseKey,now=Date.now}={}){
  if(enabled!==true)return null;
- if(typeof verifyLink!=='function'||typeof consumeReplay!=='function'||typeof authority?.legacyIdentity?.reserveAndVerifyPin!=='function')throw Error('Reviewed combined PIN authority required');
+ if(typeof verifyLink!=='function'||typeof consumeReplay!=='function'||typeof authority?.legacyIdentity?.reserveAndVerifyPin!=='function'||typeof authority?.verifyGatewayLink!=='function'||typeof authority?.consumeGatewayReplay!=='function')throw Error('Reviewed combined PIN authority required');
  const dispatcher=createHcPinAuthorityDispatcher({enabled,deployment,tenant,audience,authority,resolveLoginBucket,now});
  const receiver=createHcServiceEnvelopeReceiver({linkId:'hc-web-secure',caller:'hc-tools-web',owner:'hc-secure',kid,requestKey,responseKey,operations:dispatcher.operations,now,
   isCurrent:async op=>await verifyLink(op)===true&&await authority.isCurrent()===true,consumeNonce:consumeReplay,dispatch:dispatcher.dispatch});
