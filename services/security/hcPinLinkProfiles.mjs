@@ -2,7 +2,7 @@
 import {createHcServiceEnvelopeClient,createHcServiceEnvelopeReceiver} from './hcServiceEnvelope.mjs';
 import {createHcServiceHttpsExchange,createHcServiceHttpsHandler} from './hcServiceHttps.mjs';
 const profiles=Object.freeze({
- 'hc-web-secure':{prefix:'HC_PIN_WEB_SECURE',caller:'hc-tools-web',owner:'hc-secure',path:'/internal/hc/pin/authority-envelope/v1',operations:['preflight','isCurrent','verifyCaller','readEnrollment','consumeNonce','consumeGatewayReplay','authenticatePin','authorize','admitLogin','insert','get','readCurrent','touch','expireIfDue','revoke','readState','loadPermissions','readIdleMs']},
+ 'hc-web-secure':{prefix:'HC_PIN_WEB_SECURE',caller:'hc-tools-web',owner:'hc-secure',path:'/internal/hc/pin/authority-envelope/v1',operations:['preflight','isCurrent','verifyCaller','readEnrollment','consumeNonce','verifyGatewayLink','consumeGatewayReplay','authenticatePin','authorize','admitLogin','insert','get','readCurrent','touch','expireIfDue','revoke','readState','loadPermissions','readIdleMs']},
  'hc-timcorp-web':{prefix:'HC_PIN_TIMCORP_WEB',caller:'hc-timcorp',owner:'hc-tools-web',path:'/internal/hc/pin/gateway-envelope/v1',origin:'https://hobby-corner-tools-web-development.up.railway.app',operations:['preflight','session']},
  'hc-timcorp-secure':{prefix:'HC_PIN_TIMCORP_SECURE',caller:'hc-timcorp',owner:'hc-secure',path:'/internal/hc/pin/device-envelope/v1',operations:['preflight','readEnrollment']},
  'hc-secure-orders':{prefix:'HC_PIN_SECURE_ORDERS',caller:'hc-secure',owner:'hc-orders',path:'/internal/hc/pin/orders-envelope/v1',origin:'https://special-orders-test-production.up.railway.app',operations:['preflight','authenticatePin','authorize']},
