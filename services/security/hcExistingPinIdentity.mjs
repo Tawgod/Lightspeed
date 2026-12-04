@@ -7,13 +7,22 @@ const verified=e=>({status:'VERIFIED',employee:{id:e,active:true,employeeNumber:
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(x);
 export function createHcExistingPinIdentity({enabled=false,legacyIdentity,reserveLogin,verifyCaller}={}){
  if(enabled!==true)return null;
- if(![legacyIdentity?.verifyPin,legacyIdentity?.authorize,reserveLogin,verifyCaller].every(f=>typeof f==='function'))throw TypeError('Existing PIN verifier, durable limiter and admitted caller required');
+ const combined=typeof legacyIdentity?.reserveAndVerifyPin==='function';
+ if(![legacyIdentity?.authorize,verifyCaller].every(f=>typeof f==='function')||!combined&&![legacyIdentity?.verifyPin,reserveLogin].every(f=>typeof f==='function'))throw TypeError('Existing PIN verifier, durable limiter and admitted caller required');
  return Object.freeze({
   async verifyPinOnly(pin,scope){
    if(typeof pin!=='string'||!/^\d{4}$/.test(pin))return denied();
    if(!scope||scope.environment!=='test'||!['tenant','site','device','audience','generation'].every(k=>atom(scope[k])))return unavailable();
    try{
     if(await verifyCaller()!==true)return unavailable();
+    if(combined){
+     const result=await legacyIdentity.reserveAndVerifyPin(pin,{...scope});
+     if(await verifyCaller()!==true)return unavailable();
+     if(result?.status==='RATE_LIMITED')return {status:'RATE_LIMITED'};
+     if(result?.status==='NOT_VERIFIED')return denied();
+     const canonical=id(result?.employee?.id);
+     return result?.status==='VERIFIED'&&canonical&&result.employee.canLookup===true?verified(canonical):unavailable();
+    }
     // Reserve using existing global and PIN buckets; address bucket uses
     // server-owned device identity, not a browser supplied IP/header.
     const allowed=await reserveLogin({pin,ip:'device:'+scope.tenant+':'+scope.site+':'+scope.device});
