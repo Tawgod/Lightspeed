@@ -5,6 +5,7 @@ const target={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c
 const base='/internal/hc/pin/authority/v1/';
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x)&&BigInt(x)<=9223372036854775807n;
+const canonical=x=>typeof x==='number'&&Number.isSafeInteger(x)&&x>0?String(x):typeof x==='string'?x:null;
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const ints=xs=>xs.every(x=>Number.isSafeInteger(x)&&x>=0);
@@ -22,12 +23,12 @@ export function createHcPinAuthorityHandler({enabled=false,deployment,tenant,aud
  ['authenticatePin',[2,([p,s])=>typeof p==='string'&&/^\d{4}$/.test(p)&&scope(s),async(pin,s)=>{
    const bucket=await resolveLoginBucket(s);if(typeof bucket!=='string'||bucket.length<1||bucket.length>512||/[\x00-\x20\x7f]/.test(bucket)||await a.verifyCaller()!==true)return {status:'UNAVAILABLE'};
    const reserved=await a.reserveLogin({pin,ip:bucket});if(reserved===false)return {status:'RATE_LIMITED'};
-   if(reserved!==true||await resolveLoginBucket(s)!==bucket||await a.verifyCaller()!==true)return {status:'UNAVAILABLE'};
-   try{const e=await a.legacyIdentity.verifyPin(pin);const canonical=typeof e?.id==='number'&&Number.isSafeInteger(e.id)?String(e.id):e?.id;
-    return id(canonical)&&e.canLookup===true?{status:'VERIFIED',employee:{id:canonical,canLookup:true}}:{status:'UNAVAILABLE'};
+   if(reserved!==true||await resolveLoginBucket(s)!==bucket||await a.verifyCaller()!==true||await a.isCurrent()!==true)return {status:'UNAVAILABLE'};
+   try{const e=await a.legacyIdentity.verifyPin(pin);const employeeId=canonical(e?.id);
+    return id(employeeId)&&e.canLookup===true?{status:'VERIFIED',employee:{id:employeeId,canLookup:true}}:{status:'UNAVAILABLE'};
    }catch(err){return {status:err?.status===401?'NOT_VERIFIED':'UNAVAILABLE'}}
  }]],
- ['authorize',[1,([e])=>id(e),async e=>{const r=await a.legacyIdentity.authorize(e);return String(r?.id)===e&&r.canLookup===true?{id:e,canLookup:true}:null}]],
+ ['authorize',[1,([e])=>id(e),async e=>{const r=await a.legacyIdentity.authorize(e);return canonical(r?.id)===e&&r.canLookup===true?{id:e,canLookup:true}:null}]],
  ['admitLogin',[1,([x])=>employeeInput(x),x=>a.admitLogin(x)]],
  ['insert',[1,([r])=>hex(r?.key)&&id(r.employeeId)&&scope(r.scope),r=>a.store.insert(r)]],
  ['get',[1,([k])=>hex(k),k=>a.store.get(k)]],
