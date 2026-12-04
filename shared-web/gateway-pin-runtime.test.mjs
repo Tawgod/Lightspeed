@@ -28,7 +28,7 @@ test('exact released Security chain on Web listener; synthetic authority only',a
  const cookie=set.split(';')[0],body=await login.json();assert.deepEqual(body.session.tools,['products']);assert.equal(body.session.employeeId,'42');assert.equal(body.token,undefined);assert.equal(verified,2);assert.equal(reserved,3);assert.equal(authorized,1);
  const status=await signed(base,'GET','',cookie);assert.equal(status.status,200);assert.equal((await status.json()).session.employeeId,'42');
  assert.equal((await signed(base+'/login','POST','{"pin":"0123"}',cookie)).status,409);assert.equal(verified,2);
- assert.equal((await fetch(origin+'/HobbyCorner/tools/product-manager/',{headers:{cookie}})).status,503);
+ assert.equal((await fetch(origin+'/HobbyCorner/tools/product-manager/api/hc/v1/products/P',{headers:{cookie}})).status,503);
  assert.equal((await signed(base+'/logout','POST','',cookie)).status,200);assert.equal((await signed(base,'GET','',cookie)).status,401);
  const next=await signed(base+'/login','POST','{"pin":"0123"}');assert.equal(next.status,200);const nextCookie=next.headers.get('set-cookie').split(';')[0];
  active=false;assert.equal((await signed(base,'GET','',nextCookie)).status,401);active=true;
