@@ -32,11 +32,25 @@ test('every allocated tool and employee route is reserved under the canonical pr
   assert.equal(canonical.origin,'https://timcorp-projects.com');
   assert.equal(canonical.pathname,basePath+r.path);
   const reply=await fetch(origin+canonical.pathname,{redirect:'manual'});
-  assert.equal(reply.status,['home','employee'].includes(r.id)?200:503,r.id);
+  assert.equal(reply.status,['home','employee','split'].includes(r.id)?200:503,r.id);
   assert.equal(reply.headers.get('set-cookie'),null);
   assert.equal((await fetch(origin+canonical.pathname,{method:'HEAD',redirect:'manual'})).status,reply.status,r.id);
   if(!['home','employee'].includes(r.id))assert.equal((await fetch(origin+canonical.pathname,{method:'POST',body:'{}'})).status,405,r.id);
  }
  assert.equal(ids.size,routes.length);
- t.diagnostic('Reserved '+routes.length+' canonical paths; only dashboard and Employee Home enabled');
+ t.diagnostic('Reserved '+routes.length+' canonical paths; dashboard, Employee Home and data-free Split shell enabled');
+});
+
+test('Split shell exact static routes only, no authentication or data fallback',async t=>{
+ const server=createCommissioningDashboard();await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const origin='http://127.0.0.1:'+server.address().port,base='/HobbyCorner',p=base+'/tools/split-recall/';
+ const get=(path,opts)=>fetch(origin+path,{redirect:'manual',...opts});
+ const h=await get(p);assert.equal(h.status,200);assert.match(h.headers.get('content-security-policy'),/connect-src 'none'/);assert.equal(h.headers.get('set-cookie'),null);assert.equal(h.headers.get('cache-control'),'no-store');
+ const html=await h.text();assert.match(html,/id="hc-split-root"/);assert.match(html,/assets\/operational\/shell-entry.mjs/);assert.doesNotMatch(html,/employee-pin-form|name="pin"|<script>/);
+ assert.equal((await get(p.slice(0,-1))).headers.get('location'),p);
+ for(const name of ['shell-entry.mjs','shell.mjs','shared-review.generated.mjs','shell.css']){
+  const u=p+'assets/operational/'+name,r=await get(u);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),name.endsWith('.css')?/text\/css/:/text\/javascript/);assert.ok((await r.text()).length>0);const head=await get(u,{method:'HEAD'});assert.equal(head.status,200);assert.equal(await head.text(),'');
+ }
+ for(const path of [p+'api/hc/v1/customers/search',p+'assets/operational/entry.mjs',p+'assets/operational/mount.mjs',base+'/private/session'])assert.equal((await get(path)).status,503,path);
+ assert.equal((await get(p+'?x=1')).status,404);assert.equal((await get(p,{method:'POST',body:'{}'})).status,405);assert.match(await(await get(base+'/')).text(),/href="\/HobbyCorner\/tools\/split-recall\/"/);
 });
