@@ -8,9 +8,11 @@ export function createTimeclockScannerIdentity({baseUrl,serviceSecret,fetchImpl=
   if(root.protocol==='http:'&&!(/^(?:localhost|127\.0\.0\.1|\[::1\])$/.test(root.hostname)||root.hostname.endsWith('.railway.internal'))){
     throw new Error('Unencrypted Timeclock requests require a private service origin.');
   }
-  async function request(endpoint,payload){
+  async function request(endpoint,payload,options={}){
+    const bound=options.timeoutMs===undefined?timeoutMs:options.timeoutMs;
+    if(!Number.isSafeInteger(bound)||bound<100||bound>timeoutMs)throw new Error('Invalid Timeclock request bound');
     const response=await fetchImpl(new URL(endpoint,root),{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(timeoutMs),
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(bound),
       headers:{'Content-Type':'application/json','Accept':'application/json','x-scanner-service-secret':serviceSecret},
       body:JSON.stringify(payload)
     });
@@ -20,7 +22,7 @@ export function createTimeclockScannerIdentity({baseUrl,serviceSecret,fetchImpl=
     return {id:data.employee.id,name:data.employee.name,canLookup:data.employee.canLookup,canApprove:data.employee.canApprove,role:typeof data.employee.role==='string'?data.employee.role:null,permissionSource:typeof data.employee.permissionSource==='string'?data.employee.permissionSource:'read_only',permissionReason:typeof data.employee.permissionReason==='string'?data.employee.permissionReason:null};
   }
   return {
-    verifyPin:pin=>request('/api/timeclock/integrations/scanner/verify-pin',{pin}),
-    authorize:employeeId=>request('/api/timeclock/integrations/scanner/authorize',{employeeId})
+    verifyPin:(pin,options)=>request('/api/timeclock/integrations/scanner/verify-pin',{pin},options),
+    authorize:(employeeId,options)=>request('/api/timeclock/integrations/scanner/authorize',{employeeId},options)
   };
 }
