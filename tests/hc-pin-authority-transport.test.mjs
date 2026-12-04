@@ -41,3 +41,33 @@ test('native mTLS exact owner preflight and combined existing PIN verification p
 test('owner nonce, coherent session and policy ports delegate without granting access',async()=>{const x=await rig();try{const k='a'.repeat(64),n='b'.repeat(32);assert.equal(await x.client.consumeNonce(n,Date.now()+5000),true);assert.equal(await x.client.consumeNonce(n,Date.now()+5000),false);const r={key:k,employeeId,scope};assert.equal(await x.client.store.insert(r),true);assert.deepEqual(await x.client.store.get(k),r);assert.deepEqual((await x.client.store.readCurrent(k,scope)).record,r);assert.equal(await x.client.continuousSession.readIdleMs(scope),900000);assert.deepEqual((await x.client.continuousSession.loadPermissions({employeeId,scope})).tools,[]);await assert.rejects(x.client.store.readCurrent(k,{...scope,tenant:'other'}));assert.equal(await x.client.store.revoke(k),true);assert.equal(await x.client.store.get(k),null);x.withdraw();assert.equal(await x.client.isCurrent(),false);await assert.rejects(x.client.store.get(k))}finally{await x.close()}});
 test('withdrawal after shared reservation denies without invoking raw verifier',async()=>{const x=await rig();try{x.withdrawDuringReserve();assert.equal((await x.identity.verifyPinOnly('0123',scope)).status,'UNAVAILABLE');assert.deepEqual(x.calls,{reserve:1,verify:0,authorize:0})}finally{await x.close()}});
 test('missing config, wrong deployment, wrong server pin, other client cert, unready authority fail closed',async()=>{const x=await rig();try{await assert.rejects(createReviewedPinAuthority({environment:{},deployment:web}));await assert.rejects(createReviewedPinAuthority({environment:x.env,deployment:owner}));const bad=await createReviewedPinAuthority({environment:{...x.env,HC_PIN_AUTHORITY_SERVER_SHA256:'0'.repeat(64)},deployment:web});try{assert.equal(await bad.preflight(),false)}finally{await bad.close()}const other=await createReviewedPinAuthority({environment:{...x.env,HC_PIN_AUTHORITY_CLIENT_CERT_PEM:x.read('other.pem'),HC_PIN_AUTHORITY_CLIENT_KEY_PEM:x.read('other.key')},deployment:web});try{assert.equal(await other.preflight(),false)}finally{await other.close()}x.unready();assert.equal(await x.client.preflight(),false);assert.deepEqual(x.calls,{reserve:0,verify:0,authorize:0})}finally{await x.close()}});
+
+ // Web reciprocal: same real mTLS client and owner dispatcher, full Security
+ // gateway receiver, browser session and existing Web listener. Test authority
+ // callbacks remain disposable synthetic inputs, never operational evidence.
+test('combined owner transport and mounted PIN session end to end',async()=>{
+ const x=await rig();let server;
+ try{
+  const {createCommissioningDashboard}=await import('../shared-web/commissioning-dashboard.mjs');
+  const {createGatewayPinRuntime}=await import('../shared-web/gateway-pin-runtime.mjs');
+  const gateway=await import('../.security-source/services/security/hcGatewayPinAdmission.mjs');
+  const handler=await import('../.security-source/services/security/hcGatewayPinHandler.mjs');
+  const identity=await import('../.security-source/services/security/hcExistingPinIdentity.mjs');
+  const browser=await import('../.security-source/services/security/hcHostedBrowserSession.mjs');
+  const pinRuntime=await createGatewayPinRuntime({enabled:true,deployment:web,authority:x.client,security:{...gateway,...handler,...identity,...browser}});
+  server=createCommissioningDashboard({pinRuntime});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port,base='/HobbyCorner/private/session';
+  const enrollment={fingerprint:'a'.repeat(64),active:true,site:'store',device:'pc',generation:'g1',notAfter:Date.now()+60000};
+  const call=(path,method='GET',body='',cookie='')=>fetch(origin+path,{method,headers:{...gateway.signHcGatewayPinRequest({key:x.client.key,method,path,body:Buffer.from(body),cookie,enrollment}),...(body?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(body?{body}:{})});
+  assert.equal((await fetch(origin+base)).status,403);
+  assert.equal((await call(base)).status,401);
+  const t=Date.now(),login=await call(base+'/login','POST','{"pin":"0123"}');assert.equal(login.status,200);
+  const elapsed=Date.now()-t,body=await login.json(),cookie=login.headers.get('set-cookie').split(';')[0];assert.equal(body.session.employeeId,employeeId);assert.deepEqual(body.session.tools,[]);assert.deepEqual(x.calls,{reserve:1,verify:1,authorize:1});
+  assert.equal((await call(base,'GET','',cookie)).status,200);
+  assert.equal((await fetch(origin+'/HobbyCorner/tools/product-manager/')).status,503);
+  assert.equal((await call(base+'/logout','POST','',cookie)).status,200);
+  assert.equal((await call(base,'GET','',cookie)).status,401);
+  x.withdraw();assert.equal((await call(base)).status,403);assert.equal((await fetch(origin+'/HobbyCorner/')).status,200);
+  console.log('SYNTHETIC_REMOTE_FULL_CHAIN_PASS login_ms='+elapsed);
+ }finally{if(server?.listening)await new Promise(r=>server.close(r));await x.close()}
+});
