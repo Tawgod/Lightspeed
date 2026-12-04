@@ -14,6 +14,8 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
  if(enabled!==true)return null;
  if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||!atom(tenant)||!atom(audience)||![resolveLoginBucket,now,a?.preflight,a?.isCurrent,a?.verifyCaller,a?.readEnrollment,a?.consumeNonce,a?.legacyIdentity?.authorize,a?.admitLogin,...['insert','get','readCurrent','touch','expireIfDue','revoke'].map(k=>a?.store?.[k]),...['readState','loadPermissions','readIdleMs'].map(k=>a?.continuousSession?.[k])].every(f=>typeof f==='function'))throw TypeError('Reviewed existing HC Secure authorities required');
  const combined=typeof a.legacyIdentity.reserveAndVerifyPin==='function';
+ const generation=x=>typeof x==='string'&&/^tc1-[a-f0-9]{64}$/.test(x);
+ const project=(x,employeeId)=>({id:employeeId,canLookup:true,...(generation(x?.employmentGeneration)?{employmentGeneration:x.employmentGeneration}:{})});
  if(!combined&&![a.reserveLogin,a.legacyIdentity.verifyPin].every(f=>typeof f==='function'))throw TypeError('Existing rate-limited owner required');
  const scope=s=>exact(s,['tenant','environment','audience','site','device','generation'])&&s.tenant===tenant&&s.environment==='test'&&s.audience===audience&&[s.site,s.device,s.generation].every(atom);
  const employeeInput=x=>exact(x,['employeeId','scope'])&&id(x.employeeId)&&scope(x.scope);
@@ -31,7 +33,7 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
     if(await resolveLoginBucket(s)!==bucket||await a.isCurrent()!==true||await a.verifyCaller()!==true)return {status:'UNAVAILABLE'};
     if(r?.status==='RATE_LIMITED'||r?.status==='NOT_VERIFIED')return {status:r.status};
     const employeeId=canonical(r?.employee?.id);
-    return r?.status==='VERIFIED'&&id(employeeId)&&r.employee.canLookup===true?{status:'VERIFIED',employee:{id:employeeId,canLookup:true}}:{status:'UNAVAILABLE'};
+    return r?.status==='VERIFIED'&&id(employeeId)&&r.employee.canLookup===true?{status:'VERIFIED',employee:project(r.employee,employeeId)}:{status:'UNAVAILABLE'};
    }
    const reserved=await a.reserveLogin({pin,ip:bucket});if(reserved===false)return {status:'RATE_LIMITED'};
    if(reserved!==true||await resolveLoginBucket(s)!==bucket||await a.verifyCaller()!==true||await a.isCurrent()!==true)return {status:'UNAVAILABLE'};
@@ -39,7 +41,7 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
     return id(employeeId)&&e.canLookup===true?{status:'VERIFIED',employee:{id:employeeId,canLookup:true}}:{status:'UNAVAILABLE'};
    }catch(err){return {status:err?.status===401?'NOT_VERIFIED':'UNAVAILABLE'}}
  }]],
- ['authorize',[1,([e])=>id(e),async e=>{const r=await a.legacyIdentity.authorize(e);return canonical(r?.id)===e&&r.canLookup===true?{id:e,canLookup:true}:null}]],
+ ['authorize',[1,([e])=>id(e),async e=>{const r=await a.legacyIdentity.authorize(e);return canonical(r?.id)===e&&r.canLookup===true?project(r,e):null}]],
  ['admitLogin',[1,([x])=>employeeInput(x),x=>a.admitLogin(x)]],
  ['insert',[1,([r])=>hex(r?.key)&&id(r.employeeId)&&scope(r.scope),r=>a.store.insert(r)]],
  ['get',[1,([k])=>hex(k),k=>a.store.get(k)]],
