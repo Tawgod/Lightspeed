@@ -4,6 +4,7 @@
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
+import {splitShellAssets} from './split-shell-assets.mjs';
 import {pinBrowserScript,pinPanel} from './gateway-pin-browser.mjs';
 import {routes,sharedPortalStylesheet} from './portal.mjs';
 import {intendedOrigin,intendedBase} from './route-directory.mjs';
@@ -19,12 +20,16 @@ export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime
  const pageHead=pinEnabled?{...head,'Content-Security-Policy':head['Content-Security-Policy']+"; script-src 'sha256-"+createHash('sha256').update(pinBrowserScript).digest('base64')+"'; connect-src 'self'"}:head;
  const canonical=p=>intendedOrigin+intendedBase+p;
  const groups=['Store tools','Orders & purchasing','Administration','Resources'];
- const cards=(ids)=>ids.map(r=>'<article class="card"><h2>'+esc(r.label)+'</h2><span class="status-pill">Connection not enabled</span><button disabled type="button">Unavailable</button></article>').join('');
+ const splitPath='/tools/split-recall/';
+ const splitAssetPrefix=splitPath+'assets/operational/';
+ const splitHead={...head,'Content-Security-Policy':head['Content-Security-Policy']+"; script-src 'self'; connect-src 'none'"};
+ const cards=(ids)=>ids.map(r=>r.id==='split'?'<article class="card"><h2>'+esc(r.label)+'</h2><span class="status-pill">Application shell · connections unavailable</span><a href="'+url(splitPath)+'">Open application</a></article>':'<article class="card"><h2>'+esc(r.label)+'</h2><span class="status-pill">Connection not enabled</span><button disabled type="button">Unavailable</button></article>').join('');
  const navigation=active=>'<nav class="dashboard-nav" aria-label="Shared navigation">'+[['/','Tool Dashboard'],['/employee/','Employee Home']].map(([p,l])=>'<a href="'+url(p)+'"'+(active===p?' aria-current="page"':'')+'>'+l+'</a>').join('')+'</nav>';
  const header='<header class="topbar"><a class="brand" href="'+url('/')+'">Hobby Corner</a><span class="account">Shared tools · '+(pinEnabled?'Employee sign-in':'Sign-in unavailable')+'</span></header>';
  const notice='<p class="notice" role="status">Hobby Corner’s shared website is online. '+(pinEnabled?'Employee sign-in is available on authorized devices. Business connections are not enabled yet.':'Employee sign-in and business connections are not enabled yet.')+' No live data is displayed.</p>';
  const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"></head><body>'+header+'<div class="layout">'+navigation(active)+'<main><h1>'+title+'</h1>'+notice+(pinEnabled?pinPanel:'')+body+'</main></div>'+(pinEnabled?'<script>'+pinBrowserScript+'</script>':'')+'</body></html>';
  const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p><section class="dashboard-grid"><article class="panel"><h2>Operational status</h2><div class="panel-body"><p>Employee sign-in: '+(pinEnabled?'authorized devices only':'unavailable')+'</p><p>Product and inventory connection: unavailable</p><p>Order and receiving connection: unavailable</p></div></article><article class="panel"><h2>Store activity</h2><div class="panel-body"><p>Order counts, inventory totals and employee activity will appear only after their authorized services are connected.</p></div></article></section>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g))+'</div></section>').join(''));
+ const splitPage='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Split / Recall | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(splitPath)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"><link rel="stylesheet" href="./assets/operational/shell.css"></head><body>'+header+'<div class="layout">'+navigation(splitPath)+'<main id="hc-split-root" class="hc-split-shell"></main></div><script type="module" src="./assets/operational/shell-entry.mjs"></script></body></html>';
  const employee=page('/employee/','Employee Home','<p class="intro">Employee services are separate from the store tool dashboard.</p><div class="dashboard-links">'+cards(routes.filter(r=>r.group==='Employee'&&r.id!=='employee'))+'</div>');
  const publicHandler=(req,res)=>{
   const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...pageHead,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body)};
@@ -40,6 +45,12 @@ export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime
   if(path===url('/portal-assets/portal.css'))return send(200,styles,'text/css; charset=utf-8');
   if(!path.startsWith(basePath+'/'))return send(404,'Not found');
   const relative=path.slice(basePath.length);
+  if(relative===splitPath.slice(0,-1))return send(308,'','text/plain; charset=utf-8',{Location:url(splitPath)});
+  if(relative===splitPath)return send(200,splitPage,'text/html; charset=utf-8',splitHead);
+  if(relative.startsWith(splitAssetPrefix)){
+   const name=relative.slice(splitAssetPrefix.length);
+   if(Object.hasOwn(splitShellAssets,name))return send(200,splitShellAssets[name],name.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8',splitHead);
+  }
   if(/^\/(?:private|api|tools|admin|downloads|employee)\//.test(relative)||routes.some(r=>r.path===relative))return send(503,'Shared service not enabled');
   return send(404,'Not found');
  };
