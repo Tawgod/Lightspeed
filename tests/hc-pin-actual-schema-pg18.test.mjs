@@ -1,0 +1,47 @@
+// Native PG18 migration and same existing engine verification. Never points at a
+// Railway host or actual employee. Operational acceptance remains actual PIN.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import pg from 'pg';
+import {sessionRoleCatalogSql,fingerprintHcSessionRoleCatalog,verifyHcSessionRuntimeRole} from '../services/security/hcSessionRuntimeRole.mjs';
+import {createHcOperationalSessionPgRuntime} from '../services/security/hcContinuousSessionPg.mjs';
+import {createHcPinAdmissionPg} from '../services/security/hcPinAdmissionPg.mjs';
+const deployment={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
+const tenant='hobby-corner',audience='hc-tools';
+test('actual disposable PG18 additive schema, least privilege, replay, shared session and policy',async()=>{
+ const u=new URL(process.env.HC_PIN_TEST_DATABASE_URL??'http://invalid');
+ if(process.env.GITHUB_ACTIONS!=='true'||u.protocol!=='postgres:'||u.hostname!=='localhost'||u.username!=='hc_test'||u.pathname!=='/hc_owner_stage_test'||u.search||u.hash)throw Error('Disposable CI PG18 only');
+ const dba=new pg.Pool({connectionString:u.href}),password='disposable_ci_pin_only';let sp,ap;
+ try{
+  // These PUBLIC revokes apply ONLY to disposable database, not actual migration.
+  await dba.query('REVOKE ALL ON DATABASE hc_owner_stage_test FROM PUBLIC; REVOKE ALL ON SCHEMA public FROM PUBLIC');
+  await dba.query(readFileSync(new URL('../services/security/migrations/hc-pin-existing-secure-pg18-review.sql',import.meta.url),'utf8'));
+  await dba.query("ALTER ROLE hc_pin_session_runtime LOGIN PASSWORD '"+password+"'; ALTER ROLE hc_pin_admission_runtime LOGIN PASSWORD '"+password+"'");
+  const mk=role=>{const a=new URL(u);a.username=role;a.password=password;return new pg.Pool({connectionString:a.href,max:4})};
+  sp=mk('hc_pin_session_runtime');ap=mk('hc_pin_admission_runtime');
+  const get=async(pool,schema)=>(await pool.query(sessionRoleCatalogSql,[schema])).rows[0].catalog;
+  const catalog=await get(sp,'hc_pin_session'),review={database:'hc_owner_stage_test',role:'hc_pin_session_runtime',schema:'hc_pin_session',catalogDigest:fingerprintHcSessionRoleCatalog(catalog),tenant,lockProtocol:'hc.secure.session/1'};
+  const client=await sp.connect();try{assert.equal(await verifyHcSessionRuntimeRole({enabled:true,environment:'test',deployment,client,review}),true)}finally{client.release()}
+  const ac=await get(ap,'hc_pin_admission');assert.equal(ac.foreignAccess,false);assert.equal(ac.userRoutineAccess,false);assert.equal(ac.privileged,false);assert.equal(ac.databaseTemp,false);
+  const gen='tc1-'+'a'.repeat(64),policy={revision:'p1',tools:[],operations:[],policy:{toolPolicies:{}}},scope={tenant,environment:'test',site:'store',device:'pc',audience,generation:'g1'};
+  await dba.query("INSERT INTO hc_pin_session.settings VALUES($1,1,900000)",[tenant]);
+  await dba.query("INSERT INTO hc_pin_session.state(tenant,employee,version,status,generation,policy) VALUES($1,'42',1,'ACTIVE',$2,$3)",[tenant,gen,policy]);
+  await dba.query("INSERT INTO hc_pin_admission.devices VALUES($1,$2,'store','pc','g1',true,$3)",[tenant,'b'.repeat(64),Date.now()+60000]);
+  await dba.query("INSERT INTO hc_pin_admission.links VALUES($1,'hc-web-secure','v1',true)",[tenant]);
+  const admission=createHcPinAdmissionPg({deployment,pool:ap,verifyConnection:async c=>(await c.query('SELECT current_user AS role')).rows[0].role==='hc_pin_admission_runtime',tenant,audience});
+  assert.equal(await admission.preflight(),true);assert.equal(await admission.verifyLink('hc-web-secure','v1'),true);assert.equal((await admission.readEnrollment('b'.repeat(64))).device,'pc');
+  const nonce={linkId:'hc-web-secure',requestId:'c'.repeat(32),expiresAt:Date.now()+10000};
+  const votes=await Promise.all(Array.from({length:6},()=>admission.consumeReplay(nonce)));assert.equal(votes.filter(Boolean).length,1);
+  await assert.rejects(ap.query("UPDATE hc_pin_admission.devices SET active=false"));
+  await assert.rejects(sp.query("UPDATE hc_pin_session.state SET status='INACTIVE'"));
+  const session=createHcOperationalSessionPgRuntime({enabled:true,environment:'test',deployment,tenant,pool:sp,review,verifyTransport:async c=>(await c.query('SELECT current_user AS role')).rows[0].role==='hc_pin_session_runtime',verifyControlPlane:async()=>true,isCurrent:()=>admission.verifyLink('hc-web-secure','v1')});
+  assert.equal(await session.preflight(),true);const state=await session.continuousSession.readState({employeeId:'42',scope});assert.equal(state.employmentGeneration,gen);
+  const now=Date.now(),key='d'.repeat(64),record={key,employeeId:'42',scope,employmentGeneration:gen,permissionSnapshot:policy,createdAt:now,lastActivityAt:now,idleUntil:now+900000,expiresAt:now+28800000,revision:0,revoked:false};
+  assert.equal(await session.store.insert(record),true);assert.deepEqual((await session.store.readCurrent(key,scope)).record,record);
+  assert.equal(await session.store.revoke(key),true);assert.equal((await session.store.get(key)).revoked,true);
+  await assert.rejects(sp.query("UPDATE hc_pin_session.sessions SET revoked=false,revision=revision+1"));
+  await dba.query("UPDATE hc_pin_admission.devices SET active=false WHERE tenant=$1",[tenant]);assert.equal(await admission.readEnrollment('b'.repeat(64)),null);
+  await dba.query("UPDATE hc_pin_admission.links SET active=false WHERE tenant=$1",[tenant]);assert.equal(await session.preflight(),false);
+ }finally{await sp?.end();await ap?.end();await dba.end()}
+});
