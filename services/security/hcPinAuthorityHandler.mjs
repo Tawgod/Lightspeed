@@ -22,6 +22,8 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
  ['isCurrent',[0,()=>true,()=>a.isCurrent()]],['verifyCaller',[0,()=>true,()=>a.verifyCaller()]],
  ['readEnrollment',[1,([f])=>hex(f),f=>a.readEnrollment(f)]],
  ['consumeNonce',[2,([n,t])=>typeof n==='string'&&/^[a-f0-9]{32}$/.test(n)&&ints([t])&&t>now()&&t<=now()+10000,(n,t)=>a.consumeNonce(n,t)]],
+ ['verifyGatewayLink',[1,([kid])=>atom(kid),kid=>typeof a.verifyGatewayLink==='function'?a.verifyGatewayLink(kid):false]],
+ ['consumeGatewayReplay',[2,([n,t])=>typeof n==='string'&&/^[a-f0-9]{32}$/.test(n)&&ints([t])&&t>now()&&t<=now()+12000,(n,t)=>typeof a.consumeGatewayReplay==='function'?a.consumeGatewayReplay(n,t):false]],
  ['authenticatePin',[2,([p,s])=>typeof p==='string'&&/^\d{4}$/.test(p)&&scope(s),async(pin,s)=>{
    const bucket=await resolveLoginBucket(s);if(typeof bucket!=='string'||bucket.length<1||bucket.length>512||/[\x00-\x20\x7f]/.test(bucket)||await a.verifyCaller()!==true)return {status:'UNAVAILABLE'};
    if(combined){
