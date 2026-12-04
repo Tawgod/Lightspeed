@@ -5,7 +5,8 @@ import {spawnSync} from 'node:child_process';
 import {randomBytes,pbkdf2Sync,createHmac,createHash} from 'node:crypto';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {createInterface} from 'node:readline/promises';
 import {sessionRoleCatalogSql,fingerprintHcSessionRoleCatalog,verifyHcSessionRuntimeRole} from '../services/security/hcSessionRuntimeRole.mjs';
 const targets={
@@ -35,9 +36,9 @@ psql -X -qAt -v ON_ERROR_STOP=1 -U "\${POSTGRES_USER:?}" -d hc_owner_stage_test 
 ${input}
 HC_SQL`,stage)}
 const marker=(out,prefix)=>{const lines=out.split(/\r?\n/).map(s=>s.trim()).filter(s=>s.startsWith(prefix));if(lines.length!==1)fail('UNVERIFIED_'+prefix.replace(/[^A-Z_]/g,''));return lines[0].slice(prefix.length)};
-function scram(password){const salt=randomBytes(16),salted=pbkdf2Sync(password,salt,4096,32,'sha256'),mac=s=>createHmac('sha256',salted).update(s).digest();return 'SCRAM-SHA-256$4096:'+salt.toString('base64')+'$'+createHash('sha256').update(mac('Client Key')).digest('base64')+':'+mac('Server Key').toString('base64')}
+export function scram(password){const salt=randomBytes(16),salted=pbkdf2Sync(password,salt,4096,32,'sha256'),mac=s=>createHmac('sha256',salted).update(s).digest();return 'SCRAM-SHA-256$4096:'+salt.toString('base64')+'$'+createHash('sha256').update(mac('Client Key')).digest('base64')+':'+mac('Server Key').toString('base64')}
 function queryCatalog(schema){return sessionRoleCatalogSql.replaceAll('$1',quote(schema))}
-function catalogBlock(role,schema,label){
+export function catalogBlock(role,schema,label){
  // Read exact effective catalog as restricted session user before COMMIT.
  const q=queryCatalog(schema);
  return `SET SESSION AUTHORIZATION ${role};
@@ -54,6 +55,19 @@ function catalogBlock(role,schema,label){
  `;
 }
 const linkDefs=[['hc-web-secure','WEB_SECURE','web','secure'],['hc-timcorp-web','TIMCORP_WEB','timcorp','web'],['hc-timcorp-secure','TIMCORP_SECURE','timcorp','secure'],['hc-secure-orders','SECURE_ORDERS','secure','orders'],['hc-orders-secure','ORDERS_SECURE','orders','secure']];
+export function buildCommissionSql({pw,employeeId,generation,policy,revision,fingerprint,site,device,devGeneration,expiry,links}){
+  return sql.replace(/COMMIT;\s*$/,'')+
+   "ALTER ROLE hc_pin_session_runtime LOGIN PASSWORD "+quote(scram(pw.session))+";\n"+
+   "ALTER ROLE hc_pin_admission_runtime LOGIN PASSWORD "+quote(scram(pw.admission))+";\n"+
+   "SELECT pg_advisory_xact_lock(hashtextextended('hc.secure.session/1:hobby-corner',0::bigint));\n"+
+   "INSERT INTO hc_pin_session.settings VALUES('hobby-corner',1,900000);\n"+
+   "INSERT INTO hc_pin_session.state(tenant,employee,version,status,generation,policy) VALUES('hobby-corner',"+quote(employeeId)+",1,'ACTIVE',"+quote(generation)+","+quote(policy)+"::jsonb);\n"+
+   "INSERT INTO hc_pin_session.revisions VALUES('hobby-corner',"+quote(employeeId)+",'employment',"+quote(generation)+"),('hobby-corner',"+quote(employeeId)+",'permission',"+quote(revision)+");\n"+
+   "INSERT INTO hc_pin_admission.devices VALUES('hobby-corner',"+quote(fingerprint)+","+quote(site)+","+quote(device)+","+quote(devGeneration)+",true,"+expiry+");\n"+
+   "INSERT INTO hc_pin_admission.links VALUES "+links.map(x=>"('hobby-corner',"+quote(x.id)+","+quote(x.kid)+",true)").join(',')+";\n"+
+   catalogBlock('hc_pin_session_runtime','hc_pin_session','SESSION_CATALOG')+catalogBlock('hc_pin_admission_runtime','hc_pin_admission','ADMISSION_CATALOG')+
+   "COMMIT;\nSELECT 'PIN_SCHEMA:COMMITTED';";
+}
 async function main(){
  if(!process.stdin.isTTY||!process.stdout.isTTY)fail('TRUSTED_INTERACTIVE_TERMINAL_REQUIRED');
  const rl=createInterface({input:process.stdin,output:process.stdout});
@@ -92,17 +106,7 @@ HC_NODE`,'ACTUAL_EMPLOYEE');
  try{
   for(const name of ['secure','orders','web','timcorp']){set(name,vars[name]);console.log('Configured disabled '+name+' references.')}
   if(!/COMMIT;\s*$/.test(sql))fail('MIGRATION_SOURCE_INVALID');
-  const migrate=sql.replace(/COMMIT;\s*$/,'')+
-   "ALTER ROLE hc_pin_session_runtime LOGIN PASSWORD "+quote(scram(pw.session))+";\n"+
-   "ALTER ROLE hc_pin_admission_runtime LOGIN PASSWORD "+quote(scram(pw.admission))+";\n"+
-   "SELECT pg_advisory_xact_lock(hashtextextended('hc.secure.session/1:hobby-corner',0::bigint));\n"+
-   "INSERT INTO hc_pin_session.settings VALUES('hobby-corner',1,900000);\n"+
-   "INSERT INTO hc_pin_session.state(tenant,employee,version,status,generation,policy) VALUES('hobby-corner',"+quote(employeeId)+",1,'ACTIVE',"+quote(generation)+","+quote(policy)+"::jsonb);\n"+
-   "INSERT INTO hc_pin_session.revisions VALUES('hobby-corner',"+quote(employeeId)+",'employment',"+quote(generation)+"),('hobby-corner',"+quote(employeeId)+",'permission',"+quote(revision)+");\n"+
-   "INSERT INTO hc_pin_admission.devices VALUES('hobby-corner',"+quote(fingerprint)+","+quote(site)+","+quote(device)+","+quote(devGeneration)+",true,"+expiry+");\n"+
-   "INSERT INTO hc_pin_admission.links VALUES "+links.map(x=>"('hobby-corner',"+quote(x.id)+","+quote(x.kid)+",true)").join(',')+";\n"+
-   catalogBlock('hc_pin_session_runtime','hc_pin_session','SESSION_CATALOG')+catalogBlock('hc_pin_admission_runtime','hc_pin_admission','ADMISSION_CATALOG')+
-   "COMMIT;\nSELECT 'PIN_SCHEMA:COMMITTED';";
+  const migrate=buildCommissionSql({pw,employeeId,generation,policy,revision,fingerprint,site,device,devGeneration,expiry,links});
   const out=psql(migrate,'DB_MIGRATION');if(marker(out,'PIN_SCHEMA:')!=='COMMITTED')fail('MIGRATION_ACK_UNKNOWN');
   const sc=JSON.parse(marker(out,'SESSION_CATALOG:')),ac=JSON.parse(marker(out,'ADMISSION_CATALOG:'));
   const sessionDigest=fingerprintHcSessionRoleCatalog(sc),admissionDigest=fingerprintHcSessionRoleCatalog(ac);
@@ -116,4 +120,4 @@ HC_NODE`,'ACTUAL_EMPLOYEE');
   console.log('Seal newly configured *_KEY_HEX and *_DATABASE_URL variables in the exact Railway services before activation. Send only PIN_COMMISSION_CONFIGURED=true, not this terminal transcript.');
  }finally{rmSync(dir,{recursive:true,force:true})}
 }
-main().catch(e=>{console.error('PIN_COMMISSION_STOPPED: '+String(e?.message??'UNAVAILABLE').replace(/[^A-Z0-9_]/g,'').slice(0,100));console.error('Do not rerun after a partial change. Report only the stop code. All activation flags are intended to remain OFF.');process.exitCode=1});
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)main().catch(e=>{console.error('PIN_COMMISSION_STOPPED: '+String(e?.message??'UNAVAILABLE').replace(/[^A-Z0-9_]/g,'').slice(0,100));console.error('Do not rerun after a partial change. Report only the stop code. All activation flags are intended to remain OFF.');process.exitCode=1});
