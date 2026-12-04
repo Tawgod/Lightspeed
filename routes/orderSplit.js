@@ -704,11 +704,27 @@ async function splitSelected(loadRegister = false) {
     alert('Select at least one item to split.');
     return;
   }
-  const items = selected.map(box => {
+  const items = [];
+  const seen = new Set();
+  const qtyInputs = [...document.querySelectorAll('.split-qty')];
+  for (const box of selected) {
     const lineItemId = box.dataset.lineId;
-    const qtyInput = document.querySelector('.split-qty[data-line-id="' + lineItemId + '"]');
-    return { lineItemId, quantity: parseInt(qtyInput && qtyInput.value ? qtyInput.value : '1', 10) };
-  });
+    const matches = qtyInputs.filter(input => input.dataset.lineId === lineItemId);
+    const qtyInput = matches[0];
+    const raw = qtyInput?.value;
+    const quantity = Number(raw);
+    const maximum = Number(qtyInput?.max);
+    if (typeof lineItemId !== 'string' || !lineItemId || seen.has(lineItemId) ||
+        matches.length !== 1 || typeof raw !== 'string' || !/^[0-9]+$/.test(raw) ||
+        !Number.isSafeInteger(quantity) || quantity < 1 ||
+        !Number.isFinite(maximum) || maximum < 1 || quantity > maximum ||
+        qtyInput.validity?.valid === false) {
+      document.getElementById('result').textContent = 'Enter a valid whole quantity within the available amount for every selected line.';
+      return;
+    }
+    seen.add(lineItemId);
+    items.push({ lineItemId, quantity });
+  }
   const destinationSaleRef = loadRegister ? '' : (document.getElementById('split-destination')?.value || '');
   const destinationMessage = destinationSaleRef
     ? (loadRegister
