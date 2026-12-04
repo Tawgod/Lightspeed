@@ -1,4 +1,5 @@
 import {captureSupplierProductPage} from './product-scanner/page-capture.js';
+import {prepareSupplierPreview} from './product-scanner/supplier-capture-review.mjs';
 // Exact reviewed origins only. Empty until supplier admission is agreed.
 export const APPROVED_SUPPLIER_ORIGINS=Object.freeze([]);
 export function eligibleSupplierUrl(value,origins=APPROVED_SUPPLIER_ORIGINS){
@@ -18,8 +19,5 @@ export async function captureLocalPreview(api,origins=APPROVED_SUPPLIER_ORIGINS)
  if(capture?.frameId!==0||capture.documentId!==probe.documentId||draft?.sourceUrl!==tab.url||
  after?.frameId!==0||after.documentId!==probe.documentId||after.result!==tab.url||
  current?.id!==tab.id||current.url!==tab.url)throw Error('Supplier page changed.');
- if(!draft||typeof draft.product!=='object'||draft.product===null)throw Error('No product preview available.');
- const fields=['name','supplierSku','upc','brand','msrp','cost'];
- const preview=Object.fromEntries(fields.map(key=>[key,typeof draft.product[key]==='string'?draft.product[key].slice(0,500):'']));
- return {requiresSelection:draft.requiresSelection===true,fields:preview};
+ return prepareSupplierPreview(draft);
 }

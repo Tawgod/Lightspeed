@@ -30,7 +30,7 @@ function chromeMock({first={},captured={},after={},current={}}={}){
  calls.push(request);
  const base={frameId:0,documentId:'doc-a',result:url};
  if(calls.length===1)return [{...base,...first}];
- if(calls.length===2)return [{...base,result:{sourceUrl:url,product:{name:'Kit',upc:'000123',cost:2}},...captured}];
+ if(calls.length===2)return [{...base,result:{sourceUrl:url,candidates:1,requiresSelection:false,identifierReviewRequired:false,identifierEvidence:[{raw:'012345678905',valid:true}],product:{name:'Kit',upc:'012345678905',cost:2}},...captured}];
  return [{...base,...after}];
  }}};
  return {api,calls};
@@ -46,7 +46,7 @@ test('capture binds document and preserves minimal literal projection',async()=>
  assert.deepEqual(m.calls[0].target,{tabId:5,frameIds:[0]});
  assert.deepEqual(m.calls[1].target,{tabId:5,documentIds:['doc-a']});
  assert.deepEqual(m.calls[2].target,{tabId:5,frameIds:[0]});
- assert.equal(r.fields.upc,'000123');assert.equal(r.fields.cost,'');assert.equal(r.requiresSelection,false);
+ assert.equal(r.fields.upc,'012345678905');assert.equal(r.fields.cost,'');assert.equal(r.requiresSelection,false);assert.equal(r.authority,'LOCAL_REVIEW_ONLY');assert.equal(r.sourceUrl,undefined);
 });
 test('capture rejects navigation and active-tab changes',async()=>{
  for(const changes of [{first:{documentId:''}},{first:{result:url+'?changed'}},{captured:{documentId:'doc-b'}},{captured:{result:{sourceUrl:url+'?changed',product:{}}}},{after:{documentId:'doc-b'}},{current:{id:6}}]){
@@ -133,4 +133,11 @@ test('overlay backdrop and explicit close work without creating a frame or URL',
  let overlay=doc.body.children[0];overlay.handlers.click({target:overlay});assert.equal(doc.body.children.length,0);
  shell=openSplitOverlayShell(doc);overlay=doc.body.children[0];overlay.children[0].children[0].children[1].handlers.click();
  assert.equal(doc.body.children.length,0);
+});
+
+test('local capture preserves conflicting identifier evidence, never projects an ambiguous product',async()=>{
+ const conflict=chromeMock({captured:{result:{sourceUrl:url,candidates:1,requiresSelection:false,identifierReviewRequired:true,identifierEvidence:[{raw:'A012345678905',valid:false}],product:{upc:'012345678905'}}}});
+ const p=await captureLocalPreview(conflict.api,origins);assert.equal(p.fields.upc,'');assert.equal(p.identifierReviewRequired,true);assert.equal(p.identifierEvidence[0].raw,'A012345678905');
+ const ambiguous=chromeMock({captured:{result:{sourceUrl:url,candidates:2,requiresSelection:true,identifierReviewRequired:false,identifierEvidence:[],product:{name:'Not selected'}}}});
+ const a=await captureLocalPreview(ambiguous.api,origins);assert.equal(a.requiresSelection,true);assert.deepEqual(a.fields,{});
 });
