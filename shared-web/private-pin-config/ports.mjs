@@ -1,7 +1,7 @@
 // Static Web authority client: exact fixed service origin, encrypted application
 // envelope across Railway's TLS-terminating edge. No direct database or PIN verifier.
-import {createHcServiceEnvelopeClient} from '../../../.security-source/services/security/hcServiceEnvelope.mjs';
-import {createHcServiceHttpsExchange} from '../../../.security-source/services/security/hcServiceHttps.mjs';
+import {createHcServiceEnvelopeClient} from '../../.security-source/services/security/hcServiceEnvelope.mjs';
+import {createHcServiceHttpsExchange} from '../../.security-source/services/security/hcServiceHttps.mjs';
 const web={projectId:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environmentId:'64f32196-52c6-4f42-a299-406e181adde8'};
 const owner={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
 const path='/internal/hc/pin/authority-envelope/v1';
