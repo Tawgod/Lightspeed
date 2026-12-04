@@ -7,7 +7,7 @@ export async function createGatewayPinRuntime({enabled=false,environment='test',
  const {key,readEnrollment,consumeNonce,isCurrent,verifyCaller,legacyIdentity,reserveLogin,admitLogin,store,continuousSession,tenant,audience,preflight,close,now=Date.now}=authority;
  if(typeof tenant!=='string'||!tenant||typeof audience!=='string'||!audience||![preflight,close,now,readEnrollment,consumeNonce,isCurrent,verifyCaller,admitLogin].every(f=>typeof f==='function')||(typeof legacyIdentity?.reserveAndVerifyPin!=='function'&&typeof reserveLogin!=='function')||await preflight()!==true||await isCurrent()!==true||await verifyCaller()!==true)throw Error('PIN_AUTHORITY_UNAVAILABLE');
  const admission=security.createHcGatewayPinAdmission({enabled:true,environment,deployment,key,readEnrollment,consumeNonce,isCurrent,now});
- const identity=security.createHcExistingPinIdentity({enabled:true,legacyIdentity,reserveLogin,verifyCaller});
+ const identity=security.createHcExistingPinIdentity({enabled:true,legacyIdentity,reserveLogin,verifyCaller,requireGeneration:authority.requireGeneration===true});
  const verifyContext=async req=>{const device=await admission.admitHost(req);return device?{tenant,environment,audience,...device}:null};
  const owner=security.createHcHostedSessionOwner({enabled:true,environment,deployment,origin:'https://timcorp-projects.com',verifyContext,verifyHostAdmission:async req=>!!await verifyContext(req),admitLogin,identity,store,continuousSession,close,now,pinOnly:true});
  if(!owner?.browserSession)throw Error('PIN_OWNER_UNAVAILABLE');
