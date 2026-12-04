@@ -38,7 +38,7 @@ export async function createReviewedPinAuthority({environment:e={},deployment}={
    }catch{finish(failure())}
   });
  }
- const preflight=async()=>{try{const r=await call('preflight');return exact(r,['projectId','environmentId','serviceId','tenant','audience','ready'])&&Object.keys(owner).every(k=>r[k]===owner[k])&&r.tenant===tenant&&r.audience===audience&&r.ready===true}catch{return false}};
+ const preflight=async()=>{try{const r=await call('preflight');return !!(exact(r,['projectId','environmentId','serviceId','tenant','audience','ready'])&&Object.keys(owner).every(k=>r[k]===owner[k])&&r.tenant===tenant&&r.audience===audience&&r.ready===true)}catch{return false}};
  const yes=op=>async()=>{try{return await call(op)===true}catch{return false}};
  const methods=ks=>Object.freeze(Object.fromEntries(ks.map(k=>[k,(...args)=>call(k,...args)])));
  const close=async()=>{if(!closed){closed=true;agent.destroy();key.fill(0)}};
