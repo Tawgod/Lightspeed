@@ -1,0 +1,36 @@
+name: Existing Timeclock currentness projection PG18
+on:
+  push:
+    branches: [feature/hc-pin-live-timeclock-20261204]
+    paths: ['.github/workflows/hc-pin-live-currentness-pg18.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 41606325744b9db5f2658fbdf2520f44c66df64a
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+        working-directory: timeclock
+      - run: |
+          ln -s timeclock/node_modules node_modules
+          node --test timeclock/management/hc-pin-live-currentness-disposable.test.mjs
