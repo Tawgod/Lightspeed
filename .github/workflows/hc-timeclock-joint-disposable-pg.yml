@@ -1,4 +1,4 @@
-name: Timeclock existing PIN connection readiness
+name: Timeclock mixed existing PIN callers
 on:
   push:
     branches: [feature/timeclock-management-tc02-20261201]
@@ -10,36 +10,46 @@ jobs:
     if: github.ref == 'refs/heads/feature/timeclock-management-tc02-20261201'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+      HC_SECURITY_RECIPROCAL: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1b09ac24ea063ca3d299ec19162a8c6167a3779a
+          ref: 2139d1cc6073bd45f16b80458b2f9fa0945580a9
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 556b52fa99f5bab672623688f56e25a72308ce86
+          path: .security-source
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Verify exact diagnostic source
+      - name: Verify exact current sources
         run: |
-          test "$(git hash-object timeclock/management/existing-pin-connection-check.mjs)" = 33796748eb2f6e8630c0dedb8e018b906207b488
-          test "$(git hash-object timeclock/management/existing-pin-connection-check.test.mjs)" = cff1fb054ba0bbddb2f31dd9f4e123c38a5bd8c1
-          node --test timeclock/management/existing-pin-connection-check.test.mjs
-      - name: Existing live service health and anonymous staff-route boundary
+          test "$(git rev-parse HEAD)" = 2139d1cc6073bd45f16b80458b2f9fa0945580a9
+          test "$(git hash-object timeclock/server.js)" = a94b545e45797f022ae61bb2ce3a0097bebc183b
+          test "$(git hash-object timeclock/management/existing-pin-http-disposable.test.mjs)" = ba4625cc864214fe1abeef230b44486bd9234f03
+          test "$(git hash-object timeclock/management/existing-pin-connection-check.mjs)" = 348f2fd7695ed00bfc72bb81fb6c68d9b20b8f62
+          test "$(git hash-object timeclock/management/existing-pin-connection-check.test.mjs)" = 69e9d26ef53e842c69eb5776705ca45df90c9307
+          test "$(git hash-object .security-source/services/security/hcExistingPinIdentity.mjs)" = 418cf8263afd5f6a1b6f1a52d5bb987f5e022378
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+        working-directory: timeclock
+      - name: Mixed legacy and combined Security attempts with existing PG18 limiter
         run: |
-          node --input-type=module <<'NODE'
-          const checks=[
-            ['timeclockHealth','https://timeclock-production-2bfa.up.railway.app/health',200,v=>v?.ok===true&&v?.service==='hobby-corner-timeclock'],
-            ['staffSessionAnonymous','https://special-orders-test-production.up.railway.app/api/staff-auth/session',401,v=>v?.error==='Employee session required.']
-          ];
-          let ready=true;
-          for(const [name,url,status,predicate] of checks){
-            let result={name,expectedStatus:status,actualStatus:null,contractMatches:false};
-            try{
-              const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(10000)});
-              result.actualStatus=r.status;
-              if(r.status===status&&r.headers.get('content-type')?.startsWith('application/json'))result.contractMatches=predicate(await r.json());
-            }catch{}
-            console.log(JSON.stringify(result));
-            ready&&=result.contractMatches;
-          }
-          if(!ready)process.exitCode=1;
-          NODE
+          ln -s timeclock/node_modules node_modules
+          node --test timeclock/management/existing-pin-http-disposable.test.mjs
+      - name: Diagnostic exact origin regression only (no live probes)
+        run: node --test timeclock/management/existing-pin-connection-check.test.mjs
