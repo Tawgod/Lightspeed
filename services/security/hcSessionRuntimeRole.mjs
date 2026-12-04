@@ -8,6 +8,8 @@ const tables={settings:['tenant','version','idle_ms'],state:['tenant','employee'
 const read=new Set(['settings','state','sessions']);
 const changes=new Set(['last_activity','idle_until','revision','revoked']);
 const canonical=x=>Array.isArray(x)?x.map(canonical):x!==null&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+// The exact four existing invoker-only PL/pgSQL trigger routines are not directly callable.
+// All ordinary routines, definer triggers, other triggers, foreign relations, CREATE and TEMP remain denied.
 // The reviewed digest is computed from an independently reviewed catalog snapshot,
 // not from a runtime's own claim that it has appropriate privileges.
 export const fingerprintHcSessionRoleCatalog=x=>createHash('sha256').update(JSON.stringify(canonical(x))).digest('hex');
@@ -27,7 +29,7 @@ export const sessionRoleCatalogSql=`WITH ns AS (SELECT oid,nspowner FROM pg_name
  WHERE n.oid<>ns.oid AND n.nspname<>'information_schema' AND left(n.nspname,3)<>'pg_' AND
  CASE WHEN c.relkind='S' THEN has_sequence_privilege(c.oid,'USAGE,SELECT,UPDATE')
  WHEN c.relkind IN ('r','p','v','m','f') THEN has_table_privilege(c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(c.oid,'SELECT,INSERT,UPDATE,REFERENCES') ELSE false END),
- 'userRoutineAccess',EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname<>'information_schema' AND left(n.nspname,3)<>'pg_' AND has_function_privilege(p.oid,'EXECUTE')),
+ 'userRoutineAccess',EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname<>'information_schema' AND left(n.nspname,3)<>'pg_' AND has_function_privilege(p.oid,'EXECUTE') AND NOT (n.nspname='public' AND p.proname IN ('hc_admin_auth_event_append_only','hc_passkey_audit_append_only','hc_staff_recovery_append_only','hc_first_owner_activation_events_immutable') AND p.prokind='f' AND p.prorettype='pg_catalog.trigger'::regtype AND p.pronargs=0 AND NOT p.prosecdef AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql'))),
  'tables',COALESCE((SELECT jsonb_agg(jsonb_build_object('name',c.relname,'kind',c.relkind,'owner',c.relowner=me.oid,'rls',c.relrowsecurity,'forceRls',c.relforcerowsecurity,
  'select',has_table_privilege(c.oid,'SELECT'),'insert',has_table_privilege(c.oid,'INSERT'),'update',has_table_privilege(c.oid,'UPDATE'),
  'otherWrite',has_table_privilege(c.oid,'DELETE,TRUNCATE,REFERENCES,TRIGGER'),
