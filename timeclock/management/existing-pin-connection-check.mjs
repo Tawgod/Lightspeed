@@ -4,7 +4,7 @@
 // database connection, secret copy, limiter reservation, or session creation.
 import {pathToFileURL} from 'node:url';
 const caller={project:'f7e91de7-43f6-472e-b4ca-46b0623f8e0e',environment:'c562fbb2-8431-4beb-834d-6938b3a2ad10',service:'51d921cd-70e4-47d7-9073-9dca6e83df5b'};
-const approvedOrigins=new Set(['https://timeclock-production-2bfa.up.railway.app','http://timeclock.railway.internal','https://timeclock.railway.internal']);
+const approvedOrigins=new Set(['https://timeclock-production-2bfa.up.railway.app','http://timeclock.railway.internal','http://timeclock.railway.internal:8080','https://timeclock.railway.internal']);
 const configured=x=>typeof x==='string'&&Buffer.byteLength(x)>=32;
 export async function checkExistingPinConnection({environment=process.env,fetchImpl=globalThis.fetch}={}){
  const e=environment;
