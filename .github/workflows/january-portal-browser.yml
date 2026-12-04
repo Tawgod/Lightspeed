@@ -1,0 +1,44 @@
+name: January portal isolated browser acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths:
+      - 'shared-web/**'
+      - 'services/publicBasePath.js'
+      - '.github/workflows/january-portal-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact source and native test
+        run: |
+          git rev-parse HEAD
+          node --version
+          node --test shared-web/portal.test.mjs shared-web/settings-entry.test.mjs shared-web/tool-preview-entry.test.mjs shared-web/accepted-preview-entry.test.mjs
+      - name: Install pinned isolated browser tooling
+        id: browser_setup
+        run: |
+          python3 -m venv /tmp/hc-web-browser
+          /tmp/hc-web-browser/bin/pip install playwright==1.51.0
+          /tmp/hc-web-browser/bin/python -m playwright install --with-deps chromium
+      - name: Independent Settings v2 owner browser acceptance
+        run: /tmp/hc-web-browser/bin/python shared-web/settings-browser-smoke.py
+      - name: First PM and Orders reciprocal browser acceptance
+        if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
+        run: /tmp/hc-web-browser/bin/python shared-web/tool-browser-smoke.py
+      - name: Dual-mount shell and Timeclock v5 owner browser smoke
+        if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
+        env:
+          HC_WEB_TEST_TIMECLOCK_OWNER: '1'
+        run: /tmp/hc-web-browser/bin/python shared-web/browser-smoke.py

@@ -1,0 +1,118 @@
+name: Web hosted product-read reciprocal acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths:
+      - 'shared-web/hosted-product-read-*.mjs'
+      - 'shared-web/hosted-product-read-*.md'
+      - 'shared-web/hosted-product-read-browser.py'
+      - '.github/workflows/hc-web-hosted-product-read.yml'
+permissions:
+  contents: read
+jobs:
+  hosted:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ffc0e422ce1aae6071e038aaa78b400eeb246a8f
+          path: .core-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ca5af026895c954c14e01bec537829f4ca7c9aea
+          path: .security-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3d94af8f7e65a039921bb0807b8cb50785c9c82b
+          path: .timeclock-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: f5bdb315081c0f3a2689a398938a81ab75f5a097
+          path: .catalog-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 09e128ed4651c4a7415ce2490dea1d05adb8151f
+          path: .pm-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 064f931eb23adc4c55ac58481ef9fe5587211c0f
+          path: .scanner-source
+          persist-credentials: false
+      - name: Install disposable test PG driver
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false --no-save pg@8.13.1
+      - name: Verify exact owner revisions
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git -C .core-source rev-parse HEAD)" = ffc0e422ce1aae6071e038aaa78b400eeb246a8f
+          test "$(git -C .security-source rev-parse HEAD)" = ca5af026895c954c14e01bec537829f4ca7c9aea
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 3d94af8f7e65a039921bb0807b8cb50785c9c82b
+          test "$(git -C .catalog-source rev-parse HEAD)" = f5bdb315081c0f3a2689a398938a81ab75f5a097
+          test "$(git -C .core-source hash-object services/lightspeed/alphaHostedProductReads.mjs)" = be1fcac1a8a048bd628e7f2c2c088b88702860b1
+          test "$(git -C .security-source hash-object services/security/hcHostedBrowserSession.mjs)" = 58e92a9dc96f1dc08253e6bb61eef6904f1a5efb
+          test "$(git -C .core-source hash-object services/lightspeed/alphaPrivateHost.mjs)" = 007d26967ae0ea6b6fced18524cbdec0e6798995
+          test "$(git -C .pm-source rev-parse HEAD)" = 09e128ed4651c4a7415ce2490dea1d05adb8151f
+          test "$(git -C .scanner-source rev-parse HEAD)" = 064f931eb23adc4c55ac58481ef9fe5587211c0f
+          test "$(git -C .security-source hash-object services/security/hcPrivateDeviceIngress.mjs)" = 7cecb718128971cfc857ec219a22940983430a4c
+          node --version
+          node --check shared-web/hosted-product-read-presentation.mjs
+          node --check shared-web/hosted-product-read-process.mjs
+          node --check shared-web/hosted-product-read-main.mjs
+          bash -n shared-web/prepare-hosted-product-read.sh
+          node --test shared-web/hosted-product-read-entry.test.mjs
+          rc=0
+          bash shared-web/prepare-hosted-product-read.sh "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 /tmp/hc-unapproved-context || rc=$?
+          test ! -e /tmp/hc-unapproved-context
+          test "$rc" = 3
+          # Owner-reviewed target pins match; actual static ports and lock remain mandatory.
+          node --test shared-web/hosted-product-read-reciprocal.test.mjs
+      - name: Security owner focused withdrawal and target tests
+        run: |
+          ln -s ../.core-source .security-source/.core-source
+          node --test .security-source/tests/hc-hosted-browser-session.test.mjs .security-source/tests/hc-private-device-ingress.test.mjs .security-source/tests/hc-session-context-withdrawal.test.mjs
+      - name: Direct Security mTLS reciprocal integration
+        env:
+          HC_HOSTED_DIRECT_TLS: '1'
+        run: node --test shared-web/hosted-product-read-reciprocal.test.mjs
+      - name: Install isolated Chromium
+        run: |
+          python3 -m venv /tmp/hc-hosted-browser
+          /tmp/hc-hosted-browser/bin/pip install playwright==1.51.0
+          /tmp/hc-hosted-browser/bin/python -m playwright install --with-deps chromium
+      - name: Hosted browser acceptance on the same Core listener via disposable TLS
+        env:
+          HC_HOSTED_BROWSER: '1'
+          HC_HOSTED_PYTHON: /tmp/hc-hosted-browser/bin/python
+        run: node --test shared-web/hosted-product-read-reciprocal.test.mjs
+      - name: Bounded product-only browser acceptance
+        env:
+          HC_HOSTED_BROWSER: '1'
+          HC_HOSTED_BOUNDED: '1'
+          HC_HOSTED_PYTHON: /tmp/hc-hosted-browser/bin/python
+        run: node --test shared-web/hosted-product-read-reciprocal.test.mjs

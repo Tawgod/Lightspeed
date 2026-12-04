@@ -1,0 +1,110 @@
+[
+  {
+    "path": "/HobbyCorner/tools/product-manager/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-Zw4l2cdq+6flG46AFCZOrH78kDxTLdcJaONxCzK/imo='; style-src 'sha256-TNtL2beXIuhu4Y/h0Bk6DRNRUKyQ0YXPsN0WBI2d8Oc='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "1d1a0adcea69d759d4d637b9d8580196ba37821a3c6003f023572804b23b460f"
+  },
+  {
+    "path": "/HobbyCorner/tools/inventory-counting/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-6z3RbYW5A5SrmaIA0rBXfJ8jp2GjaPft63ZjXGaGDmw='; style-src 'sha256-mcjSCJocQnbWdqSVxpVFO5bvVpW9KmJCOFXPNmWS0lI='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "294cbb6ef42cef8fce6266db626263f7b177def0d1a1184c14eb44db24e733ae"
+  },
+  {
+    "path": "/HobbyCorner/tools/product-scanner/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'none'; style-src 'sha256-x8V/+8zDr8K54sFaktYRWC36RPu6P7JW/7DjjwJaOlg='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "30c5b868bda10d7106139e2a2d2d94ad30cc0de7aab9ee71a3a1dd5b11afe32e"
+  },
+  {
+    "path": "/HobbyCorner/tools/labels/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-JFmCMIdAaiE63IJFXrmTLnQSSAHhjMnIVAAUNjwr5RE='; style-src 'sha256-Cn5mi7WhEmuHJHstbIkbLUxGZ0N7qZPFUaEXbYEA3lY='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "eeb480dbdba4c8f291e12af1084c58e982d026ddcc0e2e5ffb2c7a17ebd55dda"
+  },
+  {
+    "path": "/HobbyCorner/admin/settings/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-nVkl0rLGd/r7AT3RoYmoIpxMdBDc/4jDtiZaZRZiowU='; style-src 'sha256-wOMdJN4HzB51MW0MboM9Zlknx+PnaEA7D+065l3rDy8='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "11eb03db2f1f03721170a3d1cf457099406f1d2933a4792800c7d68bbfbd25a9"
+  },
+  {
+    "path": "/HobbyCorner/tools/special-orders/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "4da76e98ad66da6ccd2c7a15bc35de25331722feed28456e3080636654903b4a"
+  },
+  {
+    "path": "/HobbyCorner/tools/preorders/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "ffe1c34118f23701c0fdf586682474a1b7240bbc8ea886196711fe4a9ecccf9f"
+  },
+  {
+    "path": "/HobbyCorner/tools/gw-preorders/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "ba57b5e0913d2099786246e2d6eead9b2b047444bcd74e3aefe24912b1f20434"
+  },
+  {
+    "path": "/HobbyCorner/tools/receiving/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU='; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "a1cf4c17d7982a19725929211f30cfe8ecfc96b719cbbded7189de57e24f8e94"
+  },
+  {
+    "path": "/HobbyCorner/tools/rewards/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "b4ac70963a6349e3ffb16b5643323481dbdba38aa9feb09cc41d8b5050bb8a75"
+  },
+  {
+    "path": "/HobbyCorner/downloads/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'none'; style-src 'self'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "f1a70e11432e2ec1461f3fc767b12cac5c3e1cd0d0f4ed418e6f4994eb1b786b"
+  },
+  {
+    "path": "/HobbyCorner/tools/split-recall/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "e9c499de8b6d46c7d5600f1f1f5a9c77307038a529e42a5fc148ea67edb9ea20"
+  },
+  {
+    "path": "/HobbyCorner/tools/rewards/assets/shell.css",
+    "type": "text/css",
+    "csp": "default-src 'none'; script-src 'none'; style-src 'none'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "05cfc3feac0d00f0a0f054c3cd22a5b30bf7a22ed9a45f16b8f108986117b7cf"
+  },
+  {
+    "path": "/HobbyCorner/tools/rewards/assets/shell.js",
+    "type": "application/javascript",
+    "csp": "default-src 'none'; script-src 'none'; style-src 'none'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "1c47db946223e240a2262396d62fafdcfd71caba91042faf654e3c9506078131"
+  },
+  {
+    "path": "/HobbyCorner/tools/split-recall/assets/operational/shell-entry.mjs",
+    "type": "application/javascript",
+    "csp": "default-src 'none'; script-src 'none'; style-src 'none'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "96e735c94551c5a84b57c7454a01aaa451e9ec86869060091be8e46f9d3e9e3a"
+  },
+  {
+    "path": "/HobbyCorner/tools/split-recall/assets/operational/shell.mjs",
+    "type": "application/javascript",
+    "csp": "default-src 'none'; script-src 'none'; style-src 'none'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "9667e5722737667f2600924f74572642601f146e722932427ca2b240c5159b2b"
+  },
+  {
+    "path": "/HobbyCorner/tools/split-recall/assets/operational/shared-review.generated.mjs",
+    "type": "application/javascript",
+    "csp": "default-src 'none'; script-src 'none'; style-src 'none'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "a33748319c95fe934e25d96094e974b02fbafc59a5753bcbf422d8a111bb3205"
+  },
+  {
+    "path": "/HobbyCorner/tools/split-recall/assets/operational/shell.css",
+    "type": "text/css",
+    "csp": "default-src 'none'; script-src 'none'; style-src 'none'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "f9098d98a85996ed99e2a3738b01308588d175492d1921a506b1f9e435901d97"
+  }
+]
