@@ -5,7 +5,7 @@ import {createHcServiceHttpsExchange} from '../../../.security-source/services/s
 const web={projectId:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environmentId:'64f32196-52c6-4f42-a299-406e181adde8'};
 const owner={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
 const path='/internal/hc/pin/authority-envelope/v1';
-const operations=['preflight','isCurrent','verifyCaller','readEnrollment','consumeNonce','authenticatePin','authorize','admitLogin','insert','get','readCurrent','touch','expireIfDue','revoke','readState','loadPermissions','readIdleMs'];
+const operations=['preflight','isCurrent','verifyCaller','readEnrollment','consumeNonce','verifyGatewayLink','consumeGatewayReplay','authenticatePin','authorize','admitLogin','insert','get','readCurrent','touch','expireIfDue','revoke','readState','loadPermissions','readIdleMs'];
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
@@ -24,7 +24,7 @@ export async function createReviewedPinAuthority({environment:e={},deployment}={
  const methods=ks=>Object.freeze(Object.fromEntries(ks.map(k=>[k,(...args)=>call(k,...args)])));
  const close=async()=>{if(!closed){closed=true;channel.close();transport.close();key.fill(0)}};
  return Object.freeze({key,tenant,audience,preflight,isCurrent:yes('isCurrent'),verifyCaller:yes('verifyCaller'),close,
-  readEnrollment:f=>call('readEnrollment',f),consumeNonce:(n,t)=>call('consumeNonce',n,t),admitLogin:x=>call('admitLogin',x),
+  readEnrollment:f=>call('readEnrollment',f),consumeNonce:(n,t)=>call('consumeNonce',n,t),admitLogin:x=>call('admitLogin',x),verifyGatewayLink:k=>call('verifyGatewayLink',k),consumeGatewayReplay:(n,t)=>call('consumeGatewayReplay',n,t),
   legacyIdentity:Object.freeze({reserveAndVerifyPin:(pin,scope)=>call('authenticatePin',pin,scope),authorize:id=>call('authorize',id)}),
   store:methods(['insert','get','readCurrent','touch','expireIfDue','revoke']),
   continuousSession:methods(['readState','loadPermissions','readIdleMs'])
