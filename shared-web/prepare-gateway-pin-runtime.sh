@@ -12,7 +12,7 @@ if ! git cat-file -e "$web:$cfg/ports.mjs" 2>/dev/null; then echo 'Approved exis
 for f in package.json package-lock.json; do git cat-file -e "$web:$cfg/$f" || { echo 'Reviewed dependency lock absent'; exit 3; }; done
 tmp="$(mktemp -d "${out}.tmp.XXXXXXXX")"; trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/runtime/.security-source"
-git archive "$web" services/publicBasePath.js shared-web/portal.mjs shared-web/fixture-mount.mjs shared-web/interactive-mount.mjs shared-web/dashboard-presentation.mjs shared-web/route-directory.mjs shared-web/commissioning-dashboard.mjs shared-web/gateway-pin-browser.mjs shared-web/gateway-pin-runtime.mjs shared-web/gateway-pin-main.mjs "$cfg/ports.mjs" "$cfg/package.json" "$cfg/package-lock.json" | tar -x -C "$tmp/runtime"
+git archive "$web" services/publicBasePath.js shared-web/portal.mjs shared-web/fixture-mount.mjs shared-web/interactive-mount.mjs shared-web/dashboard-presentation.mjs shared-web/route-directory.mjs shared-web/commissioning-dashboard.mjs shared-web/split-shell-assets.mjs shared-web/gateway-pin-browser.mjs shared-web/gateway-pin-runtime.mjs shared-web/gateway-pin-main.mjs "$cfg/ports.mjs" "$cfg/package.json" "$cfg/package-lock.json" | tar -x -C "$tmp/runtime"
 git -C .security-source archive "$security" services/security | tar -x -C "$tmp/runtime/.security-source"
 mv "$tmp/runtime/$cfg/package.json" "$tmp/runtime/package.json"
 mv "$tmp/runtime/$cfg/package-lock.json" "$tmp/runtime/package-lock.json"
