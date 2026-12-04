@@ -21,11 +21,18 @@ import { initializeScannerProductReviewQueue } from './services/scannerProductRe
 import { initializeScannerTestCreation } from './services/scannerTestCreationRouter.js';
 import { createScannerIsolatedTestWriter } from './services/scannerIsolatedTestWriter.js';
 import { createStaffAuthGateway } from './services/staffAuthGateway.js';
+import {createHcOrdersPinEdge,hcOrdersPinEdgePath} from './services/security/hcOrdersPinEdge.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
 
+let hcOrdersPinEdge=null;
+app.use(async(req,res,next)=>{
+  if(req.url!==hcOrdersPinEdgePath)return next();
+  if(!hcOrdersPinEdge){res.status(503).set('Cache-Control','no-store').end();return;}
+  try{await hcOrdersPinEdge.handle(req,res)}catch{if(!res.headersSent)res.status(503).end();else res.destroy()}
+});
 app.use(cors());
 app.use(express.json());
 
@@ -901,6 +908,7 @@ async function startServer() {
       serviceSecret:process.env.SCANNER_SERVICE_SECRET
     });
 
+    try{hcOrdersPinEdge=createHcOrdersPinEdge({environment:process.env,loginLimiter,identity,scannerPool})}catch{console.error('HC_PIN_ORDERS_UNAVAILABLE')}
     const staffAuth=createStaffAuthGateway({
       identity,
       sessionSecret:process.env.SCANNER_SESSION_SECRET,
