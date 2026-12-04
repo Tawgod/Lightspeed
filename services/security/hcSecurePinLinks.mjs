@@ -16,15 +16,16 @@ export function createHcSecurePinLinks({environment,admission}={}){
  }});
  const control=createHcPinLinkMount({...common,linkId:'hc-orders-secure',async dispatch({operation,body}){
   if(operation==='preflight'&&exact(body,[]))return await admission.preflight()===true&&await currentOrders()===true;
-  if(operation==='isCurrent'&&exact(body,[]))return currentOrders();
-  if(operation==='reserveInboundNonce'&&exact(body,['requestId','expiresAt'])&&await currentOrders()===true)return admission.consumeReplay({linkId:'hc-secure-orders',...body});
-  if(operation==='resolveLoginBucket'&&exact(body,['scope'])&&await currentOrders()===true)return admission.resolveLoginBucket(body.scope);
+  if(operation==='isCurrent'&&exact(body,['kid']))return body.kid===inbound.kid&&await currentOrders()===true;
+  if(operation==='reserveInboundNonce'&&exact(body,['requestId','expiresAt','kid'])&&body.kid===inbound.kid&&await currentOrders()===true)return admission.consumeReplay({linkId:'hc-secure-orders',requestId:body.requestId,expiresAt:body.expiresAt});
+  if(operation==='resolveLoginBucket'&&exact(body,['scope','kid'])&&body.kid===inbound.kid&&await currentOrders()===true)return admission.resolveLoginBucket(body.scope);
   throw fail();
  }});
- const verifyCaller=async()=>{try{return await currentOrders()===true&&await orders.call('preflight',{})===true}catch{return false}};
+ const verifyCaller=currentOrders;
+ const preflight=async()=>{try{return await verifyCaller()===true&&await orders.call('preflight',{})===true}catch{return false}};
  return Object.freeze({
   async handle(req,res){if(await device.handle(req,res))return true;return control.handle(req,res)},
-  verifyCaller,legacyIdentity:Object.freeze({reserveAndVerifyPin:(pin,scope,bucket)=>orders.call('authenticatePin',{pin,scope,bucket}),authorize:employeeId=>orders.call('authorize',{employeeId})}),
+  preflight,verifyCaller,legacyIdentity:Object.freeze({reserveAndVerifyPin:(pin,scope,bucket)=>orders.call('authenticatePin',{pin,scope,bucket}),authorize:employeeId=>orders.call('authorize',{employeeId})}),
   close(){orders.close();device.close();control.close()}
  });
 }
