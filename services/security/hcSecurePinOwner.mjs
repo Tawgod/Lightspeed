@@ -17,6 +17,9 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
  const isCurrent=()=>admission.verifyLink(web.linkId,web.kid);
  const session=createHcOperationalSessionPgRuntime({enabled:true,environment:'test',deployment,tenant,pool:sessionPool,review,verifyTransport:verifySessionTransport,verifyControlPlane,isCurrent});
  const links=createHcSecurePinLinks({environment:e,admission});
+ const matches=async state=>{if(!state||state.status!=='ACTIVE')return state;const actual=await links.legacyIdentity.authorize(state.employeeId);if(actual?.id!==state.employeeId||actual.canLookup!==true||typeof actual.employmentGeneration!=='string'||!/^tc1-[a-f0-9]{64}$/.test(actual.employmentGeneration))throw fail();return actual.employmentGeneration===state.employmentGeneration?state:{...state,status:'INACTIVE'};};
+ const continuousSession=Object.freeze({...session.continuousSession,readState:async x=>matches(await session.continuousSession.readState(x))});
+ const store=Object.freeze({...session.store,async readCurrent(k,scope){const v=await session.store.readCurrent(k,scope);return {...v,state:await matches(v.state)};}});
  let edge;
  try{
   const authority=Object.freeze({
@@ -24,10 +27,10 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
    isCurrent,verifyCaller:links.verifyCaller,readEnrollment:admission.readEnrollment,consumeNonce:admission.consumeNonce,
    verifyGatewayLink:kid=>admission.verifyLink('hc-timcorp-web',kid),
    consumeGatewayReplay:(requestId,expiresAt)=>admission.consumeReplay({linkId:'hc-timcorp-web',requestId,expiresAt}),
-   legacyIdentity:links.legacyIdentity,store:session.store,continuousSession:session.continuousSession,
+   legacyIdentity:links.legacyIdentity,store,continuousSession,
    async admitLogin({employeeId,scope}){
     if(!await admission.resolveLoginBucket(scope))return false;
-    const state=await session.continuousSession.readState({employeeId,scope});
+    const state=await continuousSession.readState({employeeId,scope});
     return state?.employeeId===employeeId&&state.status==='ACTIVE';
    }
   });
