@@ -63,6 +63,20 @@ jobs:
             trap - EXIT
           done
           echo LOCKED_PIN_IMAGE_FAIL_CLOSED_PASS
+      - name: Save exact locked runtime release (no credentials)
+        run: |
+          mkdir -p /tmp/hc-pin-release
+          tar -C /tmp/hc-pin-runtime -czf /tmp/hc-pin-release/pin-runtime-context.tar.gz .
+          docker save hc-pin-runtime:test | gzip -c > /tmp/hc-pin-release/pin-runtime-image.tar.gz
+          cp /tmp/hc-pin-runtime/SOURCE-REVISIONS /tmp/hc-pin-release/
+          docker image inspect hc-pin-runtime:test --format '{{.Id}} {{.Config.User}}' > /tmp/hc-pin-release/IMAGE-ID
+          (cd /tmp/hc-pin-release && sha256sum pin-runtime-context.tar.gz pin-runtime-image.tar.gz SOURCE-REVISIONS IMAGE-ID > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hc-pin-locked-runtime
+          path: /tmp/hc-pin-release/
+          if-no-files-found: error
+          retention-days: 30
       - name: Install isolated Chromium
         run: |
           python3 -m venv /tmp/hc-pin-browser
