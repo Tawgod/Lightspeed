@@ -10,9 +10,9 @@ const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const ints=xs=>xs.every(x=>Number.isSafeInteger(x)&&x>=0);
 const max=524288;
-export function createHcPinAuthorityHandler({enabled=false,deployment,tenant,audience,authority:a,peerFingerprint,admitCaller,resolveLoginBucket,now=Date.now}={}){
+export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,audience,authority:a,resolveLoginBucket,now=Date.now}={}){
  if(enabled!==true)return null;
- if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||!atom(tenant)||!atom(audience)||!hex(peerFingerprint)||![admitCaller,resolveLoginBucket,now,a?.preflight,a?.isCurrent,a?.verifyCaller,a?.readEnrollment,a?.consumeNonce,a?.reserveLogin,a?.legacyIdentity?.verifyPin,a?.legacyIdentity?.authorize,a?.admitLogin,...['insert','get','readCurrent','touch','expireIfDue','revoke'].map(k=>a?.store?.[k]),...['readState','loadPermissions','readIdleMs'].map(k=>a?.continuousSession?.[k])].every(f=>typeof f==='function'))throw TypeError('Reviewed existing HC Secure authorities required');
+ if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||!atom(tenant)||!atom(audience)||![resolveLoginBucket,now,a?.preflight,a?.isCurrent,a?.verifyCaller,a?.readEnrollment,a?.consumeNonce,a?.reserveLogin,a?.legacyIdentity?.verifyPin,a?.legacyIdentity?.authorize,a?.admitLogin,...['insert','get','readCurrent','touch','expireIfDue','revoke'].map(k=>a?.store?.[k]),...['readState','loadPermissions','readIdleMs'].map(k=>a?.continuousSession?.[k])].every(f=>typeof f==='function'))throw TypeError('Reviewed existing HC Secure authorities required');
  const scope=s=>exact(s,['tenant','environment','audience','site','device','generation'])&&s.tenant===tenant&&s.environment==='test'&&s.audience===audience&&[s.site,s.device,s.generation].every(atom);
  const employeeInput=x=>exact(x,['employeeId','scope'])&&id(x.employeeId)&&scope(x.scope);
  const ops=new Map([
@@ -40,19 +40,31 @@ export function createHcPinAuthorityHandler({enabled=false,deployment,tenant,aud
  ['loadPermissions',[1,([x])=>employeeInput(x),x=>a.continuousSession.loadPermissions(x)]],
  ['readIdleMs',[1,([s])=>scope(s),s=>a.continuousSession.readIdleMs(s)]]
  ]);
- const current=async(req,op)=>{const peer=req.socket?.getPeerCertificate?.();return req.socket?.encrypted===true&&req.socket.authorized===true&&Buffer.isBuffer(peer?.raw)&&createHash('sha256').update(peer.raw).digest('hex')===peerFingerprint&&await admitCaller(req,op)===true&&await a.isCurrent()===true};
+ // Transport admission is independent; callers must use an authenticated,
+ // replay-protected receiver. Do not mount this dispatcher as a raw route.
+ return Object.freeze({operations:Object.freeze([...ops.keys()]),async dispatch({operation,body}={}){
+  const e=ops.get(operation);if(!e||!exact(body,['args'])||!Array.isArray(body.args)||body.args.length!==e[0]||!e[1](body.args)||await a.isCurrent()!==true)throw Error('PIN_AUTHORITY_UNAVAILABLE');
+  const result=await e[2](...body.args);if(result===undefined||await a.isCurrent()!==true)throw Error('PIN_AUTHORITY_UNAVAILABLE');return result;
+ }});
+}
+// Preserve original mTLS mount for genuine end-to-end channels.
+export function createHcPinAuthorityHandler({enabled=false,peerFingerprint,admitCaller,authority,...config}={}){
+ if(enabled!==true)return null;
+ if(!hex(peerFingerprint)||typeof admitCaller!=='function')throw TypeError('Reviewed peer admission required');
+ const dispatcher=createHcPinAuthorityDispatcher({enabled,authority,...config});
+ const current=async(req,op)=>{const peer=req.socket?.getPeerCertificate?.();return req.socket?.encrypted===true&&req.socket.authorized===true&&Buffer.isBuffer(peer?.raw)&&createHash('sha256').update(peer.raw).digest('hex')===peerFingerprint&&await admitCaller(req,op)===true&&await authority.isCurrent()===true};
  const send=(res,status,value)=>{const body=JSON.stringify({value});if(Buffer.byteLength(body)>max)throw Error('Unavailable');res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(body)};
  return async(req,res)=>{
   if(typeof req.url!=='string'||!req.url.startsWith(base))return false;
-  const op=req.url.slice(base.length),entry=ops.get(op);
+  const op=req.url.slice(base.length);
   try{
-   if(req.method!=='POST'||!entry||!await current(req,op)){send(res,403,null);return true}
+   if(req.method!=='POST'||!dispatcher.operations.includes(op)||!await current(req,op)){send(res,403,null);return true}
    const h=req.headers??{},length=h['content-length'];
    if(h['content-type']!=='application/json'||h['transfer-encoding']||h['content-encoding']||h.cookie||h.authorization||typeof length!=='string'||!/^\d{1,6}$/.test(length)||+length<2||+length>max){send(res,400,null);return true}
    const chunks=[];let n=0;for await(const chunk of req){n+=chunk.length;if(n>+length||n>max)throw Error('Invalid');chunks.push(chunk)}
    const raw=Buffer.concat(chunks).toString('utf8'),b=JSON.parse(raw);
-   if(n!==+length||JSON.stringify(b)!==raw||!exact(b,['args'])||!Array.isArray(b.args)||b.args.length!==entry[0]||!entry[1](b.args)||!await current(req,op)){send(res,403,null);return true}
-   const result=await entry[2](...b.args);
+   if(n!==+length||JSON.stringify(b)!==raw||!exact(b,['args'])||!Array.isArray(b.args)||!await current(req,op)){send(res,403,null);return true}
+   const result=await dispatcher.dispatch({operation:op,body:b});
    if(result===undefined||!await current(req,op))throw Error('Unavailable');
    send(res,200,result);return true;
   }catch{if(!res.headersSent)send(res,503,null);else res.destroy();return true}
