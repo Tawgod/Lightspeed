@@ -10,13 +10,12 @@ assert.ok(start >= 0 && end > start);
 const script = source.slice(start,end);
 const good = { splitCompleted:true, fulfillmentIntegrity:{consistent:true}, paymentIntegrity:{consistent:true}, newSale:{id:'fixture-destination',invoiceNumber:'0020'}, originalSale:{invoiceNumber:'0012'} };
 
-async function fixture(data, { ok = true, pickup = true, offline = false, destination = '' } = {}) {
+async function fixture(data, { ok = true, pickup = true, offline = false, destination = '', quantities = [{dataset:{lineId:'fixture-line'},value:'2',max:'5'}], selected = [{dataset:{lineId:'fixture-line'}}] } = {}) {
   const buttons = {'pickup-selected-btn':{}, 'split-selected-btn':{}, result:{}, 'split-destination':{value:destination}};
   const requests = [], messages = [];
   const ctx = {
     document: {
-      querySelectorAll: () => [{dataset:{lineId:'fixture-line'}}],
-      querySelector: () => ({value:'2'}),
+      querySelectorAll: selector => selector === '.split-select:checked' ? selected : quantities,
       getElementById: id => buttons[id]
     },
     confirm: () => true,
@@ -74,3 +73,24 @@ test('split-only retains explicit destination selection',async()=>{
   const r=await fixture(good,{pickup:false,destination:'fixture-other-order'});
   assert.equal(r.requests[0].body.destinationSaleRef,'fixture-other-order');
 });
+
+for(const [name,quantities,selected] of [
+ ['blank',[{dataset:{lineId:'fixture-line'},value:'',max:'5'}]],
+ ['fractional',[{dataset:{lineId:'fixture-line'},value:'2.5',max:'5'}]],
+ ['scientific notation',[{dataset:{lineId:'fixture-line'},value:'1e0',max:'5'}]],
+ ['zero',[{dataset:{lineId:'fixture-line'},value:'0',max:'5'}]],
+ ['above available',[{dataset:{lineId:'fixture-line'},value:'6',max:'5'}]],
+ ['unsafe integer',[{dataset:{lineId:'fixture-line'},value:'9007199254740992',max:'9007199254740992'}]],
+ ['missing maximum',[{dataset:{lineId:'fixture-line'},value:'2'}]],
+ ['missing quantity',[]],
+ ['ambiguous quantity inputs',[{dataset:{lineId:'fixture-line'},value:'2',max:'5'},{dataset:{lineId:'fixture-line'},value:'2',max:'5'}]],
+ ['duplicate selected line',[{dataset:{lineId:'fixture-line'},value:'2',max:'5'}],[{dataset:{lineId:'fixture-line'}},{dataset:{lineId:'fixture-line'}}]]
+]){
+ test(name+' rejects before any transaction request',async()=>{
+   const r=await fixture(good,{quantities,selected});
+   assert.equal(r.requests.length,0);
+   assert.equal(r.messages.length,0);
+   assert.match(r.buttons.result.textContent,/valid whole quantity/);
+   assert.notEqual(r.buttons['pickup-selected-btn'].disabled,true);
+ });
+}
