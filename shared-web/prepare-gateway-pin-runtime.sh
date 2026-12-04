@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 [ "$#" = 3 ] || { echo 'usage: prepare-gateway-pin-runtime.sh WEB_COMMIT APPROVED_PORTS_BLOB OUTPUT_DIR'; exit 2; }
-web="$1"; ports="$2"; out="$3"; security=556b52fa99f5bab672623688f56e25a72308ce86
+web="$1"; ports="$2"; out="$3"; security=e161d341448ddc87b35e50c8cf1099029111d030
 [[ "$web" =~ ^[a-f0-9]{40}$ && "$ports" =~ ^[a-f0-9]{40}$ && ! -e "$out" ]] || exit 2
 [[ "$(git rev-parse HEAD)" = "$web" && "$(git -C .security-source rev-parse HEAD)" = "$security" ]] || { echo 'Exact owner revisions required'; exit 2; }
 cfg=shared-web/private-pin-config
