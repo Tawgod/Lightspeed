@@ -53,7 +53,7 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
   const token=rawCookie.slice('__Secure-hc-session='.length);
   if(!await resolveLoginBucket(scope)||now()>=deadline||await authority.isCurrent()!==true)return reply(403,'DENIED');
   if(path.endsWith('/login')){
-   let input;try{input=JSON.parse(body);if(JSON.stringify(input)!==body||!exact(input,['pin'])||typeof input.pin!=='string'||!/^\\d{4}$/.test(input.pin))throw Error()}catch{return reply(400,'INVALID_INPUT')}
+   let input;try{input=JSON.parse(body);if(JSON.stringify(input)!==body||!exact(input,['pin'])||typeof input.pin!=='string'||!/^\d{4}$/.test(input.pin))throw Error()}catch{return reply(400,'INVALID_INPUT')}
    if(token){const before=await invoke('verify',scope,deadline,{token});if(before.status==='AUTHENTICATED')return reply(409,'ALREADY_SIGNED_IN');if(before.status==='UNAVAILABLE')return reply(503,'UNAVAILABLE')}
    const r=await invoke('login',scope,deadline,input);
    if(r.status==='RATE_LIMITED')return reply(429,'RATE_LIMITED');if(r.status==='NOT_VERIFIED')return reply(401,'NOT_VERIFIED');if(!safe(r)||!tokenOk(r.token))return reply(503,'UNAVAILABLE');
