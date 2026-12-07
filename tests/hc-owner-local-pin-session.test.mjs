@@ -33,3 +33,13 @@ test('rate limit, wrong PIN, policy withdrawal and other device session denial',
  const y=rig();assert.equal((await y.invoke('login',{pin:'0000'})).status,'NOT_VERIFIED');assert.equal(y.calls.insert,0);
  const z=rig(),r=await z.invoke('login',{pin:'0123'});assert.equal(r.status,'AUTHENTICATED');z.change();assert.equal((await z.invoke('verify',{token:r.token})).status,'NOT_VERIFIED');
 });
+
+test('complete composite browser operation keeps cookie and status contract',async()=>{
+ const x=rig(),base='/HobbyCorner/private/session',req={scope,deadline:10000,method:'POST',path:base+'/login',body:'{"pin":"0123"}',cookie:''};
+ const r=await x.runtime.browser(req);assert.equal(r.status,200);assert.equal(JSON.parse(r.body).session.employeeId,employeeId);assert.match(r.cookie,/^__Secure-hc-session=[A-Za-z0-9_-]{43}; Path=\/HobbyCorner\/; Secure; HttpOnly; SameSite=Strict$/);
+ const cookie=r.cookie.split(';')[0];assert.equal((await x.runtime.browser({...req,method:'GET',path:base,body:'',cookie})).status,200);
+ assert.equal((await x.runtime.browser({...req,cookie})).status,409);
+ assert.equal((await x.runtime.browser({...req,path:base+'/logout',body:'',cookie})).status,200);
+ assert.equal((await x.runtime.browser({...req,method:'GET',path:base,body:'',cookie})).status,401);
+ assert.equal(x.calls.pin,1);
+});
