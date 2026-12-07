@@ -1,7 +1,7 @@
 name: HC Web reciprocal owner-local PIN release
 on:
   push:
-    branches: [fix/hc-web-owner-local-pin-20261207]
+    branches: [fix/hc-web-bound-owner-20261207]
     paths:
       - 'shared-web/**'
       - '.security-source/**'
@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 82dc57a96c4aa2691a1403be27dd518a81deb414
+          ref: c4d8023ae4af44fb14790d8bb04837b30a793de9
           path: secure-candidate
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
