@@ -1,4 +1,4 @@
-name: HC Secure owner-local PIN session candidate
+name: HC Secure owner-local PIN session candidate — retry
 on:
   push:
     branches: [fix/hc-pin-bound-owner-20261207]
