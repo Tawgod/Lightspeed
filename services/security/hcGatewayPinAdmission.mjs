@@ -22,19 +22,19 @@ export function signHcGatewayPinRequest({key,method,path,body,cookie='',enrollme
 // Web receiver. consumeNonce must atomically reserve once until expiry in the
 // reviewed existing authority (no per-replica fallback). readEnrollment must be
 // authoritative, and isCurrent independent of request headers or flags.
-export function createHcGatewayPinAdmission({enabled=false,environment,deployment,key,readEnrollment,consumeNonce,isCurrent,now=Date.now}={}){
+export function createHcGatewayPinAdmission({enabled=false,environment,deployment,key,readEnrollment,consumeNonce,isCurrent,ownerBound=false,now=Date.now}={}){
  if(enabled!==true||environment!=='test')return null;
  if(deployment?.projectId!=='bb6eb74e-5990-44d0-abb5-d65ed89e4154'||deployment?.environmentId!=='64f32196-52c6-4f42-a299-406e181adde8'||!keyOk(key)||![readEnrollment,consumeNonce,isCurrent,now].every(f=>typeof f==='function'))throw TypeError('Reviewed gateway admission required');
  const secret=Buffer.from(key),bound=new WeakMap();
  const fresh=(p,t)=>timeOk(t)&&timeOk(p.issuedAt)&&p.issuedAt<=t&&t-p.issuedAt<10000;
  async function current(p){const t=now();if(!fresh(p,t)||await isCurrent()!==true)return null;const e=await readEnrollment(p.fingerprint);const after=now();if(!scopeOk(e)||e.fingerprint!==p.fingerprint||e.site!==p.site||e.device!==p.device||e.generation!==p.generation||!fresh(p,after)||after>=e.notAfter||await isCurrent()!==true)return null;return Object.freeze({site:e.site,device:e.device,generation:e.generation});}
- const admitHost=async req=>{try{const p=bound.get(req);return p?await current(p):null}catch{return null}};
+ const admitHost=async req=>{try{if(ownerBound)return null;const p=bound.get(req);return p?await current(p):null}catch{return null}};
  async function bind({method,path,body,cookie='',proof,signature}={}){
   try{
    if(!headersOk(method,path,body,cookie)||typeof proof!=='string'||proof.length>2048||!/^[A-Za-z0-9_-]+$/.test(proof)||!hex(signature)||!timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(mac(secret,proof,body,cookie),'hex')))return null;
    const raw=Buffer.from(proof,'base64url');if(raw.toString('base64url')!==proof)return null;
-   const p=JSON.parse(raw.toString('utf8'));if(!exact(p,['method','path','fingerprint','site','device','generation','issuedAt','nonce'])||p.method!==method||p.path!==path||!hex(p.fingerprint)||![p.site,p.device,p.generation].every(atom)||typeof p.nonce!=='string'||!(/^[a-f0-9]{32}$/).test(p.nonce)||!await current(p))return null;
-   if(await consumeNonce(p.nonce,p.issuedAt+10000)!==true||!await current(p))return null;
+   const p=JSON.parse(raw.toString('utf8'));if(!exact(p,['method','path','fingerprint','site','device','generation','issuedAt','nonce'])||p.method!==method||p.path!==path||!hex(p.fingerprint)||![p.site,p.device,p.generation].every(atom)||typeof p.nonce!=='string'||!(/^[a-f0-9]{32}$/).test(p.nonce)||!fresh(p,now()))return null;
+   if(!ownerBound&&(!await current(p)||await consumeNonce(p.nonce,p.issuedAt+10000)!==true||!await current(p)))return null;
    // Reconstruct only reviewed headers and exact bytes. Never trust X-Forwarded-
    // Host/User, client identity, raw authorization, or the upstream host header.
    const req=Readable.from(body.length?[Buffer.from(body)]:[]);Object.assign(req,{method,url:path,headers:{host,...(method==='POST'?{origin,'content-type':'application/json','content-length':String(body.length)}:{}),...(cookie?{cookie}:{})}});
@@ -43,6 +43,9 @@ export function createHcGatewayPinAdmission({enabled=false,environment,deploymen
  }
  // Only a previously HMAC-bound and replay-reserved request has an owner
  // context. No browser-supplied scope/deadline. Reserve time for return path.
- const admitBound=async req=>{try{const p=bound.get(req);if(!p)return null;const device=await current(p);const deadline=p.issuedAt+7000;return device&&now()<deadline?{device,deadline}:null}catch{return null}};
- return Object.freeze({bind,admitHost,admitBound,release:req=>bound.delete(req)});
+ const admitBound=async req=>{try{if(ownerBound)return null;const p=bound.get(req);if(!p)return null;const device=await current(p);const deadline=p.issuedAt+7000;return device&&now()<deadline?{device,deadline}:null}catch{return null}};
+ // In owner-bound mode the local MAC check is NOT admission. Only the
+ // authenticated owner can reserve the proof nonce and admit the device.
+ const ownerProof=req=>{const p=bound.get(req);return ownerBound&&p&&fresh(p,now())?structuredClone(p):null};
+ return Object.freeze({bind,admitHost,admitBound,ownerProof,release:req=>bound.delete(req)});
 }
