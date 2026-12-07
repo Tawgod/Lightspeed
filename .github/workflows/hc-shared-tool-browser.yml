@@ -29,6 +29,7 @@ jobs:
           const rows=[...createPublicMounts()].map(([path,{body,type,csp}])=>({path:'/HobbyCorner'+path,type,csp,sha256:createHash('sha256').update(body).digest('hex')}));
           console.log('HC_TOOL_MANIFEST '+JSON.stringify(rows));
           console.log('HC_TOOL_HASH '+sharedToolSessionHash);
+          console.log('HC_TOOL_DOWNLOADS_FIXTURE '+Buffer.from(createPublicMounts().get('/downloads/').body).toString('base64'));
           NODE
 
       - run: node shared-web/pin-release-build-test.mjs
