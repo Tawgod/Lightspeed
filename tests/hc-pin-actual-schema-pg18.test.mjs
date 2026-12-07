@@ -45,10 +45,16 @@ test('actual disposable PG18 additive schema, least privilege, replay, shared se
   // Exercise the composite operation with the real restricted PG session,
   // admission and replay ports, synthetic identity only.
   const employee={id:'42',canLookup:true,employmentGeneration:gen};
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));let liveChecks=0;
+  const authorize=async()=>{liveChecks++;await sleep(450);return employee};
+  const matches=async state=>{if(!state||state.status!=='ACTIVE')return state;const actual=await authorize();return actual.employmentGeneration===state.employmentGeneration?state:{...state,status:'INACTIVE'}};
+  const wrappedStore={...session.store,async readCurrent(k,s){const v=await session.store.readCurrent(k,s);return {...v,state:await matches(v.state)}}};
+  const wrappedContinuous={...session.continuousSession,async readState(x){return matches(await session.continuousSession.readState(x))}};
   let pinCalls=0;
-  const runtime=createHcOwnerLocalPinSession({tenant,audience,resolveLoginBucket:admission.resolveLoginBucket,authenticatePin:async pin=>{pinCalls++;return pin==='0123'?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}},authority:{isCurrent:()=>admission.verifyLink('hc-web-secure','v1'),verifyCaller:async()=>true,legacyIdentity:{authorize:async()=>employee},admitLogin:async()=>true,store:session.store,continuousSession:session.continuousSession}});
+  const runtime=createHcOwnerLocalPinSession({tenant,audience,resolveLoginBucket:admission.resolveLoginBucket,authenticatePin:async pin=>{pinCalls++;await sleep(800);return pin==='0123'?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}},authority:{isCurrent:()=>admission.verifyLink('hc-web-secure','v1'),verifyCaller:async()=>true,legacyIdentity:{authorize},admitLogin:async ({employeeId,scope})=>(await wrappedContinuous.readState({employeeId,scope})).status==='ACTIVE',store:wrappedStore,continuousSession:wrappedContinuous}});
   const base='/HobbyCorner/private/session',req=(method,path,body='',cookie='')=>({scope,deadline:Date.now()+7000,method,path,body,cookie});
-  const login=await runtime.browser(req('POST',base+'/login','{"pin":"0123"}'));assert.equal(login.status,200);assert.equal(JSON.parse(login.body).session.employeeId,'42');assert.equal(pinCalls,1);
+  const started=Date.now();
+  const login=await runtime.browser(req('POST',base+'/login','{"pin":"0123"}'));assert.equal(login.status,200);assert.equal(JSON.parse(login.body).session.employeeId,'42');assert.equal(pinCalls,1);console.log('OWNER_LOCAL_LATENCY_FIXTURE '+JSON.stringify({durationMs:Date.now()-started,liveChecks}));assert.ok(Date.now()-started<6500);
   const cookie=login.cookie.split(';')[0];assert.equal((await runtime.browser(req('GET',base,'',cookie))).status,200);
   assert.equal((await runtime.browser(req('POST',base+'/logout','',cookie))).status,200);
   assert.equal((await runtime.browser(req('GET',base,'',cookie))).status,401);
