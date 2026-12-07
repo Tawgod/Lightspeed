@@ -68,7 +68,7 @@ test('existing domain authorities receive one bound opaque local session, never 
  const op='catalog.product.read',x=rig({assignedTools:['products'],assignedOperations:[op],toolPolicies:{products:{operations:[op],policy:{}}}});
  const login=await x.invoke('login',{pin:'0123'});let saved,lease;
  const run=async a=>{saved=a;assert.equal(typeof a.token,'object');assert.notEqual(a.token,login.token);assert.equal(a.resolveTool(a.request),'products');assert.equal((await a.session.beginRequest({},a.token)).status,'UNAVAILABLE');assert.equal((await a.session.beginRequest(a.request,login.token)).status,'UNAVAILABLE');lease=await a.session.beginRequest(a.request,a.token);assert.equal(lease.status,'AUTHENTICATED');assert.equal(await a.session.beginRequest(a.request,a.token),lease);assert.equal(await lease.checkCurrent(),'CURRENT');return {status:'DOMAIN_OK'}};
- const c=x.runtime.createDomainConsumer([{id:'read',tool:'products',run},{id:'other',tool:'scanner',run:async a=>({status:(await a.session.beginRequest(a.request,a.token)).status})}]);
+ const c=x.runtime.createDomainConsumer([{id:'read',tool:'products',run},{id:'other',tool:'scanner',run:async()=>{throw Error('unassigned domain must not run')}}]);
  const request={scope,deadline:8000,token:login.token,routeId:'read',input:{id:'P'}};
  assert.equal((await c.execute(request)).status,'DOMAIN_OK');assert.equal(saved.resolveTool(saved.request),null);assert.equal(await lease.checkCurrent(),'UNAVAILABLE');assert.equal((await saved.session.beginRequest(saved.request,saved.token)).status,'UNAVAILABLE');assert.equal((await c.execute({...request,routeId:'other'})).status,'NOT_VERIFIED');assert.equal(x.calls.pin,1);
 });
