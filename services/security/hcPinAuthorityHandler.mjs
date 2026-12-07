@@ -11,7 +11,7 @@ const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const ints=xs=>xs.every(x=>Number.isSafeInteger(x)&&x>=0);
 const max=524288;
-export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,audience,authority:a,resolveLoginBucket,now=Date.now}={}){
+export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,audience,authority:a,resolveLoginBucket,now=Date.now,ownerLocalBrowser=false}={}){
  if(enabled!==true)return null;
  if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||!atom(tenant)||!atom(audience)||![resolveLoginBucket,now,a?.preflight,a?.isCurrent,a?.verifyCaller,a?.readEnrollment,a?.consumeNonce,a?.legacyIdentity?.authorize,a?.admitLogin,...['insert','get','readCurrent','touch','expireIfDue','revoke'].map(k=>a?.store?.[k]),...['readState','loadPermissions','readIdleMs'].map(k=>a?.continuousSession?.[k])].every(f=>typeof f==='function'))throw TypeError('Reviewed existing HC Secure authorities required');
  const combined=typeof a.legacyIdentity.reserveAndVerifyPin==='function';
@@ -56,7 +56,7 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
  ]);
  // Composite operation is available only on the authenticated envelope edge;
  // existing raw mTLS dispatcher remains unchanged.
- if(combined&&a.ownerLocalBrowser===true){
+ if(combined&&ownerLocalBrowser===true&&a.ownerLocalBrowser===true){
   const runtime=createHcOwnerLocalPinSession({tenant,audience,authority:a,resolveLoginBucket,now,authenticatePin:(pin,s)=>ops.get('authenticatePin')[2](pin,s)});
   ops.set('browserSession',[1,([x])=>exact(x,['scope','deadline','method','path','body','cookie'])&&scope(x.scope)&&ints([x.deadline])&&x.deadline>now()&&x.deadline<=now()+10000&&typeof x.method==='string'&&typeof x.path==='string'&&typeof x.body==='string'&&Buffer.byteLength(x.body)<=512&&typeof x.cookie==='string'&&x.cookie.length<=128,x=>runtime.browser(x)]);
  }
