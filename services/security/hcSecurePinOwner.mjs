@@ -37,7 +37,8 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
   // Local DB and control-plane readiness are mandatory before accepting any
   // service request. Remote Orders readiness checked by authenticated preflight
   // after deployment to avoid a cyclic startup dependency.
-  if(await admission.preflight()!==true||await session.preflight()!==true)throw fail();
+  if(await admission.preflight()!==true){console.error('HC_PIN_OWNER_ADMISSION_PREFLIGHT_FAILED');throw fail()}
+  if(await session.preflight()!==true){console.error('HC_PIN_OWNER_SESSION_PREFLIGHT_FAILED');throw fail()}
   edge=createHcPinAuthorityEdge({enabled:true,deployment,tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,verifyLink:()=>isCurrent(),consumeReplay:admission.consumeReplay,kid:web.kid,requestKey:web.requestKey,responseKey:web.responseKey,now});
   return Object.freeze({async handle(req,res){if(await edge.handle(req,res))return true;return links.handle(req,res)},close(){edge.close();links.close()}});
  }catch{edge?.close();links.close();throw fail()}

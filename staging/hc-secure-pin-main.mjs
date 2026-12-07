@@ -14,6 +14,7 @@ export async function startHcSecurePin(environment=process.env){
  try{
   if(environment.HC_PIN_SECURE_ENABLED==='true'){
    ports=createHcPinActualPgPorts({environment,deployment});
+   console.log('HC_PIN_PG_PORTS_CONFIGURED');
    owner=await createHcSecurePinOwner({environment,deployment,...ports});
    if(!owner)throw Error('PIN_OWNER_UNAVAILABLE');
   }else await checkRuntime({environment});

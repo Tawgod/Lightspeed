@@ -8,7 +8,16 @@ const target={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c
 const fail=()=>Error('PIN_DATABASE_UNAVAILABLE');
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const roles={session:'hc_pin_session_runtime',admission:'hc_pin_admission_runtime'};
-const norm=x=>typeof x==='string'?x.toLowerCase().replace(/^::ffff:/,''):'';
+// Compare canonical host addresses, never inet text containing a CIDR suffix.
+const norm=x=>{
+ if(typeof x!=='string')return '';
+ const v=x.toLowerCase().replace(/^::ffff:/,'');
+ if(isIP(v)===4)return v;
+ if(isIP(v)===6)try{return new URL('http://['+v+']/').hostname.slice(1,-1)}catch{}
+ return '';
+};
+const reported=new Set();
+function denied(code){if(!reported.has(code)){reported.add(code);console.error('HC_PIN_PG_CHECK_'+code)}return false;}
 function config(raw,role){
  let u;try{u=new URL(raw)}catch{throw fail()}
  if(u.protocol!=='postgresql:'||u.hostname!==host||u.port!=='5432'||u.pathname!=='/'+database||u.username!==role||!u.password||u.search||u.hash)throw fail();
@@ -30,20 +39,20 @@ export function createHcPinActualPgPorts({environment:e=process.env,deployment}=
  // This is isolated private-network transport, not TLS or public PG access.
  async function connection(c,role){
   try{
-   if(c.connectionParameters?.host!==host||c.connectionParameters?.port!==5432||c.connectionParameters?.database!==database||c.connectionParameters?.user!==role)return false;
+   if(c.connectionParameters?.host!==host||c.connectionParameters?.port!==5432||c.connectionParameters?.database!==database||c.connectionParameters?.user!==role)return denied('CLIENT_TARGET');
    const remote=norm(c.connection?.stream?.remoteAddress);
-   if(!isIP(remote)||!(await lookup(host,{all:true})).some(a=>norm(a.address)===remote))return false;
-   const q=await c.query("SELECT current_database() AS db,current_user AS role,session_user AS login,current_setting('server_version_num')::int AS version,inet_server_addr()::text AS addr");
-   const x=q.rows?.[0];return q.rowCount===1&&x.db===database&&x.role===role&&x.login===role&&x.version>=180000&&x.version<190000&&norm(x.addr)===remote;
-  }catch{return false}
+   if(!isIP(remote)||!(await lookup(host,{all:true})).some(a=>norm(a.address)===remote))return denied('PRIVATE_PEER');
+   const q=await c.query("SELECT current_database() AS db,current_user AS role,session_user AS login,current_setting('server_version_num')::int AS version,host(inet_server_addr()) AS addr");
+   const x=q.rows?.[0];return (q.rowCount===1&&x.db===database&&x.role===role&&x.login===role&&x.version>=180000&&x.version<190000&&norm(x.addr)===remote)||denied('SERVER_IDENTITY');
+  }catch{return denied('CONNECTION_CHECK')}
  }
  const verifySessionTransport=c=>connection(c,roles.session);
- const verifyAdmissionConnection=async c=>{try{if(!await connection(c,roles.admission))return false;const r=await c.query(sessionRoleCatalogSql,['hc_pin_admission']);return r.rowCount===1&&admissionCatalog(r.rows[0].catalog,e.HC_PIN_ADMISSION_CATALOG_SHA256)}catch{return false}};
+ const verifyAdmissionConnection=async c=>{try{if(!await connection(c,roles.admission))return false;const r=await c.query(sessionRoleCatalogSql,['hc_pin_admission']);return (r.rowCount===1&&admissionCatalog(r.rows[0].catalog,e.HC_PIN_ADMISSION_CATALOG_SHA256))||denied('ADMISSION_CATALOG')}catch{return denied('ADMISSION_QUERY')}};
  const verifyControlPlane=async()=>{let c;try{
   c=await sessionPool.connect();if(!await verifySessionTransport(c))return false;
   const r=await c.query("SELECT version::text,idle_ms::text FROM hc_pin_session.settings WHERE tenant=$1",['hobby-corner']);
-  const x=r.rows?.[0],idle=Number(x?.idle_ms);return r.rowCount===1&&/^[0-9]+$/.test(x.version)&&Number.isSafeInteger(idle)&&idle>=1000&&idle<=28800000;
- }catch{return false}finally{c?.release()}};
+  const x=r.rows?.[0],idle=Number(x?.idle_ms);return (r.rowCount===1&&/^[0-9]+$/.test(x.version)&&Number.isSafeInteger(idle)&&idle>=1000&&idle<=28800000)||denied('CONTROL_SETTINGS');
+ }catch{return denied('CONTROL_QUERY')}finally{c?.release()}};
  const review=Object.freeze({database,role:roles.session,schema:'hc_pin_session',catalogDigest:e.HC_PIN_SESSION_CATALOG_SHA256,tenant:'hobby-corner',lockProtocol:'hc.secure.session/1'});
  return Object.freeze({sessionPool,admissionPool,review,verifySessionTransport,verifyAdmissionConnection,verifyControlPlane,async close(){await Promise.allSettled([sessionPool.end(),admissionPool.end()])}});
 }
