@@ -20,3 +20,26 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: node --test tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-instore-session.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 00d705cf8f2f9ae3528ebb6965187b17ccfca57d
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --test tests/hc-instore-session.test.mjs
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --test tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs
