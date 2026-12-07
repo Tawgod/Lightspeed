@@ -15,7 +15,7 @@ export const sharedToolPaths=Object.freeze({
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const options=Object.freeze({cache:'no-store',credentials:'same-origin',redirect:'error'});
 const pathOk=path=>typeof path==='string'&&path.length<=4096&&!/[#\\\x00-\x20\x7f]/.test(path)&&/^\/api\/hc\/v1\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(path.split('?')[0]);
-export function createSharedToolSession({tool,basePath='/HobbyCorner',fetchImpl=globalThis.fetch,checkIntervalMs=30000,documentRef=globalThis.document,windowRef=globalThis.window,now=Date.now}={}){
+export function createSharedToolSession({tool,basePath='',fetchImpl=globalThis.fetch,checkIntervalMs=30000,documentRef=globalThis.document,windowRef=globalThis.window,now=Date.now}={}){
  if(!Object.hasOwn(sharedToolPaths,tool)||!['','/HobbyCorner'].includes(basePath)||typeof fetchImpl!=='function'||!Number.isSafeInteger(checkIntervalMs)||checkIntervalMs<1000||checkIntervalMs>60000||typeof now!=='function')throw TypeError('Exact shared tool context required');
  const prefix=basePath+sharedToolPaths[tool],sessionPath=basePath+'/private/session';
  let active=true,identity=null,deadline=null,timer=null,expiryTimer=null,epoch=0,inflight=null,scheduled=false;const listeners=new Set(),detach=[];
@@ -47,7 +47,7 @@ export function createSharedToolSession({tool,basePath='/HobbyCorner',fetchImpl=
   const e=epoch;let r;
   try{r=await fetchImpl(prefix+path,options);if([401,403,503].includes(r.status)){invalidate();throw Error('SESSION_REQUIRED')}const body=await r.json();if(!active||epoch!==e||expired()){invalidate();throw Error('SESSION_REQUIRED')}return {status:r.status,body}}catch(err){if(!active)throw Error('SESSION_REQUIRED');throw err}
  }
- async function logout(){invalidate();const r=await fetchImpl(sessionPath+'/logout',{...options,method:'POST'});if(!r.ok)throw Error('SIGNOUT_UNCONFIRMED')}
+ async function logout(){invalidate();const r=await fetchImpl(sessionPath+'/logout',{...options,method:'POST',headers:{'X-HC-Action':'1'}});if(!r.ok)throw Error('SIGNOUT_UNCONFIRMED')}
  function onSessionInvalidated(fn){if(typeof fn!=='function')throw TypeError('Invalid listener');if(!active){fn();return ()=>{}}listeners.add(fn);return ()=>listeners.delete(fn)}
  return Object.freeze({check,schedule,get,logout,invalidate,onSessionInvalidated});
 }
