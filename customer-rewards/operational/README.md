@@ -1,0 +1,13 @@
+# Customer & Rewards — disconnected permanent website shell
+
+Proposed mount: https://timcorp-projects.com/HobbyCorner/tools/rewards/ (already reserved). This is a static application interface, not authorization or a fallback following a protected request denial. No business data, credentials, network operations, storage, upload or mutation. Browser-local section/filter/sort/reset controls only; no search of real data, no records loaded. Settings show the approved 90-day requirement separately from unverified runtime values. Existing Rewards/Bot services and API configuration are unchanged.
+
+Mount by Shared Web using the existing Tools host and shared navigation, with the reviewed assets:
+- GET/HEAD /HobbyCorner/tools/rewards/ -> shell.html (text/html)
+- GET/HEAD /HobbyCorner/tools/rewards/assets/shell.css -> shell.css (text/css)
+- GET/HEAD /HobbyCorner/tools/rewards/assets/shell.js -> shell.js (application/javascript)
+- optional exact trailing slash redirect; no queries, other methods or wildcard proxy. Keep current gateway denial for protected API routes. Limit explicit static assets and sizes; do not expose repository tree. Preserve existing headers and compatible CSP (script/style same-origin only or exact reviewed hashes; connect-src none, form-action none, no framing via response frame-ancestors none); do not broaden policy for other routes. Shared Web owns embedding/navigation and route/header compatibility. Shell is not a replacement when authenticated tool access is denied.
+
+Progressive connection: approved current Security session and exact Rewards-specific read permissions; Core/customer canonical customer and credit evidence; RMS source manifest and voucher liability projection; existing Rewards service restricted read of identity/settings/snapshots/runs/history; separate reviewed effect contracts and receipts for customer mapping, history, credit, gift cards, recalculation and settings. No endpoint paths assumed or added. No new PIN, credentials, DB or vendor client. Existing internal service routes unchanged. No PR139 replay.
+
+Verification: 16 source/isolated DOM-adapter assertions in the authoring runtime, not a browser test. Inspect desktop/mobile, keyboard navigation, network (only reviewed static assets), denied unsafe methods/queries, no protected calls, no real records, shared navigation, gateway regression. Publish exact Web source/deployment and actual website readback. Rollback by withdrawing only these mounts and returning reserved-route 503; no backend rollback required. Existing permanent-site deployment authorization applies to Web-owned static mount; no independent Railway service or unilateral host deployment.
