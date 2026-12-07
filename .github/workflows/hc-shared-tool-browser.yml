@@ -30,3 +30,4 @@ jobs:
           console.log('HC_TOOL_HASH '+sharedToolSessionHash);
           NODE
 
+      - run: node shared-web/pin-release-build-test.mjs
