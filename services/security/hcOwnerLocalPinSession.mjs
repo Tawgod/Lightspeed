@@ -4,6 +4,7 @@
 // gateway proof, reserved its durable nonce and admitted the exact device.
 // Scope/deadline are trusted Web assertions, not browser input. Recheck device,
 // link and deadline independently on each engine context check.
+import {createHash} from 'node:crypto';
 import {createHcInstoreSession} from './hcInstoreSession.mjs';
 import {createHcExistingPinIdentity} from './hcExistingPinIdentity.mjs';
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
@@ -30,7 +31,6 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
     // If a new session was created but cannot be delivered within the original
     // authorization deadline, revoke it via the same owner store before denial.
     if(operation==='login'&&result?.status==='AUTHENTICATED'){
-     const {createHash}=await import('node:crypto');
      const k=createHash('sha256').update(result.token).digest('hex');
      if(await authority.store.revoke(k)!==true)return unavailable();
     }
