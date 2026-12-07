@@ -59,3 +59,32 @@ export function createHcSharedToolReadGuard({routes,session,resolveRequest,now=D
  }
  return Object.freeze({handle,routeIds:Object.freeze([...registry.keys()])});
 }
+
+// Existing domain authorities (Core product read, Inventory, shared writer)
+// can consume the same request-bound session without seeing its raw bearer.
+// The opaque argument is only meaningful to this closure, not serializable
+// transport. No policy/effect decisions or positive grants are manufactured.
+export function bindHcToolDomainSession({session,request,token,tool,deadline,now=Date.now}={}){
+ if(!tools.has(tool)||typeof session?.beginRequest!=='function'||!request||typeof request!=='object'||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token)||!Number.isSafeInteger(deadline)||deadline<=now())throw Error('REVIEWED_TOOL_REQUEST_REQUIRED');
+ const opaque=Object.freeze({});let closed=false,opening=null;
+ const live=()=>!closed&&now()<deadline;
+ const unavailable=()=>({status:'UNAVAILABLE'});
+ const facade=Object.freeze({
+  verify:async()=>unavailable(), // never fall back to a weaker nonlease mode
+  async beginRequest(req,credential){
+   if(req!==request||credential!==opaque||!live())return unavailable();
+   if(!opening)opening=(async()=>{
+    try{
+     const lease=await session.beginRequest(request,token);
+     if(!live()||lease?.status!=='AUTHENTICATED')return live()?lease:unavailable();
+     const selected=selectHcToolPolicySnapshot(lease.permissionSnapshot,tool);
+     if(selected.status!=='SELECTED')return selected.status==='DENIED'?{status:'NOT_VERIFIED'}:unavailable();
+     if(typeof lease.checkCurrent!=='function'||typeof lease.completeActivity!=='function')return unavailable();
+     return Object.freeze({...lease,checkCurrent:async()=>{if(!live())return 'UNAVAILABLE';const r=await lease.checkCurrent();return live()?r:'UNAVAILABLE'},completeActivity:async()=>live()&&await lease.completeActivity()===true&&live()})
+    }catch{return unavailable()}
+   })();
+   const v=await opening;return live()?v:unavailable()
+  }
+ });
+ return Object.freeze({session:facade,request,token:opaque,resolveTool:req=>req===request&&live()?tool:null,close(){closed=true;token=null}});
+}
