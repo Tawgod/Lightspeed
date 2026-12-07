@@ -33,3 +33,11 @@ jobs:
           NODE
 
       - run: node shared-web/pin-release-build-test.mjs
+      - name: Build and install private shared tool package
+        run: bash shared-web/pack-tool-development.sh "$(git rev-parse HEAD)" /tmp/hc-web-tool-package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hc-shared-tool-session-alpha3
+          path: /tmp/hc-web-tool-package/
+          if-no-files-found: error
+          retention-days: 30
