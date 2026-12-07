@@ -50,7 +50,7 @@ test('real owner session engine shared tool read, tool isolation, policy and res
  const route={id:'product-exact-read',tool:'products',operation:op,decode:i=>i?.id==='P'&&Object.keys(i).length===1?i:null,authorize:async(ctx,p)=>{decisions++;return {context:ctx,allowed:p.policy.resource===ctx.target.id,scope:{fields:['productId','name']}}},read:async()=>{reads++;return {productId:'P',name:'Synthetic',secret:'not projected'}},project:async(ctx,g,raw)=>{projected++;return {productId:raw.productId,name:raw.name}}};
  const consumer=x.runtime.createReadConsumer([route,{...route,id:'scanner-exact-read',tool:'scanner'}]);
  const r=await x.invoke('login',{pin:'0123'});assert.equal(r.status,'AUTHENTICATED');
- const req={scope,deadline:10000,token:r.token,routeId:route.id,input:{id:'P'}};
+ const req={scope,deadline:8000,token:r.token,routeId:route.id,input:{id:'P'}};
  assert.deepEqual(await consumer.execute(req),{status:'AUTHORIZED',data:{productId:'P',name:'Synthetic'}});assert.equal(reads,1);assert.equal(decisions,2);assert.equal(projected,1);
  assert.equal((await consumer.execute({...req,routeId:'scanner-exact-read'})).status,'DENIED');assert.equal(reads,1);
  assert.equal((await consumer.execute({...req,routeId:'unregistered'})).status,'DENIED');
@@ -61,5 +61,5 @@ test('withdrawal during provider read denies disclosure; no extra PIN checks',as
  const op='catalog.product.read',x=rig({assignedTools:['products'],assignedOperations:[op],toolPolicies:{products:{operations:[op],policy:{}}}});
  const r=await x.invoke('login',{pin:'0123'});assert.equal(r.status,'AUTHENTICATED');let reads=0;
  const consumer=x.runtime.createReadConsumer([{id:'r',tool:'products',operation:op,decode:i=>i,authorize:async ctx=>({context:ctx,allowed:true,scope:{}}),read:async()=>{reads++;x.withdraw();return {name:'never disclose'}},project:async(_c,_s,v)=>v}]);
- const result=await consumer.execute({scope,deadline:10000,token:r.token,routeId:'r',input:{id:'P'}});assert.equal(result.status,'SESSION_REQUIRED');assert.equal(Object.hasOwn(result,'data'),false);assert.equal(reads,1);assert.equal(x.calls.pin,1);
+ const result=await consumer.execute({scope,deadline:8000,token:r.token,routeId:'r',input:{id:'P'}});assert.equal(result.status,'SESSION_REQUIRED');assert.equal(Object.hasOwn(result,'data'),false);assert.equal(reads,1);assert.equal(x.calls.pin,1);
 });
