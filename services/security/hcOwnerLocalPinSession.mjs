@@ -39,5 +39,35 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
    return result;
   }catch{return unavailable()}finally{requests.delete(req)}
  }
- return Object.freeze({invoke});
+ const cookie=t=>'__Secure-hc-session='+t+'; Path=/HobbyCorner/; Secure; HttpOnly; SameSite=Strict'+(t?'':'; Max-Age=0');
+ const reply=(status,code,session,cookieValue='')=>({status,body:JSON.stringify({status:code,...(session?{session}:{})}),cookie:cookieValue});
+ const safe=r=>r?.status==='AUTHENTICATED'&&typeof r.employee?.id==='string'&&r.employee.active===true&&Number.isSafeInteger(r.expiresAt)&&Number.isSafeInteger(r.idleUntil)&&Array.isArray(r.permissions?.tools)?{employeeId:r.employee.id,expiresAt:r.expiresAt,idleUntil:r.idleUntil,tools:r.permissions.tools}:null;
+ const tokenOk=t=>typeof t==='string'&&/^[A-Za-z0-9_-]{43}$/.test(t);
+ async function browser({scope,deadline,method,path,body,cookie:rawCookie}={}){
+  const routes={'/HobbyCorner/private/session':'GET','/HobbyCorner/private/session/login':'POST','/HobbyCorner/private/session/logout':'POST'};
+  if(!Object.hasOwn(routes,path)||routes[path]!==method||typeof body!=='string'||typeof rawCookie!=='string'||(rawCookie!==''&&!/^__Secure-hc-session=[A-Za-z0-9_-]{43}$/.test(rawCookie)))return reply(400,'INVALID_INPUT');
+  const token=rawCookie.slice('__Secure-hc-session='.length);
+  if(!await resolveLoginBucket(scope)||now()>=deadline||await authority.isCurrent()!==true)return reply(403,'DENIED');
+  if(path.endsWith('/login')){
+   let input;try{input=JSON.parse(body);if(JSON.stringify(input)!==body||!exact(input,['pin'])||typeof input.pin!=='string'||!/^\\d{4}$/.test(input.pin))throw Error()}catch{return reply(400,'INVALID_INPUT')}
+   if(token){const before=await invoke('verify',scope,deadline,{token});if(before.status==='AUTHENTICATED')return reply(409,'ALREADY_SIGNED_IN');if(before.status==='UNAVAILABLE')return reply(503,'UNAVAILABLE')}
+   const r=await invoke('login',scope,deadline,input);
+   if(r.status==='RATE_LIMITED')return reply(429,'RATE_LIMITED');if(r.status==='NOT_VERIFIED')return reply(401,'NOT_VERIFIED');if(!safe(r)||!tokenOk(r.token))return reply(503,'UNAVAILABLE');
+   // Existing engine has already independently verified current durable
+   // record, employee generation, policy revision and device on insertion.
+   // Preserve the browser handler's final independent session readback.
+   const checked=await invoke('verify',scope,deadline,{token:r.token}),session=safe(checked);
+   if(!session||session.employeeId!==r.employee.id||now()>=deadline){await authority.store.revoke(createHash('sha256').update(r.token).digest('hex'));return reply(503,'UNAVAILABLE')}
+   return reply(200,'AUTHENTICATED',session,cookie(r.token));
+  }
+  if(body!=='')return reply(400,'INVALID_INPUT');
+  if(path.endsWith('/logout')){
+   if(!token)return reply(200,'LOGGED_OUT',null,cookie(''));
+   const r=await invoke('logout',scope,deadline,{token});return ['LOGGED_OUT','NOT_VERIFIED'].includes(r.status)?reply(200,'LOGGED_OUT',null,cookie('')):reply(503,'UNAVAILABLE',null,cookie(''));
+  }
+  if(!token)return reply(401,'SESSION_REQUIRED');
+  const r=await invoke('verify',scope,deadline,{token}),session=safe(r);
+  return r.status==='NOT_VERIFIED'?reply(401,'SESSION_REQUIRED',null,cookie('')):session?reply(200,'AUTHENTICATED',session):reply(503,'UNAVAILABLE');
+ }
+ return Object.freeze({invoke,browser});
 }
