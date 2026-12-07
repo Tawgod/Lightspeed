@@ -23,6 +23,7 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
  let edge;
  try{
   const authority=Object.freeze({
+   ownerLocalBrowser:true,
    async preflight(){return await admission.preflight()===true&&await session.preflight()===true&&await links.preflight()===true},
    isCurrent,verifyCaller:links.verifyCaller,readEnrollment:admission.readEnrollment,consumeNonce:admission.consumeNonce,
    verifyGatewayLink:kid=>admission.verifyLink('hc-timcorp-web',kid),
