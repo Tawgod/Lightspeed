@@ -18,18 +18,19 @@ const pathOk=path=>typeof path==='string'&&path.length<=4096&&!/[#\\\x00-\x20\x7
 export function createSharedToolSession({tool,basePath='',fetchImpl=globalThis.fetch,checkIntervalMs=30000,documentRef=globalThis.document,windowRef=globalThis.window,now=Date.now}={}){
  if(!Object.hasOwn(sharedToolPaths,tool)||!['','/HobbyCorner'].includes(basePath)||typeof fetchImpl!=='function'||!Number.isSafeInteger(checkIntervalMs)||checkIntervalMs<1000||checkIntervalMs>60000||typeof now!=='function')throw TypeError('Exact shared tool context required');
  const prefix=basePath+sharedToolPaths[tool],sessionPath=basePath+'/private/session';
- let active=true,identity=null,deadline=null,timer=null,expiryTimer=null,epoch=0,inflight=null,scheduled=false;const listeners=new Set(),detach=[];
+ let active=true,identity=null,deadline=null,timer=null,expiryTimer=null,epoch=0,inflight=null,scheduled=false,status='CHECKING';const listeners=new Set(),detach=[];
  const clear=()=>{clearTimeout(timer);clearTimeout(expiryTimer);timer=null;expiryTimer=null};
- const invalidate=()=>{if(!active)return;active=false;epoch++;identity=null;deadline=null;clear();for(const fn of detach.splice(0))fn();for(const fn of [...listeners]){try{fn()}catch{}}listeners.clear()};
+ const invalidate=(reason='SESSION_REQUIRED')=>{if(!active)return;active=false;status=reason;epoch++;identity=null;deadline=null;clear();for(const fn of detach.splice(0))fn();for(const fn of [...listeners]){try{fn()}catch{}}listeners.clear()};
  const expired=()=>deadline!==null&&now()>=deadline;
  function armExpiry(){clearTimeout(expiryTimer);expiryTimer=null;if(deadline!==null){const wait=deadline-now();if(wait<=0){invalidate();return}expiryTimer=setTimeout(()=>{if(expired())invalidate();else armExpiry()},Math.min(wait,2147483647));expiryTimer?.unref?.()}}
  function check(){
   if(!active||expired()){invalidate();return Promise.resolve(false)}
   if(inflight)return inflight;
-  const e=epoch;const work=(async()=>{try{const r=await fetchImpl(sessionPath,options);if(!r.ok)throw Error();const p=await r.json(),s=p?.session;
-   if(!active||e!==epoch||p.status!=='AUTHENTICATED'||!Array.isArray(s?.tools)||!s.tools.includes(tool)||!id(s.employeeId)||identity!==null&&identity!==s.employeeId||!Number.isSafeInteger(s.idleUntil)||!Number.isSafeInteger(s.expiresAt)||s.idleUntil>s.expiresAt||s.idleUntil<=now())throw Error();
-   identity=s.employeeId;deadline=s.idleUntil;armExpiry();return active
-  }catch{invalidate();return false}})();inflight=work;work.finally(()=>{if(inflight===work)inflight=null});return work
+  const e=epoch;const work=(async()=>{try{const r=await fetchImpl(sessionPath,options);if(!active||e!==epoch)return false;if(!r.ok){invalidate(r.status===401?'SESSION_REQUIRED':r.status===403?'DEVICE_DENIED':'UNAVAILABLE');return false}const p=await r.json(),s=p?.session;
+   if(!active||e!==epoch||p.status!=='AUTHENTICATED'||!Array.isArray(s?.tools)||!s.tools.every(id)||!id(s.employeeId)||identity!==null&&identity!==s.employeeId||!Number.isSafeInteger(s.idleUntil)||!Number.isSafeInteger(s.expiresAt)||s.idleUntil>s.expiresAt||s.idleUntil<=now())throw Error();
+   if(!s.tools.includes(tool)){invalidate('TOOL_DENIED');return false}
+   identity=s.employeeId;deadline=s.idleUntil;status='READY';armExpiry();return active
+  }catch{invalidate('UNAVAILABLE');return false}})();inflight=work;work.finally(()=>{if(inflight===work)inflight=null});return work
  }
  const visible=()=>documentRef?.visibilityState!=='hidden';
  function next(){if(!active||!scheduled||timer!==null||!visible())return;timer=setTimeout(async()=>{timer=null;if(await check())next()},Math.max(30000,checkIntervalMs));timer?.unref?.()}
@@ -49,5 +50,5 @@ export function createSharedToolSession({tool,basePath='',fetchImpl=globalThis.f
  }
  async function logout(){invalidate();const r=await fetchImpl(sessionPath+'/logout',{...options,method:'POST',headers:{'X-HC-Action':'1'}});if(!r.ok)throw Error('SIGNOUT_UNCONFIRMED')}
  function onSessionInvalidated(fn){if(typeof fn!=='function')throw TypeError('Invalid listener');if(!active){fn();return ()=>{}}listeners.add(fn);return ()=>listeners.delete(fn)}
- return Object.freeze({check,schedule,get,logout,invalidate,onSessionInvalidated});
+ return Object.freeze({check,schedule,get,logout,invalidate,onSessionInvalidated,getStatus:()=>status});
 }
