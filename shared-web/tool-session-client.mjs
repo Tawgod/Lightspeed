@@ -42,7 +42,7 @@ export function createSharedToolSession({tool,basePath='',fetchImpl=globalThis.f
   next()
  }
  async function get(path){
-  if(!active||identity===null||expired()){invalidate();throw Error('SESSION_REQUIRED')}
+  if(expired())invalidate();if(!active||identity===null)throw Error('SESSION_REQUIRED');
   if(!pathOk(path))throw Error('INVALID_SHARED_PATH');
   const e=epoch;let r;
   try{r=await fetchImpl(prefix+path,options);if([401,403,503].includes(r.status)){invalidate();throw Error('SESSION_REQUIRED')}const body=await r.json();if(!active||epoch!==e||expired()){invalidate();throw Error('SESSION_REQUIRED')}return {status:r.status,body}}catch(err){if(!active)throw Error('SESSION_REQUIRED');throw err}
