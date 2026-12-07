@@ -103,6 +103,8 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
     bound=bindHcToolDomainSession({session,request:req,token,tool:route.tool,deadline,now});
     // This is a local closure, not a new remotely callable authorization
     // operation. Only the existing domain authority may authorize execution.
+    const lease=await bound.session.beginRequest(req,bound.token);
+    if(lease?.status!=='AUTHENTICATED')return lease??unavailable();
     return await route.run({session:bound.session,request:req,token:bound.token,resolveTool:bound.resolveTool,input:structuredClone(input)});
    }catch{return unavailable()}finally{bound?.close();requests.delete(req)}
   }});
