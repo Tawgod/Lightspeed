@@ -40,7 +40,7 @@ export function createHcSharedToolReadGuard({routes,session,resolveRequest,now=D
    const g=structuredClone(await decision());
    if(g==null)return denied('UNAVAILABLE');
    if(!exact(g,['context','allowed','scope'])||!equal(g.context,ctx)||g.allowed!==true||!g.scope||Object.getPrototypeOf(g.scope)!==Object.prototype)return denied('DENIED');
-   const fence=async()=>{if(now()>=bound.deadline)return 'UNAVAILABLE';return currentStatus(await lease.checkCurrent())};
+   const fence=async()=>{if(now()>=bound.deadline)return 'UNAVAILABLE';const status=currentStatus(await lease.checkCurrent());return now()>=bound.deadline?'UNAVAILABLE':status};
    let failed=await fence();if(failed)return denied(failed);
    const raw=await route.read(structuredClone(ctx),structuredClone(g.scope));
    // Domain owner supplies a bounded, validated projection. No fallback to
