@@ -1,0 +1,65 @@
+name: HC PIN live gated acceptance
+on:
+  push:
+    branches: [test/hc-pin-live-acceptance-20261207]
+    paths: ['.github/workflows/hc-pin-live-acceptance-20261207.yml']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify exact public mounts and unauthenticated deny without PIN attempts
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {readFileSync} from 'node:fs';
+          const web='https://hobby-corner-tools-web-development.up.railway.app';
+          const gateway='https://timcorp-gateway-git-preview-production.up.railway.app';
+          const canonical='https://timcorp-projects.com';
+          const secure='https://hc-secure-auth-staging-staging.up.railway.app';
+          const base='/HobbyCorner';
+          const get=(origin,path,method='GET')=>fetch(origin+path,{method,redirect:'manual',signal:AbortSignal.timeout(15000)});
+          const noCookie=r=>assert.equal(r.headers.get('set-cookie'),null);
+          const health=await get(secure,'/health');assert.equal(health.status,200);assert.equal((await health.json()).mode,'pin-owner');
+          console.log('SECURE_PIN_OWNER_HEALTH_PASS');
+          assert.equal((await get(web,'/healthz')).status,200);
+          const policy=JSON.parse(readFileSync('shared-web/public-mount-policy.json'));
+          async function publicMounts(origin,label){
+            for(const row of policy){
+              const r=await get(origin,row.path);assert.equal(r.status,200,label+' '+row.path);
+              assert.equal(r.headers.get('content-security-policy'),row.csp,row.path);noCookie(r);
+              assert.equal(createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex'),row.sha256,row.path);
+              assert.equal((await get(origin,row.path,'HEAD')).status,200,row.path);
+            }
+            for(const path of ['/','/employee/','/portal-assets/portal.css'])assert.equal((await get(origin,base+path)).status,200,path);
+            for(const path of ['/private/session/roster','/api/hc/v1/products/P','/tools/product-manager/api/hc/v1/products/P','/timeclock/','/admin/employees/','/downloads/chrome-addon/release.zip','/downloads/manifest.json','/tools/rewards/assets/unlisted.js'])assert.equal((await get(origin,base+path)).status,503,label+' '+path);
+            console.log('PUBLIC_MOUNTS_AND_PROTECTED_DENIALS_PASS '+label+' '+policy.length);
+          }
+          async function gatewayChecks(origin,label){
+            await publicMounts(origin,label);
+            for(const path of ['/','/health','/ResoluteFamily/','/ResoluteFamily/portal'])assert.equal((await get(origin,path)).status,200,label+' '+path);
+            const page=await get(origin,base+'/');assert.ok((await page.text()).includes('id="employee-pin-form"'),label+' PIN panel missing');
+            assert.ok(page.headers.get('content-security-policy')?.includes("connect-src 'self'"),label+' PIN CSP missing');
+            const status=await get(origin,base+'/private/session');noCookie(status);
+            assert.equal(status.status,403,label+' expected active gateway denying missing device');assert.equal((await status.json()).status,'DENIED');
+            const wrong=await get(origin,base+'/private/session/login');noCookie(wrong);assert.equal(wrong.status,405);
+            console.log('GATEWAY_READY_DEVICE_REQUIRED_PASS '+label);
+          }
+          await publicMounts(web,'web');
+          const direct=await get(web,base+'/private/session');noCookie(direct);assert.ok([403,503].includes(direct.status),'direct web must deny');
+          console.log('DIRECT_WEB_DENIAL_PASS');
+          await gatewayChecks(gateway,'railway-gateway');
+          const probe=await get(canonical,base+'/');
+          if(probe.status===403&&probe.headers.get('cf-mitigated')==='challenge')console.log('CANONICAL_CLOUDFLARE_CHALLENGE: owner browser check required');
+          else {assert.equal(probe.status,200);await gatewayChecks(canonical,'canonical');}
+          console.log('HC_PIN_LIVE_ACCEPTANCE_NO_DEVICE_PASS');
+          NODE
