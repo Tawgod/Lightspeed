@@ -32,3 +32,9 @@ test('concurrent checks coalesce, API calls do not add status round trips, expir
  const a=c.check(),b=c.check();assert.equal(n,1);finish(reply(200,{status:'AUTHENTICATED',session:{employeeId:'7',tools:['products'],idleUntil:2000,expiresAt:3000}}));assert.equal(await a,true);assert.equal(await b,true);await c.get('/api/hc/v1/products/P');await c.get('/api/hc/v1/products/Q');assert.equal(n,3);let cleared=0;c.onSessionInvalidated(()=>cleared++);t=2000;await assert.rejects(c.get('/api/hc/v1/products/P'),/SESSION_REQUIRED/);assert.equal(cleared,1);assert.equal(n,3);
 });
 test('invalid or incomplete real session response fails closed',async()=>{for(const value of [{session:{employeeId:'7',tools:['products']}},{status:'AUTHENTICATED',session:{employeeId:'7',tools:['products'],idleUntil:1,expiresAt:2}},{status:'AUTHENTICATED',session:{employeeId:'7',tools:['products'],idleUntil:Date.now()+900000,expiresAt:Date.now()+600000}}]){const c=createSharedToolSession({tool:'products',fetchImpl:async()=>reply(200,value)});assert.equal(await c.check(),false)}});
+
+test('auth-only presentation distinguishes membership from device and session denial',async()=>{
+ for(const [r,expected] of [[reply(401,{}),'SESSION_REQUIRED'],[reply(403,{}),'DEVICE_DENIED'],[reply(503,{}),'UNAVAILABLE'],[reply(200,{status:'AUTHENTICATED',session:{employeeId:'7',tools:[],idleUntil:Date.now()+600000,expiresAt:Date.now()+900000}}),'TOOL_DENIED']]){
+  const c=createSharedToolSession({tool:'products',fetchImpl:async()=>r});assert.equal(await c.check(),false);assert.equal(c.getStatus(),expected)
+ }
+});
