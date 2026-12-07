@@ -5,6 +5,7 @@
 // Scope/deadline are trusted Web assertions, not browser input. Recheck device,
 // link and deadline independently on each engine context check.
 import {createHash} from 'node:crypto';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHcInstoreSession} from './hcInstoreSession.mjs';
 import {createHcExistingPinIdentity} from './hcExistingPinIdentity.mjs';
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
@@ -18,7 +19,9 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
   return structuredClone(x.scope);
  };
  const identity=createHcExistingPinIdentity({enabled:true,requireGeneration:true,verifyCaller:authority.verifyCaller,legacyIdentity:{reserveAndVerifyPin:authenticatePin,authorize:authority.legacyIdentity.authorize}});
- const session=createHcInstoreSession({enabled:true,pinOnly:true,identity,store:authority.store,continuousSession:authority.continuousSession,verifyContext:context,admitLogin:authority.admitLogin,now,requestMaxMs:5000});
+ const attempts=new AsyncLocalStorage();
+ const store=Object.freeze({...authority.store,async insert(record){const a=attempts.getStore();if(!a||now()>=a.deadline)return false;a.record=structuredClone(record);return authority.store.insert(record)}});
+ const session=createHcInstoreSession({enabled:true,pinOnly:true,identity,store,continuousSession:authority.continuousSession,verifyContext:context,admitLogin:authority.admitLogin,now,requestMaxMs:5000});
  async function invoke(operation,scope,deadline,input){
   const t=now();
   if(!exact(scope,['tenant','environment','audience','site','device','generation'])||scope.tenant!==tenant||scope.environment!=='test'||scope.audience!==audience||![scope.site,scope.device,scope.generation].every(atom)||!Number.isSafeInteger(deadline)||deadline<=t||deadline>t+10000)return unavailable();
@@ -26,17 +29,18 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
   const req=Object.freeze({});requests.set(req,{scope:structuredClone(scope),deadline});
   try{
    if(!await context(req))return denied();
-   const result=await session[operation](req,operation==='login'?input:input.token);
-   if(now()>=deadline||!await context(req)){
-    // If a new session was created but cannot be delivered within the original
-    // authorization deadline, revoke it via the same owner store before denial.
-    if(operation==='login'&&result?.status==='AUTHENTICATED'){
-     const k=createHash('sha256').update(result.token).digest('hex');
-     if(await authority.store.revoke(k)!==true)return unavailable();
-    }
-    return unavailable();
+   const attempt={deadline,record:null};let result;
+   try{result=await attempts.run(attempt,()=>session[operation](req,operation==='login'?input:input.token))}catch{result=unavailable()}
+   const deliverable=now()<deadline&&!!await context(req);
+   // On failed/expired login, clean up the exact newly generated durable row,
+   // including a possibly committed insert whose acknowledgement was lost.
+   // Never revoke a row whose key and immutable identity do not match.
+   if(operation==='login'&&attempt.record&&(!deliverable||result?.status!=='AUTHENTICATED')){
+    try{const expected=attempt.record,actual=await authority.store.get(expected.key);if(actual){
+     if(actual.key!==expected.key||actual.employeeId!==expected.employeeId||actual.createdAt!==expected.createdAt||actual.expiresAt!==expected.expiresAt||!Object.keys(expected.scope).every(k=>actual.scope?.[k]===expected.scope[k])||await authority.store.revoke(expected.key)!==true)throw Error('CLEANUP');
+    }}catch{console.error('HC_PIN_OWNER_LOCAL_CLEANUP_UNCONFIRMED');return unavailable()}
    }
-   return result;
+   return deliverable?result:unavailable();
   }catch{return unavailable()}finally{requests.delete(req)}
  }
  const cookie=t=>'__Secure-hc-session='+t+'; Path=/HobbyCorner/; Secure; HttpOnly; SameSite=Strict'+(t?'':'; Max-Age=0');
