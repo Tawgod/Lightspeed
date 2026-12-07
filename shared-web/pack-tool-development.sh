@@ -23,7 +23,7 @@ git show "$rev:shared-web/tool-development-package.json" > "$temp/package/packag
 git show "$rev:shared-web/tool-development-package.md" > "$temp/package/README.md"
 printf '%s\n' "$rev" > "$temp/package/SOURCE-REVISION"
 (cd "$temp/package" && npm test && npm pack --ignore-scripts --offline --pack-destination "$temp/output")
-tgz="$temp/output/hobby-corner-shared-web-0.1.0-alpha.2.tgz"
+tgz="$temp/output/hobby-corner-shared-web-0.1.0-alpha.3.tgz"
 test -f "$tgz"
 # Prove actual installation and public exports in an empty consumer workspace.
 mkdir "$temp/consumer"
