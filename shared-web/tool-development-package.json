@@ -1,6 +1,6 @@
 {
   "name": "@hobby-corner/shared-web",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "private": true,
   "type": "module",
   "description": "Hobby Corner shared Web development shell and protected browser adapter (fictional local preview only)",
