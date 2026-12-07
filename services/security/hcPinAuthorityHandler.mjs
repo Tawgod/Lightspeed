@@ -58,6 +58,20 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
  // existing raw mTLS dispatcher remains unchanged.
  if(combined&&ownerLocalBrowser===true&&a.ownerLocalBrowser===true){
   const runtime=createHcOwnerLocalPinSession({tenant,audience,authority:a,resolveLoginBucket,now,authenticatePin:(pin,s)=>ops.get('authenticatePin')[2](pin,s)});
+  // Web has verified the gateway MAC over the exact body/cookie. The
+  // authenticated Web link delegates only the proven fields, not admission.
+  // Reserve the same durable gateway nonce and independently recheck enrollment.
+  ops.set('browserSessionBound',[1,([x])=>exact(x,['proof','body','cookie'])&&exact(x.proof,['method','path','fingerprint','site','device','generation','issuedAt','nonce'])&&hex(x.proof.fingerprint)&&[x.proof.site,x.proof.device,x.proof.generation].every(atom)&&ints([x.proof.issuedAt])&&typeof x.proof.nonce==='string'&&/^[a-f0-9]{32}$/.test(x.proof.nonce)&&typeof x.proof.method==='string'&&typeof x.proof.path==='string'&&typeof x.body==='string'&&Buffer.byteLength(x.body)<=512&&typeof x.cookie==='string'&&x.cookie.length<=128,async x=>{
+   const p=x.proof,deadline=p.issuedAt+7000,start=now();
+   const denied=()=>({status:403,body:'{"status":"DENIED"}',cookie:''});
+   const unavailable=()=>({status:503,body:'{"status":"UNAVAILABLE"}',cookie:''});
+   const current=async()=>{if(now()<p.issuedAt||now()>=deadline||await a.isCurrent()!==true)return false;const e=await a.readEnrollment(p.fingerprint);return !!(e?.active===true&&e.fingerprint===p.fingerprint&&e.site===p.site&&e.device===p.device&&e.generation===p.generation&&Number.isSafeInteger(e.notAfter)&&e.notAfter>now()&&now()<deadline&&await a.isCurrent()===true)};
+   if(!await current()||await a.consumeNonce(p.nonce,p.issuedAt+10000)!==true||!await current())return denied();
+   const r=await runtime.browser({scope:{tenant,environment:'test',audience,site:p.site,device:p.device,generation:p.generation},deadline,method:p.method,path:p.path,body:x.body,cookie:x.cookie});
+   // Fixed status and duration only; never log proof, identity, PIN or cookie.
+   console.info('HC_PIN_BOUND_OWNER_RESULT '+JSON.stringify({status:r.status,elapsedMs:now()-start,deadlineRemainingMs:deadline-now()}));
+   return r;
+  }]);
   ops.set('browserSession',[1,([x])=>exact(x,['scope','deadline','method','path','body','cookie'])&&scope(x.scope)&&ints([x.deadline])&&x.deadline>now()&&x.deadline<=now()+10000&&typeof x.method==='string'&&typeof x.path==='string'&&typeof x.body==='string'&&Buffer.byteLength(x.body)<=512&&typeof x.cookie==='string'&&x.cookie.length<=128,x=>runtime.browser(x)]);
  }
  // Transport admission is independent; callers must use an authenticated,
