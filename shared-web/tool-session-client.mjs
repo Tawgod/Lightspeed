@@ -1,28 +1,53 @@
-// Shared browser integration. Security owns session and permissions; Core owns
-// API authorization. This module is never an identity or operation-grant issuer.
-const slugs=Object.freeze({products:'product-manager',scanner:'product-scanner',count:'inventory-counting'});
-export function createSharedToolSession({tool,basePath='',fetchImpl=globalThis.fetch,checkIntervalMs=1000}={}){
- if(!Object.hasOwn(slugs,tool)||!['','/HobbyCorner'].includes(basePath)||typeof fetchImpl!=='function'||!Number.isSafeInteger(checkIntervalMs)||checkIntervalMs<1000||checkIntervalMs>60000)throw TypeError('Exact shared tool context required');
- const prefix=basePath+'/tools/'+slugs[tool],sessionPath=basePath+'/private/session';
- let active=true,identity=null,timer=null,epoch=0;const listeners=new Set();
- const invalidate=()=>{if(!active)return;active=false;epoch++;clearTimeout(timer);for(const fn of [...listeners]){try{fn()}catch{}}listeners.clear()};
- const options={cache:'no-store',credentials:'same-origin',redirect:'error'};
- async function check(){
-  if(!active)return false;
-  const e=epoch;
-  try{const r=await fetchImpl(sessionPath,options);if(!r.ok)throw Error();const s=(await r.json()).session;if(!active||e!==epoch||!s?.tools?.includes(tool)||typeof s.employeeId!=='string'||!s.employeeId||identity!==null&&identity!==s.employeeId)throw Error();identity=s.employeeId;return true}catch{invalidate();return false}
+// Common browser consumer of the ACTUAL PIN session. No identity issuer,
+// authorization decisions, stored tokens or vendor credentials. Existing
+// tool IDs are literal navigation identifiers, not permission grants.
+export const sharedToolPaths=Object.freeze({
+ products:'/tools/product-manager',scanner:'/tools/product-scanner',count:'/tools/inventory-counting',
+ orders:'/tools/special-orders',preorders:'/tools/preorders',receiving:'/tools/receiving',
+ 'gw-preorders':'/tools/gw-preorders',ordering:'/tools/ordering',rewards:'/tools/rewards',
+ split:'/tools/split-recall',downloads:'/downloads',timeclock:'/timeclock',
+ schedule:'/employee/schedule',pto:'/employee/pto','pay-history':'/employee/pay-history',
+ admin:'/admin',employees:'/admin/employees',permissions:'/admin/permissions',attendance:'/admin/timeclock',
+ payroll:'/admin/payroll',settings:'/admin/settings',system:'/admin/system-status'
+});
+// Labels remain a public no-PIN tool; its future protected data requests
+// require separate server-side scope, never an implied permission.
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+const options=Object.freeze({cache:'no-store',credentials:'same-origin',redirect:'error'});
+const pathOk=path=>typeof path==='string'&&path.length<=4096&&!/[#\\\x00-\x20\x7f]/.test(path)&&/^\/api\/hc\/v1\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(path.split('?')[0]);
+export function createSharedToolSession({tool,basePath='/HobbyCorner',fetchImpl=globalThis.fetch,checkIntervalMs=30000,documentRef=globalThis.document,windowRef=globalThis.window,now=Date.now}={}){
+ if(!Object.hasOwn(sharedToolPaths,tool)||!['','/HobbyCorner'].includes(basePath)||typeof fetchImpl!=='function'||!Number.isSafeInteger(checkIntervalMs)||checkIntervalMs<1000||checkIntervalMs>60000||typeof now!=='function')throw TypeError('Exact shared tool context required');
+ const prefix=basePath+sharedToolPaths[tool],sessionPath=basePath+'/private/session';
+ let active=true,identity=null,deadline=null,timer=null,expiryTimer=null,epoch=0,inflight=null,scheduled=false;const listeners=new Set(),detach=[];
+ const clear=()=>{clearTimeout(timer);clearTimeout(expiryTimer);timer=null;expiryTimer=null};
+ const invalidate=()=>{if(!active)return;active=false;epoch++;identity=null;deadline=null;clear();for(const fn of detach.splice(0))fn();for(const fn of [...listeners]){try{fn()}catch{}}listeners.clear()};
+ const expired=()=>deadline!==null&&now()>=deadline;
+ function armExpiry(){clearTimeout(expiryTimer);expiryTimer=null;if(deadline!==null){const wait=deadline-now();if(wait<=0){invalidate();return}expiryTimer=setTimeout(()=>{if(expired())invalidate();else armExpiry()},Math.min(wait,2147483647));expiryTimer?.unref?.()}}
+ function check(){
+  if(!active||expired()){invalidate();return Promise.resolve(false)}
+  if(inflight)return inflight;
+  const e=epoch;const work=(async()=>{try{const r=await fetchImpl(sessionPath,options);if(!r.ok)throw Error();const p=await r.json(),s=p?.session;
+   if(!active||e!==epoch||p.status!=='AUTHENTICATED'||!Array.isArray(s?.tools)||!s.tools.includes(tool)||!id(s.employeeId)||identity!==null&&identity!==s.employeeId||!Number.isSafeInteger(s.idleUntil)||!Number.isSafeInteger(s.expiresAt)||s.idleUntil>s.expiresAt||s.idleUntil<=now())throw Error();
+   identity=s.employeeId;deadline=s.idleUntil;armExpiry();return active
+  }catch{invalidate();return false}})();inflight=work;work.finally(()=>{if(inflight===work)inflight=null});return work
  }
- function schedule(){if(!active||timer!==null)return;timer=setTimeout(async()=>{timer=null;if(await check())schedule()},checkIntervalMs)}
+ const visible=()=>documentRef?.visibilityState!=='hidden';
+ function next(){if(!active||!scheduled||timer!==null||!visible())return;timer=setTimeout(async()=>{timer=null;if(await check())next()},Math.max(30000,checkIntervalMs));timer?.unref?.()}
+ // Opt-in low-frequency visible-screen revalidation, never one-second polling.
+ // Browser status is passive; it cannot renew the server's inactivity window.
+ function schedule(){if(!active||scheduled)return;scheduled=true;
+  const resume=()=>{if(!active)return;if(!visible()){clearTimeout(timer);timer=null;return}void check().then(ok=>{if(ok)next()})};
+  const restored=e=>{if(e.persisted)resume()};
+  for(const [target,event,handler] of [[documentRef,'visibilitychange',resume],[windowRef,'pageshow',restored]])if(typeof target?.addEventListener==='function'){target.addEventListener(event,handler);detach.push(()=>target.removeEventListener(event,handler))}
+  next()
+ }
  async function get(path){
-  if(!active||identity===null)throw Error('SESSION_REQUIRED');
-  if(typeof path!=='string'||!path.startsWith('/api/hc/v1/')||path.length>4096||/[#\\\x00-\x20]/.test(path))throw Error('INVALID_SHARED_PATH');
-  const raw=path.split('?')[0];
-  // Literal, non-traversing route segments; encoded query values remain valid.
-  if(!/^\/api\/hc\/v1\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(raw))throw Error('INVALID_SHARED_PATH');
+  if(!active||identity===null||expired()){invalidate();throw Error('SESSION_REQUIRED')}
+  if(!pathOk(path))throw Error('INVALID_SHARED_PATH');
   const e=epoch;let r;
-  try{r=await fetchImpl(prefix+path,options);if([401,403,503].includes(r.status)){invalidate();throw Error('SESSION_REQUIRED')}const body=await r.json();if(!active||epoch!==e)throw Error('SESSION_REQUIRED');return {status:r.status,body}}catch(err){if(!active)throw Error('SESSION_REQUIRED');throw err}
+  try{r=await fetchImpl(prefix+path,options);if([401,403,503].includes(r.status)){invalidate();throw Error('SESSION_REQUIRED')}const body=await r.json();if(!active||epoch!==e||expired()){invalidate();throw Error('SESSION_REQUIRED')}return {status:r.status,body}}catch(err){if(!active)throw Error('SESSION_REQUIRED');throw err}
  }
- async function logout(){try{await fetchImpl(sessionPath+'/logout',{...options,method:'POST',headers:{'X-HC-Action':'1'}})}finally{invalidate()}}
+ async function logout(){invalidate();const r=await fetchImpl(sessionPath+'/logout',{...options,method:'POST'});if(!r.ok)throw Error('SIGNOUT_UNCONFIRMED')}
  function onSessionInvalidated(fn){if(typeof fn!=='function')throw TypeError('Invalid listener');if(!active){fn();return ()=>{}}listeners.add(fn);return ()=>listeners.delete(fn)}
  return Object.freeze({check,schedule,get,logout,invalidate,onSessionInvalidated});
 }
