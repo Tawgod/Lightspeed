@@ -1,0 +1,14 @@
+{
+  "securityRevision": "73443610e230a20d01a85018f211bf33db05b879",
+  "files": {
+    ".security-source/services/security/hcGatewayPinAdmission.mjs": "3513a49043cba862937281c2a2c9ac79daf43a84",
+    ".security-source/services/security/hcGatewayPinHandler.mjs": "27e3d66aeafeb6be56c093a33a59aea66c52719c",
+    ".security-source/services/security/hcExistingPinIdentity.mjs": "81aee89037195892bd2d3ebfd3b56c93cab39fcb",
+    ".security-source/services/security/hcHostedBrowserSession.mjs": "851ac7b0df403b8efe0de565a6282a74390f54d8",
+    ".security-source/services/security/hcPinGatewayEnvelopeWeb.mjs": "4dc1997cda94bd24c799089219bffba1e5d3aa61",
+    ".security-source/services/security/hcServiceEnvelope.mjs": "56a985d44edc8e4cccd42ae23e0bf7c6260022aa",
+    ".security-source/services/security/hcServiceHttps.mjs": "929a536c7f182592d9e7e140447671f36e3f220c",
+    ".security-source/services/security/hcInstoreSession.mjs": "f92ba1f070292e51b04c3b031f91c5379d12d100",
+    ".security-source/services/security/hcPinLinkProfiles.mjs": "98b0a42bc124951bffb3c066e0453b8589089c7d"
+  }
+}
