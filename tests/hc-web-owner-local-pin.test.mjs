@@ -17,15 +17,15 @@ test('signed gateway to Web to encrypted owner operation: login/status/logout, r
  const state=()=>({employeeId,status:active?'ACTIVE':'INACTIVE',employmentGeneration:generation,permissionRevision:'p1'});
  const store={insert:async r=>{row=structuredClone(r);return true},get:async()=>structuredClone(row),readCurrent:async()=>({record:structuredClone(row),state:state(),idleMs:900000}),touch:async()=>true,expireIfDue:async()=>true,revoke:async()=>{row.revoked=true;return true}};
  const continuousSession={readState:async()=>state(),loadPermissions:async()=>({revision:'p1',tools:[],operations:[],policy:{toolPolicies:{}}}),readIdleMs:async()=>900000};
- const a={ownerLocalBrowser:true,preflight:async()=>true,isCurrent:async()=>true,verifyCaller:async()=>true,readEnrollment:async()=>device?en():null,consumeNonce:async()=>true,admitLogin:async()=>active,legacyIdentity:{reserveAndVerifyPin:async pin=>{pins++;return pin==='0123'?{status:'VERIFIED',employee:emp}:{status:'NOT_VERIFIED'}},authorize:async()=>emp},store,continuousSession};
+ const gatewayNonces=new Set();
+ const a={ownerLocalBrowser:true,preflight:async()=>true,isCurrent:async()=>true,verifyCaller:async()=>true,readEnrollment:async()=>device?en():null,consumeNonce:async n=>{if(gatewayNonces.has(n))return false;gatewayNonces.add(n);return true},admitLogin:async()=>active,legacyIdentity:{reserveAndVerifyPin:async pin=>{pins++;return pin==='0123'?{status:'VERIFIED',employee:emp}:{status:'NOT_VERIFIED'}},authorize:async()=>emp},store,continuousSession};
  const resolveLoginBucket=async s=>device&&s.tenant===tenant&&s.audience===audience&&s.device==='fixture'&&s.generation==='g1'?'device:fixture':null;
  const dispatch=createHcPinAuthorityDispatcher({enabled:true,deployment:secureDeployment,tenant,audience,authority:a,resolveLoginBucket,ownerLocalBrowser:true,now});
- const cfg={linkId:'hc-web-secure',caller:'hc-tools-web',owner:'hc-secure',kid:'fixture',requestKey:Buffer.alloc(32,31),responseKey:Buffer.alloc(32,32),operations:['browserSession'],now};
+ const cfg={linkId:'hc-web-secure',caller:'hc-tools-web',owner:'hc-secure',kid:'fixture',requestKey:Buffer.alloc(32,31),responseKey:Buffer.alloc(32,32),operations:['browserSessionBound'],now};
  const seen=new Set(),receiver=createHcServiceEnvelopeReceiver({...cfg,isCurrent:async()=>true,consumeNonce:async ({requestId})=>{if(seen.has(requestId))return false;seen.add(requestId);return true},dispatch:dispatch.dispatch});
  const client=createHcServiceEnvelopeClient({...cfg,isCurrent:async()=>true,exchange:async wire=>{calls++;await new Promise(r=>setTimeout(r,25));return receiver.accept(wire)}});
- const gatewayNonces=new Set();
  const forbidden=async()=>{legacy++;throw Error('legacy per-method path')};
- const web=await createGatewayPinRuntime({enabled:true,deployment,authority:{key,tenant,audience,now,preflight:async()=>true,isCurrent:async()=>true,verifyCaller:async()=>true,readEnrollment:async f=>device&&f===fingerprint?en():null,consumeNonce:async n=>{if(gatewayNonces.has(n))return false;gatewayNonces.add(n);return true},admitLogin:forbidden,legacyIdentity:{reserveAndVerifyPin:forbidden,authorize:forbidden},store:{},continuousSession:{},close:async()=>{},browserSession:x=>client.call('browserSession',{args:[x]})},security:{...admission,...handler,...identity,...owner}});
+ const web=await createGatewayPinRuntime({enabled:true,deployment,authority:{key,tenant,audience,now,preflight:async()=>true,isCurrent:async()=>true,verifyCaller:async()=>true,readEnrollment:forbidden,consumeNonce:forbidden,admitLogin:forbidden,legacyIdentity:{reserveAndVerifyPin:forbidden,authorize:forbidden},store:{},continuousSession:{},close:async()=>{},browserSessionBound:x=>client.call('browserSessionBound',{args:[x]})},security:{...admission,...handler,...identity,...owner}});
  async function invoke(method,path,body='',cookie='',saved){
   const raw=Buffer.from(body),proof=saved??admission.signHcGatewayPinRequest({key,method,path,body:raw,cookie,enrollment:en(),now});
   const h={...proof,...(body?{'content-type':'application/json','content-length':String(raw.length)}:{}),...(cookie?{cookie}:{})};
@@ -37,6 +37,6 @@ test('signed gateway to Web to encrypted owner operation: login/status/logout, r
  const cookie=login.headers['Set-Cookie'].split(';')[0];assert.equal((await invoke('GET',base,'',cookie)).status,200);
  assert.equal((await invoke('POST',base+'/login','{"pin":"0123"}','',login.proof)).status,403);assert.equal(pins,1);
  assert.equal((await invoke('POST',base+'/logout','',cookie)).status,200);assert.equal((await invoke('GET',base,'',cookie)).status,401);
- device=false;assert.equal((await invoke('GET',base)).status,403);assert.equal(calls,5);assert.equal(legacy,0);
+ device=false;assert.equal((await invoke('GET',base)).status,403);assert.equal(calls,7);assert.equal(legacy,0);
  client.close();receiver.close();await web.close();
 });
