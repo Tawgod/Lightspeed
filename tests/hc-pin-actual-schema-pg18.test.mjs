@@ -71,6 +71,17 @@ test('actual disposable PG18 additive schema, least privilege, replay, shared se
   const boundCookie=bound.cookie.split(';')[0];
   assert.equal((await invoke(make('GET',base,'',boundCookie,'f'.repeat(32)))).status,200);
   assert.equal((await invoke(make('POST',base+'/logout','',boundCookie,'1'.repeat(32)))).status,200);
+  // Real restricted session role with a narrowly assigned synthetic tool
+  // policy. Control changes are disposable DBA fixtures, never runtime writes.
+  const op='catalog.product.read',p2={revision:'p2',tools:['products'],operations:[op],policy:{toolPolicies:{products:{operations:[op],policy:{target:'P'}}}}};
+  await dba.query("UPDATE hc_pin_session.state SET version=version+1,policy=$2 WHERE tenant=$1 AND employee='42'",[tenant,p2]);
+  const auth=await runtime.invoke('login',scope,Date.now()+7000,{pin:'0123'});assert.equal(auth.status,'AUTHENTICATED');
+  let reads=0;
+  const tool=runtime.createReadConsumer([{id:'product-read',tool:'products',operation:op,decode:x=>x?.id==='P'?{id:'P'}:null,authorize:async(ctx,p)=>({context:ctx,allowed:p.policy.target===ctx.target.id,scope:{fields:['productId','name']}}),read:async()=>{reads++;return {productId:'P',name:'Synthetic',hidden:'never disclose'}},project:async(_c,_s,v)=>({productId:v.productId,name:v.name})}]);
+  const request=()=>({scope,deadline:Date.now()+7000,token:auth.token,routeId:'product-read',input:{id:'P'}});
+  assert.deepEqual(await tool.execute(request()),{status:'AUTHORIZED',data:{productId:'P',name:'Synthetic'}});
+  await dba.query("UPDATE hc_pin_session.state SET version=version+1,policy=$2 WHERE tenant=$1 AND employee='42'",[tenant,{...p2,revision:'p3',tools:[],operations:[],policy:{toolPolicies:{}}}]);
+  assert.equal((await tool.execute(request())).status,'SESSION_REQUIRED');assert.equal(reads,1);
   await dba.query("UPDATE hc_pin_admission.devices SET active=false WHERE tenant=$1",[tenant]);
   assert.equal((await invoke(make('GET',base,'','','2'.repeat(32)))).status,403);assert.equal(await admission.readEnrollment('b'.repeat(64)),null);
   await dba.query("UPDATE hc_pin_admission.links SET active=false WHERE tenant=$1",[tenant]);assert.equal(await session.preflight(),false);
