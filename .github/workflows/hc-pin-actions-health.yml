@@ -1,0 +1,16 @@
+name: HC PIN Actions independent runner check
+on:
+  push:
+    branches: [test/hc-pin-actions-health-20261207]
+permissions:
+  contents: read
+jobs:
+  runner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - run: node --version
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check shared-web/gateway-pin-runtime.mjs
