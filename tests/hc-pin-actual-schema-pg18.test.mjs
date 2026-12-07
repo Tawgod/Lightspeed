@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import pg from 'pg';
 import {sessionRoleCatalogSql,fingerprintHcSessionRoleCatalog,verifyHcSessionRuntimeRole} from '../services/security/hcSessionRuntimeRole.mjs';
 import {createHcOperationalSessionPgRuntime} from '../services/security/hcContinuousSessionPg.mjs';
+import {createHcOwnerLocalPinSession} from '../services/security/hcOwnerLocalPinSession.mjs';
 import {createHcPinAdmissionPg} from '../services/security/hcPinAdmissionPg.mjs';
 const deployment={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
 const tenant='hobby-corner',audience='hc-tools';
@@ -41,6 +42,16 @@ test('actual disposable PG18 additive schema, least privilege, replay, shared se
   assert.equal(await session.store.insert(record),true);assert.deepEqual((await session.store.readCurrent(key,scope)).record,record);
   assert.equal(await session.store.revoke(key),true);assert.equal((await session.store.get(key)).revoked,true);
   await assert.rejects(sp.query("UPDATE hc_pin_session.sessions SET revoked=false,revision=revision+1"));
+  // Exercise the composite operation with the real restricted PG session,
+  // admission and replay ports, synthetic identity only.
+  const employee={id:'42',canLookup:true,employmentGeneration:gen};
+  let pinCalls=0;
+  const runtime=createHcOwnerLocalPinSession({tenant,audience,resolveLoginBucket:admission.resolveLoginBucket,authenticatePin:async pin=>{pinCalls++;return pin==='0123'?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}},authority:{isCurrent:()=>admission.verifyLink('hc-web-secure','v1'),verifyCaller:async()=>true,legacyIdentity:{authorize:async()=>employee},admitLogin:async()=>true,store:session.store,continuousSession:session.continuousSession}});
+  const base='/HobbyCorner/private/session',req=(method,path,body='',cookie='')=>({scope,deadline:Date.now()+7000,method,path,body,cookie});
+  const login=await runtime.browser(req('POST',base+'/login','{"pin":"0123"}'));assert.equal(login.status,200);assert.equal(JSON.parse(login.body).session.employeeId,'42');assert.equal(pinCalls,1);
+  const cookie=login.cookie.split(';')[0];assert.equal((await runtime.browser(req('GET',base,'',cookie))).status,200);
+  assert.equal((await runtime.browser(req('POST',base+'/logout','',cookie))).status,200);
+  assert.equal((await runtime.browser(req('GET',base,'',cookie))).status,401);
   await dba.query("UPDATE hc_pin_admission.devices SET active=false WHERE tenant=$1",[tenant]);assert.equal(await admission.readEnrollment('b'.repeat(64)),null);
   await dba.query("UPDATE hc_pin_admission.links SET active=false WHERE tenant=$1",[tenant]);assert.equal(await session.preflight(),false);
  }finally{await sp?.end();await ap?.end();await dba.end()}

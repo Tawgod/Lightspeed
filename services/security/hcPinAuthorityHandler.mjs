@@ -1,6 +1,7 @@
 // Owner-side mount candidate, not an authority or a listener. Only the existing
 // HC Secure service may supply the actual reviewed callbacks. No startup DDL.
 import {createHash} from 'node:crypto';
+import {createHcOwnerLocalPinSession} from './hcOwnerLocalPinSession.mjs';
 const target={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
 const base='/internal/hc/pin/authority/v1/';
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -10,7 +11,7 @@ const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const ints=xs=>xs.every(x=>Number.isSafeInteger(x)&&x>=0);
 const max=524288;
-export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,audience,authority:a,resolveLoginBucket,now=Date.now}={}){
+export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,audience,authority:a,resolveLoginBucket,now=Date.now,ownerLocalBrowser=false}={}){
  if(enabled!==true)return null;
  if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||!atom(tenant)||!atom(audience)||![resolveLoginBucket,now,a?.preflight,a?.isCurrent,a?.verifyCaller,a?.readEnrollment,a?.consumeNonce,a?.legacyIdentity?.authorize,a?.admitLogin,...['insert','get','readCurrent','touch','expireIfDue','revoke'].map(k=>a?.store?.[k]),...['readState','loadPermissions','readIdleMs'].map(k=>a?.continuousSession?.[k])].every(f=>typeof f==='function'))throw TypeError('Reviewed existing HC Secure authorities required');
  const combined=typeof a.legacyIdentity.reserveAndVerifyPin==='function';
@@ -53,6 +54,12 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
  ['loadPermissions',[1,([x])=>employeeInput(x),x=>a.continuousSession.loadPermissions(x)]],
  ['readIdleMs',[1,([s])=>scope(s),s=>a.continuousSession.readIdleMs(s)]]
  ]);
+ // Composite operation is available only on the authenticated envelope edge;
+ // existing raw mTLS dispatcher remains unchanged.
+ if(combined&&ownerLocalBrowser===true&&a.ownerLocalBrowser===true){
+  const runtime=createHcOwnerLocalPinSession({tenant,audience,authority:a,resolveLoginBucket,now,authenticatePin:(pin,s)=>ops.get('authenticatePin')[2](pin,s)});
+  ops.set('browserSession',[1,([x])=>exact(x,['scope','deadline','method','path','body','cookie'])&&scope(x.scope)&&ints([x.deadline])&&x.deadline>now()&&x.deadline<=now()+10000&&typeof x.method==='string'&&typeof x.path==='string'&&typeof x.body==='string'&&Buffer.byteLength(x.body)<=512&&typeof x.cookie==='string'&&x.cookie.length<=128,x=>runtime.browser(x)]);
+ }
  // Transport admission is independent; callers must use an authenticated,
  // replay-protected receiver. Do not mount this dispatcher as a raw route.
  return Object.freeze({operations:Object.freeze([...ops.keys()]),async dispatch({operation,body}={}){

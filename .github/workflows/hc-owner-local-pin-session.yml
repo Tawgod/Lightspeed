@@ -1,0 +1,70 @@
+name: HC Secure owner-local PIN session candidate
+on:
+  push:
+    branches: [fix/hc-secure-local-pin-session-20261207]
+    paths:
+      - 'services/security/hcOwnerLocalPinSession.mjs'
+      - 'tests/hc-owner-local-pin-session.test.mjs'
+      - '.github/workflows/hc-owner-local-pin-session.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --test tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-instore-session.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 00d705cf8f2f9ae3528ebb6965187b17ccfca57d
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --test tests/hc-instore-session.test.mjs
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --test tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs
+  pg18:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_owner_stage_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hc_test -d hc_owner_stage_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_PIN_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_owner_stage_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: node --test tests/hc-pin-actual-schema-pg18.test.mjs
+      - run: node -e "import('./staging/hc-secure-pin-main.mjs')"

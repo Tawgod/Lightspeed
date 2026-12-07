@@ -41,5 +41,8 @@ export function createHcGatewayPinAdmission({enabled=false,environment,deploymen
    bound.set(req,Object.freeze(p));return req;
   }catch{return null;}
  }
- return Object.freeze({bind,admitHost,release:req=>bound.delete(req)});
+ // Only a previously HMAC-bound and replay-reserved request has an owner
+ // context. No browser-supplied scope/deadline. Reserve time for return path.
+ const admitBound=async req=>{try{const p=bound.get(req);if(!p)return null;const device=await current(p);const deadline=p.issuedAt+7000;return device&&now()<deadline?{device,deadline}:null}catch{return null}};
+ return Object.freeze({bind,admitHost,admitBound,release:req=>bound.delete(req)});
 }
