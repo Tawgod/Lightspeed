@@ -4,6 +4,7 @@ on:
     branches: [feature/hc-shared-tool-session-20261207]
     paths:
       - 'shared-web/**'
+      - 'tests/hc-shared-tool-shell.test.mjs'
       - '.github/workflows/hc-shared-tool-browser.yml'
 permissions:
   contents: read
@@ -18,7 +19,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
-      - run: node --test shared-web/tool-session-client.test.mjs tests/hc-pin-browser-performance.test.mjs
+      - run: node --test shared-web/tool-session-client.test.mjs tests/hc-pin-browser-performance.test.mjs tests/hc-shared-tool-shell.test.mjs
       - name: Generate exact public tool mount manifest
         run: |
           node --input-type=module <<'NODE'
