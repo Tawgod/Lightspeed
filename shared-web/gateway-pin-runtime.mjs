@@ -6,10 +6,21 @@ export async function createGatewayPinRuntime({enabled=false,environment='test',
  if(!exact||environment!=='test'||!authority||!security||!['createHcGatewayPinAdmission','createHcGatewayPinHandler','createHcExistingPinIdentity','createHcHostedSessionOwner'].every(k=>typeof security[k]==='function'))throw Error('PIN_RUNTIME_UNAVAILABLE');
  const {key,readEnrollment,consumeNonce,isCurrent,verifyCaller,legacyIdentity,reserveLogin,admitLogin,store,continuousSession,tenant,audience,preflight,close,now=Date.now}=authority;
  if(typeof tenant!=='string'||!tenant||typeof audience!=='string'||!audience||![preflight,close,now,readEnrollment,consumeNonce,isCurrent,verifyCaller,admitLogin].every(f=>typeof f==='function')||(typeof legacyIdentity?.reserveAndVerifyPin!=='function'&&typeof reserveLogin!=='function')||await preflight()!==true||await isCurrent()!==true||await verifyCaller()!==true)throw Error('PIN_AUTHORITY_UNAVAILABLE');
- const admission=security.createHcGatewayPinAdmission({enabled:true,environment,deployment,key,readEnrollment,consumeNonce,isCurrent,now});
+ const admission=security.createHcGatewayPinAdmission({enabled:true,environment,deployment,key,readEnrollment,consumeNonce,isCurrent,ownerBound:typeof authority.browserSessionBound==='function',now});
  // Production's reviewed authority exposes one composite owner operation.
  // The legacy per-method composition remains only for existing compatibility
  // fixtures; actual static ports always supply the composite.
+ if(typeof authority.browserSessionBound==='function'){
+  if(typeof admission.ownerProof!=='function')throw Error('PIN_OWNER_PROOF_UNAVAILABLE');
+  const handle=security.createHcGatewayPinHandler({admission,handleSession:async(req,res)=>{
+   const proof=admission.ownerProof(req);if(!proof)throw Error('PIN_OWNER_PROOF_UNAVAILABLE');
+   const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>512)throw Error('PIN_BODY');chunks.push(chunk)}
+   const r=await authority.browserSessionBound({proof,body:Buffer.concat(chunks).toString('utf8'),cookie:req.headers.cookie??''});
+   if(!r||Object.keys(r).length!==3||![200,400,401,403,409,429,503].includes(r.status)||typeof r.body!=='string'||Buffer.byteLength(r.body)>16384||typeof r.cookie!=='string'||r.cookie.length>256)throw Error('PIN_OWNER_RESPONSE');
+   res.writeHead(r.status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(r.cookie?{'Set-Cookie':r.cookie}:{})});res.end(r.body);
+  }});
+  return Object.freeze({handle,close});
+ }
  if(typeof authority.browserSession==='function'){
   if(typeof admission.admitBound!=='function')throw Error('PIN_OWNER_CONTEXT_UNAVAILABLE');
   const handle=security.createHcGatewayPinHandler({admission,handleSession:async(req,res)=>{
