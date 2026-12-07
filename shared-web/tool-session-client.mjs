@@ -20,7 +20,7 @@ export function createSharedToolSession({tool,basePath='',fetchImpl=globalThis.f
  const prefix=basePath+sharedToolPaths[tool],sessionPath=basePath+'/private/session';
  let active=true,identity=null,deadline=null,timer=null,expiryTimer=null,epoch=0,inflight=null,scheduled=false,status='CHECKING';const listeners=new Set(),detach=[];
  const clear=()=>{clearTimeout(timer);clearTimeout(expiryTimer);timer=null;expiryTimer=null};
- const invalidate=(reason='SESSION_REQUIRED')=>{if(!active)return;active=false;status=reason;epoch++;identity=null;deadline=null;clear();for(const fn of detach.splice(0))fn();for(const fn of [...listeners]){try{fn()}catch{}}listeners.clear()};
+ const invalidate=(reason='SESSION_REQUIRED')=>{if(!active)return;active=false;status=['SESSION_REQUIRED','TOOL_DENIED','DEVICE_DENIED','UNAVAILABLE'].includes(reason)?reason:'SESSION_REQUIRED';epoch++;identity=null;deadline=null;clear();for(const fn of detach.splice(0))fn();for(const fn of [...listeners]){try{fn()}catch{}}listeners.clear()};
  const expired=()=>deadline!==null&&now()>=deadline;
  function armExpiry(){clearTimeout(expiryTimer);expiryTimer=null;if(deadline!==null){const wait=deadline-now();if(wait<=0){invalidate();return}expiryTimer=setTimeout(()=>{if(expired())invalidate();else armExpiry()},Math.min(wait,2147483647));expiryTimer?.unref?.()}}
  function check(){
