@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHcInstoreSession} from './hcInstoreSession.mjs';
 import {createHcExistingPinIdentity} from './hcExistingPinIdentity.mjs';
+import {createHcSharedToolReadGuard} from './hcSharedToolReadGuard.mjs';
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const denied=()=>({status:'NOT_VERIFIED'}),unavailable=()=>({status:'UNAVAILABLE'});
@@ -73,5 +74,18 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
   const r=await invoke('verify',scope,deadline,{token}),session=safe(r);
   return r.status==='NOT_VERIFIED'?reply(401,'SESSION_REQUIRED',null,cookie('')):session?reply(200,'AUTHENTICATED',session):reply(503,'UNAVAILABLE');
  }
- return Object.freeze({invoke,browser});
+ // Owner-local read composition ONLY. No bearer lease is exported or routed
+ // through the PIN dispatcher. The caller must be the reviewed authenticated
+ // transport/router that independently admitted the exact tool request.
+ function createReadConsumer(routes){
+  const bindings=new WeakMap();
+  const guard=createHcSharedToolReadGuard({routes,session,resolveRequest:req=>bindings.get(req),now});
+  return Object.freeze({async execute({scope,deadline,token,routeId,input}={}){
+   const t=now();
+   if(!exact(scope,['tenant','environment','audience','site','device','generation'])||scope.tenant!==tenant||scope.environment!=='test'||scope.audience!==audience||![scope.site,scope.device,scope.generation].every(atom)||!Number.isSafeInteger(deadline)||deadline<=t||deadline>t+7000||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return unavailable();
+   const req=Object.freeze({});requests.set(req,{scope:structuredClone(scope),deadline});bindings.set(req,{routeId,token,deadline});
+   try{return await guard.handle(req,routeId,input)}finally{bindings.delete(req);requests.delete(req)}
+  }});
+ }
+ return Object.freeze({invoke,browser,createReadConsumer});
 }
