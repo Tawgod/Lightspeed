@@ -19,14 +19,14 @@ export async function createReviewedPinAuthority({environment:e={},deployment}={
  const browserTransport=createHcServiceHttpsExchange({origin:origin.origin,path,timeoutMs:7000});
  let closed=false;
  const channel=createHcServiceEnvelopeClient({linkId:'hc-web-secure',caller:'hc-tools-web',owner:'hc-secure',kid:e.HC_PIN_WEB_SECURE_KID,requestKey:Buffer.from(e.HC_PIN_WEB_SECURE_REQUEST_KEY_HEX,'hex'),responseKey:Buffer.from(e.HC_PIN_WEB_SECURE_RESPONSE_KEY_HEX,'hex'),operations,isCurrent:()=>!closed,exchange:wire=>transport.exchange(wire)});
- const browserChannel=createHcServiceEnvelopeClient({linkId:'hc-web-secure',caller:'hc-tools-web',owner:'hc-secure',kid:e.HC_PIN_WEB_SECURE_KID,requestKey:Buffer.from(e.HC_PIN_WEB_SECURE_REQUEST_KEY_HEX,'hex'),responseKey:Buffer.from(e.HC_PIN_WEB_SECURE_RESPONSE_KEY_HEX,'hex'),operations:['browserSession'],isCurrent:()=>!closed,exchange:browserTransport.exchange});
+ const browserChannel=createHcServiceEnvelopeClient({linkId:'hc-web-secure',caller:'hc-tools-web',owner:'hc-secure',kid:e.HC_PIN_WEB_SECURE_KID,requestKey:Buffer.from(e.HC_PIN_WEB_SECURE_REQUEST_KEY_HEX,'hex'),responseKey:Buffer.from(e.HC_PIN_WEB_SECURE_RESPONSE_KEY_HEX,'hex'),operations:['browserSessionBound'],isCurrent:()=>!closed,exchange:browserTransport.exchange});
  const call=(op,...args)=>channel.call(op,{args});
  const preflight=async()=>{try{const r=await call('preflight');return !!(exact(r,['projectId','environmentId','serviceId','tenant','audience','ready'])&&Object.keys(owner).every(k=>r[k]===owner[k])&&r.tenant===tenant&&r.audience===audience&&r.ready===true)}catch{return false}};
  const yes=op=>async()=>{try{return await call(op)===true}catch{return false}};
  const methods=ks=>Object.freeze(Object.fromEntries(ks.map(k=>[k,(...args)=>call(k,...args)])));
  const close=async()=>{if(!closed){closed=true;channel.close();browserChannel.close();transport.close();browserTransport.close();key.fill(0)}};
  return Object.freeze({key,tenant,audience,requireGeneration:true,preflight,isCurrent:yes('isCurrent'),verifyCaller:yes('verifyCaller'),close,
-  browserSession:x=>browserChannel.call('browserSession',{args:[x]}),readEnrollment:f=>call('readEnrollment',f),consumeNonce:(n,t)=>call('consumeNonce',n,t),admitLogin:x=>call('admitLogin',x),verifyGatewayLink:k=>call('verifyGatewayLink',k),consumeGatewayReplay:(n,t)=>call('consumeGatewayReplay',n,t),
+  browserSessionBound:x=>browserChannel.call('browserSessionBound',{args:[x]}),readEnrollment:f=>call('readEnrollment',f),consumeNonce:(n,t)=>call('consumeNonce',n,t),admitLogin:x=>call('admitLogin',x),verifyGatewayLink:k=>call('verifyGatewayLink',k),consumeGatewayReplay:(n,t)=>call('consumeGatewayReplay',n,t),
   legacyIdentity:Object.freeze({reserveAndVerifyPin:(pin,scope)=>call('authenticatePin',pin,scope),authorize:id=>call('authorize',id)}),
   store:methods(['insert','get','readCurrent','touch','expireIfDue','revoke']),
   continuousSession:methods(['readState','loadPermissions','readIdleMs'])

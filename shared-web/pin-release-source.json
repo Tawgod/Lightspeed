@@ -1,7 +1,7 @@
 {
-  "securityRevision": "32963cccfd8f33b10da51da1c9c2bb1b600ab147",
+  "securityRevision": "c4d8023ae4af44fb14790d8bb04837b30a793de9",
   "files": {
-    ".security-source/services/security/hcGatewayPinAdmission.mjs": "216a5bed3d00c61b363eefdf1a1f1e65c656ffc7",
+    ".security-source/services/security/hcGatewayPinAdmission.mjs": "3d1467d7204b27ebaf685a5d6bef5f215cc31e33",
     ".security-source/services/security/hcGatewayPinHandler.mjs": "27e3d66aeafeb6be56c093a33a59aea66c52719c",
     ".security-source/services/security/hcExistingPinIdentity.mjs": "81aee89037195892bd2d3ebfd3b56c93cab39fcb",
     ".security-source/services/security/hcHostedBrowserSession.mjs": "851ac7b0df403b8efe0de565a6282a74390f54d8",
