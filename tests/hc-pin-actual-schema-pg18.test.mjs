@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import pg from 'pg';
 import {sessionRoleCatalogSql,fingerprintHcSessionRoleCatalog,verifyHcSessionRuntimeRole} from '../services/security/hcSessionRuntimeRole.mjs';
 import {createHcOperationalSessionPgRuntime} from '../services/security/hcContinuousSessionPg.mjs';
+import {createHcPinAuthorityDispatcher} from '../services/security/hcPinAuthorityHandler.mjs';
 import {createHcOwnerLocalPinSession} from '../services/security/hcOwnerLocalPinSession.mjs';
 import {createHcPinAdmissionPg} from '../services/security/hcPinAdmissionPg.mjs';
 const deployment={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
@@ -52,7 +53,26 @@ test('actual disposable PG18 additive schema, least privilege, replay, shared se
   const cookie=login.cookie.split(';')[0];assert.equal((await runtime.browser(req('GET',base,'',cookie))).status,200);
   assert.equal((await runtime.browser(req('POST',base+'/logout','',cookie))).status,200);
   assert.equal((await runtime.browser(req('GET',base,'',cookie))).status,401);
-  await dba.query("UPDATE hc_pin_admission.devices SET active=false WHERE tenant=$1",[tenant]);assert.equal(await admission.readEnrollment('b'.repeat(64)),null);
+  // Bound owner operation with real durable gateway replay reservation and
+  // measured-like remote identity delays, without actual employee credentials.
+  const delay=ms=>new Promise(r=>setTimeout(r,ms));let identityChecks=0;
+  const authorize=async()=>{identityChecks++;await delay(600);return employee};
+  const matches=async state=>{if(!state||state.status!=='ACTIVE')return state;const a=await authorize();return a.employmentGeneration===state.employmentGeneration?state:{...state,status:'INACTIVE'}};
+  const continuousSession={...session.continuousSession,async readState(x){return matches(await session.continuousSession.readState(x))}};
+  const store={...session.store,async readCurrent(k,s){const v=await session.store.readCurrent(k,s);return {...v,state:await matches(v.state)}}};
+  const authority={ownerLocalBrowser:true,preflight:session.preflight,isCurrent:()=>admission.verifyLink('hc-web-secure','v1'),verifyCaller:async()=>true,readEnrollment:admission.readEnrollment,consumeNonce:admission.consumeNonce,admitLogin:async x=>(await continuousSession.readState(x)).status==='ACTIVE',legacyIdentity:{reserveAndVerifyPin:async pin=>{await delay(1100);return pin==='0123'?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}},authorize},store,continuousSession};
+  const dispatcher=createHcPinAuthorityDispatcher({enabled:true,deployment,tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,ownerLocalBrowser:true});
+  const make=(method,path,body='',cookie='',nonce='e'.repeat(32))=>({proof:{method,path,fingerprint:'b'.repeat(64),site:'store',device:'pc',generation:'g1',issuedAt:Date.now(),nonce},body,cookie});
+  const invoke=x=>dispatcher.dispatch({operation:'browserSessionBound',body:{args:[x]}});
+  const attempt=make('POST',base+'/login','{"pin":"0123"}');
+  const started=Date.now(),bound=await invoke(attempt);assert.equal(bound.status,200);assert.ok(Date.now()-started<6500);
+  console.log('HC_BOUND_FIXTURE '+JSON.stringify({elapsedMs:Date.now()-started,identityChecks}));
+  assert.equal((await invoke(attempt)).status,403);
+  const boundCookie=bound.cookie.split(';')[0];
+  assert.equal((await invoke(make('GET',base,'',boundCookie,'f'.repeat(32)))).status,200);
+  assert.equal((await invoke(make('POST',base+'/logout','',boundCookie,'1'.repeat(32)))).status,200);
+  await dba.query("UPDATE hc_pin_admission.devices SET active=false WHERE tenant=$1",[tenant]);
+  assert.equal((await invoke(make('GET',base,'','','2'.repeat(32)))).status,403);assert.equal(await admission.readEnrollment('b'.repeat(64)),null);
   await dba.query("UPDATE hc_pin_admission.links SET active=false WHERE tenant=$1",[tenant]);assert.equal(await session.preflight(),false);
  }finally{await sp?.end();await ap?.end();await dba.end()}
 });
