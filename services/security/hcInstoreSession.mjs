@@ -148,6 +148,21 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
   const r=await inspect(request,token);if(r.status!=='AUTHENTICATED')return r;
   try{return {status:r.status,employee:r.employee,scope:r.scope,expiresAt:r.expiresAt,...(continuous?summary(r.record,r.idle):{})};}catch{return unavailable();}
  }
+ // Owner-local passive admin verification. No touch, expireIfDue or revoke
+ // while the caller holds the cooperative control-plane tenant lock.
+ async function verifyPassiveAdmin(request,token){
+  if(!ready||!continuousReady||!continuous||typeof store.readCurrent!=='function')return unavailable();
+  const key=tokenKey(token);if(!key)return denied();
+  try{
+   const s=await context(request);if(!s)return denied();
+   const v=await readView(key,s),r=v.record,t=time();
+   if(r?.key!==key||!current(r,s,t,v.idle)||!snapshot(r.permissionSnapshot)||centralStatus(r,v.state)!=='ACTIVE')return denied();
+   if(!same(s,await context(request))||!current(r,s,time(),v.idle))return denied();
+   // Binding is server-only and tied to the exact existing session, not a
+   // new token. No API or browser receives this value.
+   return {status:'AUTHENTICATED',employeeId:r.employeeId,active:true,binding:createHash('sha256').update('hc:admin:session:v1:'+key).digest('hex'),expiresAtMs:Math.min(r.expiresAt,r.idleUntil,r.lastActivityAt+v.idle),permissionRevision:r.permissionSnapshot.revision};
+  }catch{return unavailable()}
+ }
  // Request lease is never a bearer credential. One identity verification, then
  // only local session/context/eligibility currentness until bounded expiry.
  async function beginRequest(request,token){
@@ -188,5 +203,5 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
   if(!ready||!localReady||!continuousReady)return unavailable();const key=tokenKey(token);if(!key)return denied();
   try{const s=await context(request);if(!s)return denied();const r=await store.get(key);if(!r||!same(r.scope,s))return denied();if(r.revoked===true)return {status:'LOGGED_OUT'};if(await store.revoke(key)!==true)return unavailable();return {status:'LOGGED_OUT'};}catch{return unavailable();}
  }
- return Object.freeze({login,verify,beginRequest,logout});
+ return Object.freeze({login,verify,beginRequest,logout,verifyPassiveAdmin});
 }

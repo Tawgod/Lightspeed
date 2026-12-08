@@ -72,3 +72,16 @@ test('existing domain authorities receive one bound opaque local session, never 
  const request={scope,deadline:8000,token:login.token,routeId:'read',input:{id:'P'}};
  assert.equal((await c.execute(request)).status,'DOMAIN_OK');assert.equal(saved.resolveTool(saved.request),null);assert.equal(await lease.checkCurrent(),'UNAVAILABLE');assert.equal((await saved.session.beginRequest(saved.request,saved.token)).status,'UNAVAILABLE');assert.equal((await c.execute({...request,routeId:'other'})).status,'NOT_VERIFIED');assert.equal(x.calls.pin,1);
 });
+
+test('passive administration reuses exact existing PIN session without touch or revocation inside control lock',async()=>{
+ const x=rig(),r=await x.invoke('login',{pin:'0123'}),req={scope,deadline:8000,token:r.token};
+ const original=structuredClone(x.row()),v=await x.runtime.verifyAdminSession(req);assert.equal(v.status,'AUTHENTICATED');assert.equal(v.employeeId,'42');assert.match(v.binding,/^[a-f0-9]{64}$/);assert.notEqual(v.binding,r.token);assert.deepEqual(x.row(),original);assert.equal(x.calls.pin,1);
+ assert.equal((await x.runtime.verifyAdminSession({...req,token:'a'.repeat(43)})).status,'NOT_VERIFIED');
+ x.change();assert.equal((await x.runtime.verifyAdminSession(req)).status,'NOT_VERIFIED');assert.equal(x.calls.revoke,0);assert.deepEqual(x.row(),original)
+});
+test('admin proof must be bound to current existing session, current exact grant and strong factor for mutations',async()=>{
+ const {createHcSettingsAdminAuthority}=await import('../services/security/hcSettingsAdminAuthority.mjs');
+ const x=rig(),r=await x.invoke('login',{pin:'0123'}),req={scope,deadline:8000,token:r.token};let method='passkey',other=false,grant=true,freshness=300000;
+ const a=createHcSettingsAdminAuthority({now:()=>1000,verifyEmployeeSession:()=>x.runtime.verifyAdminSession(req),verifyBoundFactor:async(_c,b)=>({verified:true,employeeId:b.employeeId,binding:other?'f'.repeat(64):b.binding,method,authenticatedAtMs:999,expiresAtMs:10000}),canAdmin:async()=>grant,readFreshness:async()=>freshness});
+ assert.equal((await a({}, {operation:'workstations.manage'})).employeeId,'42');method='totp';assert.equal(await a({}, {operation:'permissions.manage'}),null);assert.equal((await a({}, {operation:'permissions.read'})).method,'totp');other=true;assert.equal(await a({}, {operation:'permissions.read'}),null);other=false;grant=false;assert.equal(await a({}, {operation:'permissions.read'}),null);grant=true;freshness=0;assert.equal(await a({}, {operation:'permissions.read'}),null);freshness=300000;x.withdraw();assert.equal(await a({}, {operation:'permissions.read'}),null);
+});
