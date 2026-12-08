@@ -1,0 +1,32 @@
+name: HC Security Settings shell
+on:
+  push:
+    branches: [feature/hc-security-settings-page-20261208]
+    paths:
+      - 'shared-web/**'
+      - 'tests/hc-security-settings-shell.test.mjs'
+      - 'tests/hc-security-settings-client.test.mjs'
+      - '.github/workflows/hc-security-settings-shell.yml'
+permissions:
+  contents: read
+jobs:
+  settings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --test tests/hc-security-settings-client.test.mjs tests/hc-security-settings-shell.test.mjs tests/hc-shared-tool-shell.test.mjs shared-web/tool-session-client.test.mjs
+      - name: Generate exact reviewed successor mount manifest
+        run: |
+          node --input-type=module <<'NODE'
+          import {createPublicMounts} from './shared-web/public-mounts.mjs';
+          import {createHash} from 'node:crypto';
+          const rows=[...createPublicMounts()].map(([path,{body,type,csp}])=>({path:'/HobbyCorner'+path,type,csp,sha256:createHash('sha256').update(body).digest('hex')}));
+          console.log('HC_SETTINGS_MANIFEST '+JSON.stringify(rows));
+          NODE
+      - run: node shared-web/pin-release-build-test.mjs
