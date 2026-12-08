@@ -6,7 +6,7 @@ const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const unavailable=()=>({status:'UNAVAILABLE'});
 export function createCoreProductDomainRoute({createPorts}={}){
  if(typeof createPorts!=='function')throw TypeError('Canonical owner ports required');
- return Object.freeze({id:'core.products.detail',tool:'products',async run({session,request,token,resolveTool,input}={}){
+ return Object.freeze({id:'core-products-detail',tool:'products',async run({session,request,token,resolveTool,input}={}){
   if(!input||Object.getPrototypeOf(input)!==Object.prototype||Object.keys(input).length!==2||!Object.hasOwn(input,'id')||!Object.hasOwn(input,'variantId')||!id(input.id)||!(input.variantId===null||id(input.variantId)))return {status:'INVALID_INPUT'};
   if(typeof session?.beginRequest!=='function'||typeof resolveTool!=='function'||resolveTool(request)!=='products')return {status:'DENIED'};
   try{
