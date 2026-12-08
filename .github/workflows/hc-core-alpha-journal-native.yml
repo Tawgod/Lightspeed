@@ -91,6 +91,10 @@ jobs:
           test "$(git -C .restoration-catalog-source hash-object services/lightspeed/catalogRestorationProofM12.js)" = 363928bf2bd585269d9847de35efe7cbcf5d2d52
           test "$(git -C .transaction-security-source hash-object tests/fixtures/hcTransactionSessionGuard.mjs)" = 26c5e0b6b5e462bb1ad0787282282da9030187d8
           test "$(git -C .transaction-security-source hash-object services/security/hcSharedWriterAuthority.mjs)" = cb165bb2bb3f0d37a9283a049579ba7a7353dd22
+      - name: Compose Catalog with reviewed shared Core authorization successor
+        run: |
+          cp services/lightspeed/authorizationM8.js .restoration-catalog-source/services/lightspeed/authorizationM8.js
+          cmp services/lightspeed/authorizationM8.js .restoration-catalog-source/services/lightspeed/authorizationM8.js
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
       - name: Focused shared writer and M12 disposable PG
         run: node --test tests/shared-writer.test.mjs tests/shared-writer-m12-pg.test.mjs
