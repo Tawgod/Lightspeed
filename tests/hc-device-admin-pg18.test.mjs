@@ -1,3 +1,4 @@
+import {createHcOperationalAdminPorts} from '../services/security/hcOperationalAdminPorts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -154,6 +155,27 @@ test('device lifecycle operates on existing admission and session tables; isolat
   assert.equal((await boundary.handle(req('roles?extra=1'))).status,404);
   const enroll=await boundary.handle(req('device/request','POST',JSON.stringify({site:'home',label:'Synthetic home'})));
   assert.equal(enroll.status,200);assert.match(enroll.cookie,/^__Secure-hc-device=.*HttpOnly; SameSite=Strict/);assert.doesNotMatch(enroll.body,/deviceCookie/);
+  // Production composition uses existing PG role/device APIs and the same
+  // passive owner-local session binding. No pre-created role or PIN-only admin.
+  let strongMethod='passkey';
+  const binding='c'.repeat(64);
+  const composed=createHcOperationalAdminPorts({runtime:{verifyAdminSession:async()=>({status:'AUTHENTICATED',employeeId:'99',active:true,binding,expiresAtMs:t+60000,permissionRevision:'fixture-admin'})},deployment,pool:cp,verifyConnection:async()=>true,verifyBoundFactor:async()=>({verified:true,employeeId:'99',binding,method:strongMethod,authenticatedAtMs:t,expiresAtMs:t+60000}),canAdmin:async()=>true,readFreshness:async()=>60000,verifyEmployment:async()=>true,rolePolicy:{resolvePlan,loadOptions:async()=>({registryRevision:registryRev,employees:[{employeeId:'42',label:'Fixture employee'}],rules:[scopeRule]})},now:()=>t});
+  assert.equal(await composed.verifyEnrollmentStart({fingerprint:old}),false);
+  const existingPending=enroll.cookie.split('=')[1].split(';')[0];
+  assert.equal(await composed.verifyEnrollmentStart({fingerprint:sha(existingPending)}),false);
+  assert.equal(await composed.verifyEnrollmentStart({fingerprint:null}),true);
+  const realBoundary=composed.createAdminBoundary({admit:async()=>ctx});
+  const currentRoles=JSON.parse((await realBoundary.handle(req('roles'))).body);
+  assert.equal(currentRoles.status,'OK');
+  const reserved=roleIntent('role.create',null,{label:'Owner',rules:[]},currentRoles.revision);
+  assert.equal(JSON.parse((await realBoundary.handle(req('role/preview','POST',JSON.stringify(reserved)))).body).status,'INVALID');
+  const custom=roleIntent('role.create',null,{label:'My own role',rules:[scopeRule]},currentRoles.revision);
+  strongMethod='totp';assert.equal((await realBoundary.handle(req('role/preview','POST',JSON.stringify(custom)))).status,403);
+  strongMethod='passkey';
+  const customPreview=JSON.parse((await realBoundary.handle(req('role/preview','POST',JSON.stringify(custom)))).body);
+  assert.equal(customPreview.status,'PREVIEW');
+  assert.equal(JSON.parse((await realBoundary.handle(req('role/confirm','POST',JSON.stringify({previewId:customPreview.previewId,changeId:randomUUID(),confirmed:true})))).body).status,'COMMITTED');
+  assert.equal(JSON.parse((await realBoundary.handle(req('roles'))).body).document.roles.filter(x=>x.active)[0].label,'My own role');
   await assert.rejects(cp.query('DELETE FROM hc_pin_admin.role_publications'));
   await assert.rejects(cp.query('DELETE FROM hc_pin_admin.device_audit'));await assert.rejects(cp.query("UPDATE hc_pin_admin.device_audit SET reason='changed'"));
  }finally{await cp?.end();await ap?.end();await sp?.end();await dba.end()}
