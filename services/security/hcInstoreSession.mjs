@@ -156,7 +156,7 @@ export function createHcInstoreSession({enabled=false,identity,store,verifyConte
   try{
    const s=await context(request);if(!s)return denied();
    const v=await readView(key,s),r=v.record,t=time();
-   if(!current(r,s,t,v.idle)||!snapshot(r.permissionSnapshot)||centralStatus(r,v.state)!=='ACTIVE')return denied();
+   if(r?.key!==key||!current(r,s,t,v.idle)||!snapshot(r.permissionSnapshot)||centralStatus(r,v.state)!=='ACTIVE')return denied();
    if(!same(s,await context(request))||!current(r,s,time(),v.idle))return denied();
    // Binding is server-only and tied to the exact existing session, not a
    // new token. No API or browser receives this value.
