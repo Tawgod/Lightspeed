@@ -1,0 +1,35 @@
+name: HC one-time owner custody device continuity
+on:
+  push:
+    branches: [feature/hc-wedge-continuity-20261208]
+    paths:
+      - scripts/hc-device-continuity-local.mjs
+      - tests/hc-device-continuity-pg18.test.mjs
+      - .github/workflows/hc-device-continuity.yml
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_owner_stage_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hc_test -d hc_owner_stage_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_PIN_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_owner_stage_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --check scripts/hc-device-continuity-local.mjs
+      - run: node --test tests/hc-device-continuity-pg18.test.mjs
