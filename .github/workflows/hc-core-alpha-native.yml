@@ -121,7 +121,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 7de2270536394528040637e79d72dcf492cc3620
+          ref: be7a58bf43b71ac8ff7184f2ad4dbe5fc5b3b97b
           path: .secure-link-source
           persist-credentials: false
       - run: node --test tests/hc-core-product-link.test.mjs
