@@ -21,10 +21,10 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
  if(targetOnly!==undefined&&(!fn(targetOnly?.currentScope)||!fn(targetOnly?.mapTarget)||!fn(targetOnly?.catalogProofIndex?.bindRequest)||catalog.source!==undefined||catalog.catalogProofIndex!==undefined||catalog.currentScope!==undefined))throw TypeError('Exclusive Catalog target-only owner adapter required');
  const source=targetOnly?{readCurrent:()=>null,readMapping:()=>null,readObservation:()=>null}:catalog?.source;
  const currentScope=targetOnly?.currentScope??catalog?.currentScope, proofIndexOwner=targetOnly?.catalogProofIndex??catalog?.catalogProofIndex;
- if(!equal(deployment,deploymentIds)||!exact(review,['reference','domain','scope','target','fields','expiresAt'])||!label(review.reference)||typeof review.domain!=='string'||!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(review.domain)||!exact(review.scope,scopeKeys)||review.scope.environment!=='test'||!scopeKeys.every(k=>label(review.scope[k]))||!exact(review.target,['productId','variantId','providerId'])||!id(review.target.productId)||!(review.target.variantId===null||id(review.target.variantId))||!id(review.target.providerId)||!Array.isArray(review.fields)||!['productId','variantId'].every(k=>review.fields.includes(k))||review.fields.some(k=>!fields.includes(k))||new Set(review.fields).size!==review.fields.length||!utc(review.expiresAt)||![readReviewedRelease,openReadConnection,confirmConnection,clock,currentScope,source?.readCurrent,source?.readMapping,source?.readObservation,proofIndexOwner?.bindRequest,catalog?.createCatalogAlphaLookup,catalog?.createCatalogAlphaTargetMapping,catalog?.createCatalogAlphaProductProjection,security?.createHcInstoreProductAuthority,security?.readScope,security?.readGrant,security?.checkAuthorityFence,security?.classifyActivity].every(fn))throw TypeError('Exact owner release and existing adapters required');
- const approved=structuredClone(review),target=approved.target,scope=approved.scope;
+ if(!equal(deployment,deploymentIds)||!(exact(review,['reference','domain','scope','target','fields','expiresAt'])||exact(review,['reference','domain','scope','target','fields','expiresAt','productApiVersion'])&&review.productApiVersion==='2026-10')||!label(review.reference)||typeof review.domain!=='string'||!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(review.domain)||!exact(review.scope,scopeKeys)||review.scope.environment!=='test'||!scopeKeys.every(k=>label(review.scope[k]))||!exact(review.target,['productId','variantId','providerId'])||!id(review.target.productId)||!(review.target.variantId===null||id(review.target.variantId))||!id(review.target.providerId)||!Array.isArray(review.fields)||!['productId','variantId'].every(k=>review.fields.includes(k))||review.fields.some(k=>!fields.includes(k))||new Set(review.fields).size!==review.fields.length||!utc(review.expiresAt)||![readReviewedRelease,openReadConnection,confirmConnection,clock,currentScope,source?.readCurrent,source?.readMapping,source?.readObservation,proofIndexOwner?.bindRequest,catalog?.createCatalogAlphaLookup,catalog?.createCatalogAlphaTargetMapping,catalog?.createCatalogAlphaProductProjection,security?.createHcInstoreProductAuthority,security?.readScope,security?.readGrant,security?.checkAuthorityFence,security?.classifyActivity].every(fn))throw TypeError('Exact owner release and existing adapters required');
+ const approved=structuredClone(review),target=approved.target,scope=approved.scope,productApiVersion=approved.productApiVersion??'2.0';
  const current=()=>{try{const now=clock();return Number.isSafeInteger(now)&&now<Date.parse(approved.expiresAt)&&equal(readReviewedRelease(),approved)&&equal(currentScope(),scope)}catch{return false}};
- const binding=()=>({reference:approved.reference,domain:approved.domain,scope:structuredClone(scope),target:structuredClone(target)});
+ const binding=()=>({reference:approved.reference,domain:approved.domain,scope:structuredClone(scope),target:structuredClone(target),...(approved.productApiVersion?{productApiVersion}:{})});
  const connectionCurrent=async()=>{try{return current()&&await confirmConnection(binding())===true&&current()}catch{return false}};
  const targetMatches=(input)=>input?.id===target.productId&&input?.variantId===target.variantId;
  const allowedProjection=p=>p?.data?.productId===target.productId&&p.data.variantId===target.variantId&&Object.keys(p.data).every(k=>approved.fields.includes(k));
@@ -37,7 +37,7 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
   const fetchImpl=async(url,options)=>{
    // Core's existing transport supplies method, bearer, limits and no redirects.
    // This outer egress fence narrows it to ONE exact approved provider target.
-   if(url!=='https://'+approved.domain+'.retail.lightspeed.app/api/2.0/products/'+encodeURIComponent(target.providerId)||options?.method!=='GET'||options.body!==undefined||options.redirect!=='error'||!await connectionCurrent())throw unavailable();
+   if(url!=='https://'+approved.domain+'.retail.lightspeed.app/api/'+productApiVersion+'/products/'+encodeURIComponent(target.providerId)||options?.method!=='GET'||options.body!==undefined||options.redirect!=='error'||!await connectionCurrent())throw unavailable();
    const response=await conn.fetchImpl(url,options);
    if(!await connectionCurrent())throw unavailable();
    return response;
@@ -76,7 +76,7 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
    composition:{createCatalogAlphaLookup:catalog.createCatalogAlphaLookup,createCatalogAlphaTargetMapping:catalog.createCatalogAlphaTargetMapping,readCurrent,readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection:catalog.createCatalogAlphaProductProjection,readObservation:source.readObservation},...(targetOnly?{productTargetMapping:async q=>{
     if(!current()||q.operation!=='product.read'||!equal(q.authority?.scope,scope)||q.canonicalId!==target.productId||q.variantId!==target.variantId)return null;
     const m=await targetOnly.mapTarget(q);return current()&&m?.verified===true&&m.revision===scope.revision&&m.canonicalId===target.productId&&m.variantId===target.variantId&&m.providerId===target.providerId?m:null;
-   }}:{}),provider:{domain:conn.domain,token:conn.token,fetchImpl,clock}}
+   }}:{}),provider:{domain:conn.domain,token:conn.token,fetchImpl,clock,productApiVersion}}
   };
  }
  return Object.freeze({buildProtectedReads,verifySourceReady:connectionCurrent});
@@ -91,7 +91,7 @@ export function createCoreCanonicalFirstProductReadPorts({enabled=false,environm
  if(environment!=='test'||typeof enabled!=='boolean')throw TypeError('Isolated development only');
  if(!enabled)return null;
  if(!equal(service,canonicalService)||!equal(consumerDeployment,deploymentIds)||!fn(verifyService)||!fn(readConnection))throw TypeError('Exact canonical service and consumer review required');
- const context=q=>({service:{...canonicalService},consumerDeployment:{...deploymentIds},operation:'product.read',reference:q.reference,domain:q.domain,scope:structuredClone(q.scope),target:structuredClone(q.target)});
+ const context=q=>({service:{...canonicalService},consumerDeployment:{...deploymentIds},operation:'product.read',reference:q.reference,domain:q.domain,scope:structuredClone(q.scope),target:structuredClone(q.target),...(q.productApiVersion?{productApiVersion:q.productApiVersion}:{})});
  const confirmConnection=async q=>{try{return await verifyService(context(q))===true}catch{return false}};
  const openReadConnection=async q=>{
   if(!await confirmConnection(q))throw unavailable();
