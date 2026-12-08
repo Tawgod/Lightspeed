@@ -3,6 +3,7 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {decorateSharedToolShell} from './tool-session-shell.mjs';
+import {decorateSecuritySettingsShell} from './security-settings-shell.mjs';
 const assets=new URL('./public-mount-assets/',import.meta.url);
 const pins={
  'downloads.html':'8dcb05e52e57c28c28c6029c6286eb3f4445a32d',
@@ -10,7 +11,7 @@ const pins={
  'inventory.html':'dd4c01c224b068784ebfd50cb3b106a84ed7ce62',
  'scanner.html':'bc8d2a13e2084a7c1f0e8be58c2757ed9f9c5997',
  'labels.html':'388a443dc7f58632637d983b8f07031ff7c5d9fb',
- 'settings.html':'18235370686be66894023a68b2faa64f41080cc8',
+ 'settings.html':'a78a213d62eccc21e604ef368fde92c5024a31b6',
  'orders.html':'c127d0b673161c6b6ed707c4ceba3c1f6b948b11',
  'preorders.html':'6aaac23aa61343b1358c8b28e1ddf2506d450d0a',
  'gw-preorders.html':'77732a7cd24b08415c78c5d88e81ffd966bea161',
@@ -45,7 +46,7 @@ export function createPublicMounts(){
   return [file,b.toString('utf8')];
  }));
  const result=new Map();
- const add=(path,body,type,csp)=>{if(type==='text/html'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp}result.set(path,Object.freeze({body,type,csp}))};
+ const add=(path,body,type,csp)=>{if(type==='text/html'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp;if(path==='/admin/settings/'){const admin=decorateSecuritySettingsShell(body,csp);body=admin.html;csp=admin.csp}}result.set(path,Object.freeze({body,type,csp}))};
  const nav='<header class="topbar"><a class="brand" href="/HobbyCorner/">Hobby Corner</a><nav aria-label="Shared navigation"><a href="/HobbyCorner/">Dashboard</a> <a href="/HobbyCorner/employee/">Employee Home</a> <a href="/HobbyCorner/downloads/">Downloads</a></nav></header>';
  const simpleNav='<p><a href="/HobbyCorner/">Hobby Corner Dashboard</a> · <a href="/HobbyCorner/employee/">Employee Home</a> · <a href="/HobbyCorner/downloads/">Downloads</a></p>';
  const page=(path,title,body,extra='')=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://timcorp-projects.com/HobbyCorner'+path+'"><title>'+title+' | Hobby Corner</title><link rel="stylesheet" href="/HobbyCorner/portal-assets/portal.css">'+extra+'</head><body>'+nav+'<main><h1>'+title+'</h1>'+body+'</main></body></html>';
