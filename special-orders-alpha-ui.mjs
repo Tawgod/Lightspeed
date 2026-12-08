@@ -97,7 +97,8 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision}={}){
  }
  function updateQuantity(index,quantity){if(!Number.isInteger(index)||!items[index]||!Number.isSafeInteger(quantity)||quantity<1)throw Error('Invalid item quantity.');items[index].quantity=quantity;return state();}
  function removeItem(index){if(!Number.isInteger(index)||!items[index])throw Error('Unknown staged item.');items.splice(index,1);return state();}
- return Object.freeze({state,clear,searchCustomer,chooseCustomer,searchProduct,chooseProduct,loadProductDetail,addItem,updateQuantity,removeItem});
+ function clearProductSelection(){product=detail=null;products=[];productSeq++;return state();}
+ return Object.freeze({state,clear,searchCustomer,chooseCustomer,searchProduct,chooseProduct,loadProductDetail,addItem,updateQuantity,removeItem,clearProductSelection});
 }
 
 // Reuse existing form controls; all legacy inline handlers inside the isolated
@@ -161,5 +162,6 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
   return {customerId:s.customer.customerId,notes:el.orderNotes.value,items:s.items.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity,notes:i.notes,orderKind:i.orderKind??'SPECIAL_ORDER'}))};
  }
  function getSelectedProduct(){if(disposed)return null;return draft.state().product;}
- return Object.freeze({clear,dispose,getEntryDraft,getSelectedProduct});
+ function resetSelectedProduct(){if(disposed)return;renderGeneration++;draft.clearProductSelection();el.newProductSearch.value='';el.newProductResults.replaceChildren();render();}
+ return Object.freeze({clear,dispose,getEntryDraft,getSelectedProduct,resetSelectedProduct});
 }
