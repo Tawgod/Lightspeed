@@ -189,9 +189,25 @@ test('CR-05 target-only reviewed product port through existing PIN/session, Secu
  assert.equal((await call(product+'/products/P?variantId=',{cookie,device:'home-fixture'})).status,401);
  const home=await login('home-fixture');assert.equal((await call(product+'/products/P?variantId=',{cookie:home,device:'home-fixture'})).status,200);assert.equal(reads,2);
  assert.equal((await call(product+'/products/P?variantId=',{cookie,method:'POST'})).status,405);assert.equal(reads,2);
- changeRow=true;assert.notEqual((await call(product+'/products/P?variantId=',{cookie})).status,200);assert.equal(reads,3);changeRow=false;
- withdrawAfter=true;assert.notEqual((await call(product+'/products/P?variantId=',{cookie})).status,200);assert.equal(reads,4);
- assert.equal(await ports.verifySourceReady(),false);assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,403);assert.equal(reads,4);assert.equal(opens,1);
+ // Reciprocal exact Security PR152 local owner consumer (fictional identity/storage).
+ const {createHcOwnerLocalPinSession}=await import('../.shared-auth-source/services/security/hcOwnerLocalPinSession.mjs');
+ const {createHcInstoreProductAuthority:currentAuthority}=await import('../.shared-auth-source/services/security/hcInstoreProductAuthority.mjs');
+ const {createCoreProductDomainRoute}=await import('../services/lightspeed/coreProductDomainRoute.mjs');
+ let stored=null,revision='p1',pinCalls=0,domainLive=true;
+ const employeeId='91001',generation='tc1-'+'a'.repeat(64),employee={id:employeeId,canLookup:true,employmentGeneration:generation};
+ const sessionScope={tenant:scope.tenant,environment:'test',audience:'hc-tools',site:'store',device:'fixture',generation:'v1'};
+ const state=()=>({employeeId,status:'ACTIVE',employmentGeneration:generation,permissionRevision:revision});
+ const owner=createHcOwnerLocalPinSession({tenant:scope.tenant,audience:'hc-tools',resolveLoginBucket:async s=>domainLive&&s.device==='fixture'?'device:fixture':null,authenticatePin:async pin=>{pinCalls++;return pin==='0123'?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}},authority:{isCurrent:async()=>domainLive,verifyCaller:async()=>true,legacyIdentity:{authorize:async()=>employee},admitLogin:async()=>true,store:{insert:async r=>{stored=structuredClone(r);return true},get:async()=>structuredClone(stored),readCurrent:async()=>({record:structuredClone(stored),state:state(),idleMs:900000}),touch:async(k,rev,t,newIdle,lastActivityAt)=>{if(stored?.key!==k||stored.revision!==rev||stored.revoked)return false;stored={...stored,revision:rev+1,idleUntil:newIdle,lastActivityAt};return true},expireIfDue:async()=>true,revoke:async()=>{stored.revoked=true;return true}},continuousSession:{readState:async()=>state(),loadPermissions:async()=>({...assigned({products:role(false,kinds)}),revision}),readIdleMs:async()=>900000}}});
+ const localLogin=await owner.invoke('login',sessionScope,Date.now()+8000,{pin:'0123'});assert.equal(localLogin.status,'AUTHENTICATED');
+ const domain=owner.createDomainConsumer([createCoreProductDomainRoute({createPorts:()=>createCoreCanonicalFirstProductReadPorts({...ownerConfig,security:{...ownerConfig.security,createHcInstoreProductAuthority:currentAuthority}})})]);
+ const domainReq={scope:sessionScope,deadline:Date.now()+6000,token:localLogin.token,routeId:'core.products.detail',input:{id:'P',variantId:null}};
+ const result=await domain.execute(domainReq);assert.equal(result.status,'AUTHORIZED',JSON.stringify(result));assert.deepEqual(result.data.data,{productId:'P',variantId:null,name:'Fixture kit'});assert.equal(reads,3);
+ assert.equal((await domain.execute({...domainReq,input:{id:'P',variantId:null,tool:'scanner'}})).status,'INVALID_INPUT');
+ assert.notEqual((await domain.execute({...domainReq,input:{id:'OTHER',variantId:null}})).status,'AUTHORIZED');assert.equal(reads,3);
+ domainLive=false;assert.notEqual((await domain.execute(domainReq)).status,'AUTHORIZED');assert.equal(reads,3);assert.equal(pinCalls,1);
+ changeRow=true;assert.notEqual((await call(product+'/products/P?variantId=',{cookie})).status,200);assert.equal(reads,4);changeRow=false;
+ withdrawAfter=true;assert.notEqual((await call(product+'/products/P?variantId=',{cookie})).status,200);assert.equal(reads,5);
+ assert.equal(await ports.verifySourceReady(),false);assert.equal((await call(product+'/products/P?variantId=',{cookie})).status,403);assert.equal(reads,5);assert.ok(opens>=2);
  assert.equal(transportBuilds,1);assert.ok(ownerChecks>0);
  t.diagnostic('CR05 fictional only: exact egress, '+JSON.stringify({opens,reads,transportBuilds,ownerChecks,metrics:fixture.metrics()}));
 });
