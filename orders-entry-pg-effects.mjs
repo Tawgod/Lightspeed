@@ -5,14 +5,13 @@ const dbid=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x)&&BigInt(x)<=9223
 const validKey=x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{8,100}$/.test(x);
 const fail=()=>{throw Error('Order entry effect cannot be verified')};
 const one=r=>{if(!Array.isArray(r?.rows)||r.rows.length!==1)fail();return r.rows[0]};
-const eq=(a,b)=>a===b;
 const status=Object.freeze({SPECIAL_ORDER:'OOS',INDIVIDUAL_PREORDER:'PREORDER'});
 const exact=(o,ks)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===ks.length&&ks.every(k=>Object.hasOwn(o,k));
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const note=x=>typeof x==='string'&&x.length<=2000&&!x.includes('\0');
 const label=x=>typeof x==='string'&&x.trim().length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x);
 const code=x=>x===null||label(x);
-function validate(p){
+export function validatePreparedOrderEntry(p){
  if(!exact(p,['version','requestId','actor','revision','customerId','localCustomerId','customerProviderId','notes','items'])||p.version!=='hc.orders.entry/1'||!validKey(p.requestId)||!dbid(p.actor)||!label(p.revision)||!id(p.customerId)||!dbid(p.localCustomerId)||!id(p.customerProviderId)||!note(p.notes)||!Array.isArray(p.items)||p.items.length<1||p.items.length>50)fail();
  const mapped=new Map(),providers=new Map();
  for(const [n,i] of p.items.entries()){
@@ -27,7 +26,7 @@ const keys=p=>p.items.map(i=>i.lineKey);
 export function createOrderEntryPgEffects({query}={}){
  if(typeof query!=='function')throw TypeError('Existing transaction query required');
  async function inspect(plan){
-  const p=validate(plan);
+  const p=validatePreparedOrderEntry(plan);
   // Do not infer a missing or partial result is rollback; caller owns ledger.
   const r=await query("SELECT o.id::text AS order_id,o.customer_id::text AS customer_id,o.source,o.notes AS order_notes,o.created_by,i.id::text AS item_id,i.product_id::text AS product_id,i.requested_name,i.requested_sku,i.requested_upc,i.quantity,i.status,i.notes AS item_notes,i.import_key,(SELECT count(*)::int FROM order_status_history h WHERE h.special_order_item_id=i.id AND h.old_status IS NULL AND h.new_status=i.status AND h.changed_by=o.created_by AND h.note='Order item created') AS initial_history,(SELECT count(*)::int FROM special_order_items all_items WHERE all_items.special_order_id=o.id) AS item_count FROM special_order_items i JOIN special_orders o ON o.id=i.special_order_id WHERE i.import_key=ANY($1::text[])",[keys(p)]);
   if(!Array.isArray(r?.rows)||r.rows.length!==p.items.length)fail();
@@ -42,7 +41,7 @@ export function createOrderEntryPgEffects({query}={}){
   return {requestId:p.requestId,orderId,revision:1};
  }
  async function insert(plan){
-  const p=validate(plan);
+  const p=validatePreparedOrderEntry(plan);
   // Deterministic locks; never create or update customer/catalog mappings here.
   const c=one(await query('SELECT id::text AS id,lightspeed_customer_id FROM customers WHERE id=$1::bigint FOR SHARE',[p.localCustomerId]));
   if(c.id!==p.localCustomerId||c.lightspeed_customer_id!==p.customerProviderId)fail();
