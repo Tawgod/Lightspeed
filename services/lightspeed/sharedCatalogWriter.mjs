@@ -32,8 +32,13 @@ export function planCatalogVendorWrite({command,digest,target}={}){
 // October member and family updates are distinct effects. Never silently
 // dispatch two vendor writes under one remote-engine event.
 export function planModernCatalogVendorWrite({command,digest,target}={}){
- if(command?.version!=='core.remote.v7'||command.environment!=='test'||hash(command)!==digest||!exact(target,['verified','digest','tenant','target','predecessor','providerId','familyId','standalone','priceBasis'])||target.verified!==true||target.digest!==digest||target.tenant!==command.tenant||!same(target.target,command.target)||target.predecessor!==command.predecessor||!uuid(target.providerId)||!uuid(target.familyId)||typeof target.standalone!=='boolean'||!id(command.target.productId)||command.predecessor===null)throw Error('Target not admitted');
- const v=command.values;if(!v||Object.getPrototypeOf(v)!==Object.prototype||!Object.keys(v).length||Object.keys(v).some(k=>!['name','retail'].includes(k)))throw Error('Unsupported modern product effect');
+ if(command?.version!=='core.remote.v7'||command.environment!=='test'||hash(command)!==digest||!exact(target,['verified','digest','tenant','target','predecessor','providerId','familyId','standalone','priceBasis'])||target.verified!==true||target.digest!==digest||target.tenant!==command.tenant||!same(target.target,command.target)||target.predecessor!==command.predecessor||typeof target.standalone!=='boolean'||!id(command.target.productId))throw Error('Target not admitted');
+ const v=command.values;if(!v||Object.getPrototypeOf(v)!==Object.prototype||!Object.keys(v).length||Object.keys(v).some(k=>!['name','sku','retail'].includes(k)))throw Error('Unsupported modern product effect');
+ if(command.predecessor===null){
+  if(target.providerId!==null||target.familyId!==null||target.standalone!==true||command.target.variantId!==null||!text(v.name)||!text(v.sku)||!money(v.retail)||!['excluding_tax','including_tax'].includes(target.priceBasis))throw Error('Complete standard product create required');
+  return {method:'POST',path:'/api/2026-10/product_families',body:{classification:'STANDARD',name:v.name,products:[{codes:[{type:'CUSTOM',code:v.sku}],prices:{['price_'+target.priceBasis]:v.retail}}]}};
+ }
+ if(!uuid(target.providerId)||!uuid(target.familyId)||Object.hasOwn(v,'sku'))throw Error('Existing product mapping or reviewed code replacement required');
  if(Object.hasOwn(v,'name')){
   if(!target.standalone||command.target.variantId!==null||Object.keys(v).length!==1||!text(v.name))throw Error('Separate family effect required');
   return {method:'PATCH',path:'/api/2026-10/product_families/'+target.familyId,body:{name:v.name},ackId:target.familyId};
@@ -57,9 +62,14 @@ export function createCatalogVendorCallbacks({enabled=false,environment='test',a
    const response=await transport.request(plan.path,{method:plan.method,body:plan.body,correlationId:eventId});
    // Acknowledgement is NOT readback or causal proof. Store only exact ID and
    // command correlation through the reviewed durable receipt writer.
-   const providerId=response?.data?.id??response?.id;
+   let providerId=response?.data?.id??response?.id;
+   if(apiVersion==='2026-10'&&plan.method==='POST'){
+    const data=response?.data;
+    if(!uuid(data?.product_family_id)||!Array.isArray(data.product_ids)||data.product_ids.length!==1||!uuid(data.product_ids[0]))throw Error('Uncertain family creation acknowledgement');
+    providerId=data.product_ids[0];
+   }
    if(!uuid(providerId)||plan.method==='PUT'&&providerId!==target.providerId||plan.method==='PATCH'&&providerId!==plan.ackId)throw Error('Uncertain acknowledgement');
-   if(await recordAcknowledgement({...q,providerId:apiVersion==='2026-10'?target.providerId:providerId,planDigest:hash(plan)})!==true)throw Error('Acknowledgement not durably recorded');
+   if(await recordAcknowledgement({...q,providerId:apiVersion==='2026-10'&&plan.method==='PATCH'?target.providerId:providerId,planDigest:hash(plan)})!==true)throw Error('Acknowledgement not durably recorded');
   },
   async observe({command,digest,eventId}){
    try{
@@ -75,7 +85,7 @@ export function createCatalogVendorCallbacks({enabled=false,environment='test',a
     if(apiVersion==='2026-10'&&Object.hasOwn(command.values,'name')){
      if(!uuid(row.family_id))return null;
      family=await readTransport.request('/api/2026-10/products/'+target.providerId+'/family',{correlationId:eventId});
-     if((family?.data??family)?.id!==row.family_id)return null;
+     if((family?.data??family)?.id!==row.family_id||(family?.data??family)?.name!==command.values.name)return null;
     }
     const proof=await verifyObservation({...q,target:copy(target),raw:copy(raw),...(family===undefined?{}:{family:copy(family)})});
     if(!proof||proof.complete!==true||proof.eventId!==eventId||proof.digest!==digest||proof.predecessor!==command.predecessor||!text(proof.revision)||proof.revision===command.predecessor||!same(proof.target,command.target)||!same(proof.values,command.values))return null;
