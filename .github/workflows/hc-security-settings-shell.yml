@@ -5,6 +5,7 @@ on:
     paths:
       - 'shared-web/**'
       - 'tests/hc-security-settings-shell.test.mjs'
+      - 'tests/hc-security-settings-client.test.mjs'
       - '.github/workflows/hc-security-settings-shell.yml'
 permissions:
   contents: read
@@ -19,7 +20,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
-      - run: node --test tests/hc-security-settings-shell.test.mjs tests/hc-shared-tool-shell.test.mjs shared-web/tool-session-client.test.mjs
+      - run: node --test tests/hc-security-settings-client.test.mjs tests/hc-security-settings-shell.test.mjs tests/hc-shared-tool-shell.test.mjs shared-web/tool-session-client.test.mjs
       - name: Generate exact reviewed successor mount manifest
         run: |
           node --input-type=module <<'NODE'
