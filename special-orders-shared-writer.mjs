@@ -4,7 +4,7 @@ const key=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{8,150}$/.test(v);
 const exact=(o,keys)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const deny=()=>({state:'undisclosed',retryAllowed:false});
 const unknown=()=>({state:'unknown',retryAllowed:false});
-const domains=Object.freeze({productCreate:'catalog',customerCreate:'customerSales',customerEdit:'customerSales',orderCreate:'customerSales',orderEdit:'customerSales',orderCancel:'customerSales',preorderAllocate:'customerSales',fulfillment:'customerSales'});
+const domains=Object.freeze({productCreate:'catalog',productEdit:'catalog',customerCreate:'customerSales',customerEdit:'customerSales',orderCreate:'customerSales',orderEdit:'customerSales',orderCancel:'customerSales',preorderAllocate:'customerSales',fulfillment:'customerSales'});
 // readAdmittedStage is an existing owner's immutable intent reader, NOT a
 // caller-supplied classification. Shared writer still checks actual grants/effects.
 export function createOrdersSharedWriterConsumer({writer,readAdmittedStage,confirmCurrent}={}){
