@@ -152,5 +152,14 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
  bind(el.addItemButton,'click',()=>{try{draft.addItem(Number(el.orderQty.value),el.newNotes.value,typeSelect?(typeSelect.value==='PREORDER'?'INDIVIDUAL_PREORDER':'SPECIAL_ORDER'):undefined);el.orderQty.value='1';el.newNotes.value='';el.newProductResults.replaceChildren();render();message('Item staged.')}catch(e){message(e.message)}});
  clear();message('Shared lookup ready; persistent order saving is not commissioned.');
  function dispose(){if(disposed)return;clear();disposed=true;for(const [n,t,f] of listeners)n.removeEventListener(t,f);for(const c of controls)c.disabled=true;}
- return Object.freeze({clear,dispose});
+ // The operational review panel consumes exact selected identities, not
+ // the display labels or browser-supplied local database IDs.
+ function getEntryDraft(){
+  if(disposed)throw Error('Order access ended.');
+  const s=draft.state();
+  if(!s.customer||!s.items.length)throw Error('Select a customer and add at least one item.');
+  return {customerId:s.customer.customerId,notes:el.orderNotes.value,items:s.items.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity,notes:i.notes,orderKind:i.orderKind??'SPECIAL_ORDER'}))};
+ }
+ function getSelectedProduct(){if(disposed)return null;return draft.state().product;}
+ return Object.freeze({clear,dispose,getEntryDraft,getSelectedProduct});
 }
