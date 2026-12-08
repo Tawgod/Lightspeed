@@ -1,13 +1,13 @@
 name: Core alpha native focused
 on:
   pull_request:
-    branches: [test/hc-foundation-combined-v10-20261125]
+    branches: [test/hc-foundation-combined-v10-20261125, feature/core-january-read-provider-20261127]
     paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js','services/lightspeed/alphaReadReceipt.js','tests/alpha-catalog-lifecycle.test.mjs','tests/alpha-special-orders-owner.test.mjs','tests/alpha-special-orders-scope.test.mjs','tests/alpha-reference-receipt.test.mjs','services/lightspeed/alphaPrivateHost.mjs','tests/alpha-private-host.test.mjs','services/lightspeed/alphaReleaseScope.mjs','tests/alpha-release-scope.test.mjs','services/lightspeed/alphaHostedProductReads.mjs']
 permissions:
   contents: read
 jobs:
   native:
-    if: github.head_ref == 'feature/core-january-read-provider-20261127' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'feature/core-january-read-provider-20261127' || github.head_ref == 'feature/production-czar-core-link-20261208') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -108,3 +108,27 @@ jobs:
       - name: Focused private host and reference release
         run: node --test tests/alpha-private-host.test.mjs tests/alpha-release-scope.test.mjs tests/core-legacy-read-compat.test.mjs
 
+
+  reciprocal-link:
+    if: github.head_ref == 'feature/production-czar-core-link-20261208' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 1275fa2d4b9e7d824acb773cccd8549da092d860
+          path: .catalog-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: be7a58bf43b71ac8ff7184f2ad4dbe5fc5b3b97b
+          path: .secure-link-source
+          persist-credentials: false
+      - run: node --test tests/hc-core-product-link.test.mjs
