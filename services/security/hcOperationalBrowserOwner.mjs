@@ -26,9 +26,9 @@ export function createHcOperationalBrowserOwner({environment,admission,createAdm
  async function dispatch(call){
   if(call.caller!==cfg.caller||call.owner!==cfg.owner||call.operation!==hcOperationsProfile.operation)return reply(403,'DENIED');
   const x=call.body,t=now();
-  if(!exact(x,fields)||!Number.isSafeInteger(x.deadline)||x.deadline<=t||x.deadline>t+7000||!['',origin].includes(x.origin)||x.method==='POST'&&x.origin!==origin||x.fetchSite!=='same-origin'||x.action!=='1'||typeof x.body!=='string'||Buffer.byteLength(x.body)>32768||typeof x.sessionToken!=='string'||typeof x.deviceToken!=='string'||x.sessionToken!==''&&!tokenOk(x.sessionToken)||x.deviceToken!==''&&!tokenOk(x.deviceToken)||x.method==='GET'&&(x.body!==''||x.contentType!=='')||x.method==='POST'&&x.contentType!=='application/json')return reply(403,'DENIED');
+  if(!exact(x,fields)||!Number.isSafeInteger(x.deadline)||x.deadline<=t||x.deadline>t+7000||!['',origin].includes(x.origin)||x.method==='POST'&&x.origin!==origin||x.fetchSite!=='same-origin'||!['','1'].includes(x.action)||typeof x.body!=='string'||Buffer.byteLength(x.body)>32768||typeof x.sessionToken!=='string'||typeof x.deviceToken!=='string'||x.sessionToken!==''&&!tokenOk(x.sessionToken)||x.deviceToken!==''&&!tokenOk(x.deviceToken)||x.method==='GET'&&(x.body!==''||x.contentType!=='')||x.method==='POST'&&x.contentType!=='application/json')return reply(403,'DENIED');
   const route=classifyHcOperation(x.path,x.query,x.method);
-  if(!route)return reply(403,'DENIED');
+  if(!route||route.kind!=='domain'&&x.action!=='1')return reply(403,'DENIED');
   const fingerprint=x.deviceToken?sha(x.deviceToken):null;
   const readDevice=async()=>{
    if(!fingerprint)return null;
