@@ -2,9 +2,9 @@ import {mountSpecialOrdersAlpha} from './special-orders-alpha-ui.mjs';
 import {createOrdersEntryFlow} from './orders-entry-flow.mjs';
 // Host uses the existing admitted Orders body and shared session. Capability
 // flags describe released UI ports only, never a server-side permission grant.
-export function mountOperationalOrderEntry({root,scopeRevision,dispatch,writeDispatch,newRequestId,subscribeInvalidation,capabilities=[],readSelectedProductEvidence,notify=()=>{}}={}){
+export function mountOperationalOrderEntry({root,scopeRevision,learnRevisionFromRead=false,dispatch,writeDispatch,newRequestId,subscribeInvalidation,capabilities=[],readSelectedProductEvidence,notify=()=>{}}={}){
  if(!Array.isArray(capabilities)||new Set(capabilities).size!==capabilities.length||capabilities.some(x=>!['orderCreate','productCreate','productEdit'].includes(x))||typeof subscribeInvalidation!=='function'||capabilities.length&&(![writeDispatch,newRequestId].every(f=>typeof f==='function'))||capabilities.includes('productEdit')&&typeof readSelectedProductEvidence!=='function')throw TypeError('Exact released Orders entry ports required');
- const intake=mountSpecialOrdersAlpha({root,scopeRevision,dispatch,notify,allowIndividualPreorderDraft:true});
+ const intake=mountSpecialOrdersAlpha({root,scopeRevision,learnRevisionFromRead,dispatch,notify,allowIndividualPreorderDraft:true});
  let closed=false,unsubscribe,flow,selectedEdit=null,reading=false,handledVerified=null;
  const dispose=()=>{if(closed)return;closed=true;flow?.dispose();intake.dispose();root.replaceChildren();if(typeof unsubscribe==='function')unsubscribe()};
  try{
@@ -66,7 +66,7 @@ export function mountOperationalOrderEntry({root,scopeRevision,dispatch,writeDis
    try{
     const e=await readSelectedProductEvidence({productId:s.productId,variantId:s.variantId});
     if(closed)return;
-    if(e?.verified!==true||e.revision!==scopeRevision||e.productId!==s.productId||e.variantId!==s.variantId||typeof e.expectedVersion!=='string'||!e.expectedVersion)throw Error('Current product revision unavailable.');
+    if(e?.verified!==true||e.revision!==intake.getScopeRevision()||e.productId!==s.productId||e.variantId!==s.variantId||typeof e.expectedVersion!=='string'||!e.expectedVersion)throw Error('Current product revision unavailable.');
     selectedEdit=e;
    }finally{reading=false;if(!closed)render(flow.state())}
    if(!closed)await flow.review('productEdit',productEditDraft());
