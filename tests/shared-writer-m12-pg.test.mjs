@@ -342,3 +342,38 @@ test('October customer update uses exact customer ID and preserves required name
  assert.deepEqual(await vendor.observe(q),{eventId,revision:'v2'});assert.equal(row.do_not_email,true);row.email='different@example.invalid';assert.equal(await vendor.observe(q),null);
  const prohibited={...command,values:{on_account_limit:500}};assert.throws(()=>planCustomerVendorWrite({command:prohibited,digest:hash(prohibited),before:row}));
 });
+
+import {createCoreCatalogWriteDomainRoute} from '../services/lightspeed/coreProductDomainRoute.mjs';
+test('modern 2026-10 price write through current Security, M8, durable PG and exact readback',()=>withOperationalLedger(async f=>{
+ const started=Date.now(),clock=()=>now+(Date.now()-started),requestContext={},scope={tenant,environment:'test',site:'store-fixture',device:'desk',audience:'tools',generation:'g1'};
+ const records=new Map(),events=new Map();let sends=0,gets=0,pins=0,loads=0,admitted=true,allowPrice=true;
+ const row={id:P1,name:'Kit',sku:'0007',prices:{price_excluding_tax:'10.00'},version:'v1'};
+ const req=request(target(),{retail:'12.50'},a),e=evidence(update.snapshot),d=deriveOperationalCatalogIntentM12({tenant,actor,request:req,evidence:e});
+ const original={request:req,evidence:e,actor,approval:{reference:'review-fixture',executionDigest:hash(d.execution),reviewerId:'91002',expiresAt:2100000}};
+ const port=createOperationalPostgresCatalogOriginals({pool:f.pool,schema:f.schema,tenant,clock,deriveIntent:deriveOperationalCatalogIntentM12,authorize:q=>q.actor.id===actor.id});
+ assert.equal((await port.stage({context,actor,original})).state,'verified');
+ const operations=[...new Set([...d.facts.executionEffects,...d.facts.readEffects,...d.facts.inspectEffects].map(x=>x.operation))];
+ const policy={revision:'v1',tools:['products'],operations,policy:{toolPolicies:{products:{operations,policy:{}}}}};
+ const session=createHcInstoreSession({enabled:true,identity:{verifyPin:()=>{pins++;return {status:'VERIFIED',employee:{id:actor.id,active:true,employeeNumber:null}}},checkActive:()=>{throw Error('routine identity forbidden')}},store:{insert:r=>{records.set(r.key,structuredClone(r));return true},get:k=>structuredClone(records.get(k)??null),revoke:()=>true,touch:()=>false},verifyContext:()=>admitted?scope:null,admitLogin:()=>true,now:clock,requestMaxMs:5000,continuousSession:{readState:()=>({employeeId:actor.id,status:'ACTIVE',employmentGeneration:'e1',permissionRevision:'v1'}),loadPermissions:()=>{loads++;return policy}}});
+ const login=await session.login(requestContext,{employeeId:actor.id,pin:'1234'});assert.equal(login.status,'AUTHENTICATED');
+ const route=createCoreCatalogWriteDomainRoute({createWriter:({session,resolveTool})=>createAuthorizedCatalogWriter({enabled:true,tenant,session,resolveTool,bindHcSharedWriterAuthority,deriveIntent:deriveOperationalCatalogIntentM12,createCatalogAdapter:createOperationalCatalogDomainAdapterM12,createCatalogRestorationReaderM12,readOriginal:port.readOriginal,readFresh:()=>evidence(existing(target(),{name:row.name,sku:row.sku,retail:row.prices.price_excluding_tax},row.version)),readReviewedUsage:()=>({usage:'individual',batchId:null,originalRequestId:null}),readBatch:()=>null,verifyEvidence:()=>true,readGrant:(q,p)=>({...q,revision:p.revision,allowed:allowPrice||q.effect?.operation!=='catalog.product.price.modify',restricted:false}),confirmProviderBinding:()=>true,store:f.store,clock,vendor:{apiVersion:'2026-10',securityContract:hcSharedWriterDecisionContract,
+ connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
+  assert.equal(new URL(url).pathname,'/api/2026-10/products/'+P1);
+  if(o.method==='GET'){gets++;return new Response(JSON.stringify({data:row}))}
+  sends++;assert.equal(o.method,'PATCH');const body=JSON.parse(o.body),prior=row.version;assert.deepEqual(body,{prices:{price_excluding_tax:'12.50'}});row.prices={...row.prices,...body.prices};row.version='vendor-rev-1';
+  events.set(o.headers['X-Request-ID'],{prior,after:structuredClone(row)});return new Response(JSON.stringify({data:{id:P1}}));
+ }},
+ readDispatchTarget:({command,digest})=>({verified:true,digest,tenant,target:command.target,predecessor:command.predecessor,providerId:P1,familyId:P2,standalone:true,priceBasis:'excluding_tax'}),
+ readInspectionTarget:({command,digest,eventId})=>events.has(eventId)?{verified:true,digest,eventId,tenant,target:command.target,providerId:P1}:null,
+ verifyObservation:({command,digest,eventId,target:binding,raw})=>{const event=events.get(eventId);if(!event||hash(event.after)!==hash(raw.data)||event.prior!==command.predecessor||raw.data.id!==binding.providerId||raw.data.prices.price_excluding_tax!=='12.50')return null;return {complete:true,eventId,digest,predecessor:event.prior,revision:raw.data.version,target:command.target,values:{retail:'12.50'}}}
+ }})});
+ const input={mode:'execute',requestId:a,batchId:null,originalRequestId:null},routeContext={session,request:requestContext,token:login.token,resolveTool:()=> 'products'};
+ const call=()=>route.run({...routeContext,input});
+ assert.equal((await route.run({...routeContext,input:{...input,values:{retail:'0.01'}}})).state,'undisclosed');
+ assert.equal((await route.run({...routeContext,resolveTool:()=> 'scanner',input})).state,'undisclosed');
+ assert.equal(sends,0);
+ allowPrice=false;assert.equal((await call()).state,'undisclosed');assert.equal(sends,0);assert.equal((await f.counts()).commands,0);
+ allowPrice=true;const result=await call();assert.equal(result.state,'verified',JSON.stringify(result));assert.equal(sends,1);assert.equal(gets,1);
+ const durable=(await f.pool.query('SELECT * FROM '+f.schema+'.commands WHERE key=$1',[a])).rows[0];assert.equal(durable.state,'verified');assert.notEqual(durable.digest,hash(d.execution));assert.equal(durable.acknowledgement.executionDigest,hash(d.execution));assert.equal(durable.acknowledgement.providerId,P1);
+ assert.equal((await call()).state,'verified');assert.equal(sends,1);assert.equal(gets,1);admitted=false;assert.equal((await call()).state,'undisclosed');assert.equal(sends,1);assert.equal(pins,1);assert.equal(loads,1);
+}));
