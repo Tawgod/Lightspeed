@@ -27,6 +27,11 @@
       if (!distinct(e.data,'customerId')) fail('INVALID_SHARED_RESPONSE');
       return {revision:e.revision,observedAt:e.observedAt,complete:e.complete,customers:e.data.map(customer).sort((a,b)=>a.displayName.localeCompare(b.displayName)||a.customerId.localeCompare(b.customerId)),requiresSelection:true,executionEnabled:false};
     },
+    async customerDetail(customerId,isCurrent) {
+      exact(customerId);const e=await read('/customers/'+customerId,isCurrent);
+      if(e.data?.customerId!==customerId)fail('IDENTITY_MISMATCH');
+      return {customer:customer(e.data),revision:e.revision,observedAt:e.observedAt,complete:e.complete,orders:[],executionEnabled:false};
+    },
     async customerOrders(customerId, isCurrent) {
       exact(customerId);
       const c=await read('/customers/'+customerId, isCurrent);
@@ -40,25 +45,25 @@
       const candidates=orders.filter(x=>![x.state,x.status].some(v=>['closed','voided','completed','cancelled','canceled','return'].includes(String(v).toLowerCase())));
       return {customer:customer(c.data),revision:e.revision,observedAt:e.observedAt,complete:c.complete&&e.complete,orders:candidates,executionEnabled:false};
     },
-    async orderDetail(customerId,saleId,expectedRevision,isCurrent) {
+    async orderDetail(customerId,saleId,expectedRevision,isCurrent,includeFulfillments=true) {
       exact(customerId);exact(saleId);
       if(typeof expectedRevision!=='string'||!expectedRevision.trim())fail('REVISION_REQUIRED');
       const s=await read('/sales/'+saleId, isCurrent);
       if(s.revision!==expectedRevision)fail('REVISION_CHANGED');
       if(s.data?.saleId!==saleId||s.data?.customerId!==customerId||!source(s.data)||!distinct(s.data.lines,'lineId'))fail('IDENTITY_MISMATCH');
-      const f=await read('/sales/'+saleId+'/fulfillments', isCurrent);
-      if(f.revision!==expectedRevision)fail('REVISION_CHANGED');
-      if(!distinct(f.data,'fulfillmentId')||f.data.some(x=>x.saleId!==saleId||!source(x)))fail('IDENTITY_MISMATCH');
+      const f=includeFulfillments===true?await read('/sales/'+saleId+'/fulfillments',isCurrent):null;
+      if(f&&f.revision!==expectedRevision)fail('REVISION_CHANGED');
+      if(f&&(!distinct(f.data,'fulfillmentId')||f.data.some(x=>x.saleId!==saleId||!source(x))))fail('IDENTITY_MISMATCH');
       const lines=s.data.lines.map(x=>{
         if(!id(x.productId)||!(x.variantId===null||id(x.variantId))||!(x.quantity===null||decimal(x.quantity)))fail('INVALID_SHARED_RESPONSE');
         return {lineId:x.lineId,productId:x.productId,variantId:x.variantId,quantity:x.quantity,unit:typeof x.unit==='string'?x.unit:null,fulfilled:null,outstanding:null,quantityStatus:'unknown'};
       });
-      return {saleId,customerId,revision:s.revision,sourceRevision:s.data.sourceRevision,observedAt:s.data.observedAt,complete:s.complete&&f.complete,lines,fulfillmentCount:f.data.length,eligibility:'unverified',executionEnabled:false};
+      return {saleId,customerId,revision:s.revision,sourceRevision:s.data.sourceRevision,observedAt:s.data.observedAt,complete:s.complete&&f?.complete===true,lines,fulfillmentCount:f?f.data.length:null,eligibility:'unverified',executionEnabled:false};
     },
-    async customerCredit(customerId,expectedRevision) {
+    async customerCredit(customerId,expectedRevision,isCurrent) {
       exact(customerId);
       if(typeof expectedRevision!=='string'||!expectedRevision.trim())fail('REVISION_REQUIRED');
-      const e=await read('/customers/'+customerId+'/credit'), x=e.data;
+      const e=await read('/customers/'+customerId+'/credit',isCurrent), x=e.data;
       if(e.revision!==expectedRevision)fail('REVISION_CHANGED');
       if(x?.customerId!==customerId||!source(x))fail('IDENTITY_MISMATCH');
       const b=x.balance;
@@ -69,9 +74,13 @@
     }
   });
 }
-function mountSplitSharedReview({root,get,disconnected=false}={}) {
+function mountSplitSharedReview({root,get,disconnected=false,releasedReads}={}) {
   if(!root?.ownerDocument||typeof root.replaceChildren!=='function')throw new TypeError('Review root required.');
   if(typeof disconnected!=='boolean'||(disconnected&&get!==undefined))throw new TypeError('Disconnected review cannot receive a data adapter.');
+  const operations=['customer.search','customer.read','sale.search','sale.read','fulfillment.read','customer.credit'];
+  if(releasedReads!==undefined&&(!Array.isArray(releasedReads)||releasedReads.some(op=>!operations.includes(op))||new Set(releasedReads).size!==releasedReads.length))throw new TypeError('Exact released Split read operations required.');
+  const available=new Set(disconnected?[]:releasedReads??operations);
+  if(!disconnected&&(!available.has('customer.search')||available.has('sale.search')&&!available.has('customer.read')||available.has('sale.read')&&!available.has('sale.search')||available.has('fulfillment.read')&&!available.has('sale.read')||available.has('customer.credit')&&!available.has('customer.read')))throw new TypeError('Split read release dependencies are incomplete.');
   const consumer=disconnected?null:createSplitSharedReadConsumer({get});
   const doc=root.ownerDocument;
   const node=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
@@ -166,7 +175,7 @@ function mountSplitSharedReview({root,get,disconnected=false}={}) {
     }
   };
   async function discoverSuggestions(){
-    if(destroyed||!searchResult||suggestionBusy)return;
+    if(destroyed||!available.has('sale.search')||!searchResult||suggestionBusy)return;
     const snapshot=searchResult, run=++suggestionRun;
     const current=()=>!destroyed&&run===suggestionRun&&searchResult===snapshot;
     suggested=[];suggestionBusy=true;discover.disabled=true;renderSuggestions();
@@ -208,8 +217,8 @@ function mountSplitSharedReview({root,get,disconnected=false}={}) {
       const r=await consumer.searchCustomers(value);
       if(!active(seq))return;
       searchResult=r;
-      discover.disabled=!r.customers.length;
-      suggestionStatus.textContent=r.customers.length?'Find suggested combinations for these search matches.':'No returned customers to review.';
+      discover.disabled=!available.has('sale.search')||!r.customers.length;
+      suggestionStatus.textContent=!available.has('sale.search')?'Order search is not released.':r.customers.length?'Find suggested combinations for these search matches.':'No returned customers to review.';
       for(const c of r.customers)option(customer,c.customerId,c.displayName+' — '+c.customerId);
       customer.disabled=!r.customers.length;
       status.textContent=r.customers.length?(r.complete?'Select the exact customer.':'Incomplete customer search; more matches may exist. Select only an exact customer.'):(r.complete?'No matching customers.':'Incomplete search; no matches returned.');
@@ -217,23 +226,25 @@ function mountSplitSharedReview({root,get,disconnected=false}={}) {
   }
   async function selectCustomer(id){
     if(destroyed)return;
-    if(suggestionBusy){++suggestionRun;suggestionBusy=false;suggested=[];renderSuggestions();discover.disabled=!searchResult?.customers.length;suggestionStatus.textContent='Suggestion review interrupted. Run again if needed.';}
+    if(suggestionBusy){++suggestionRun;suggestionBusy=false;suggested=[];renderSuggestions();discover.disabled=!available.has('sale.search')||!searchResult?.customers.length;suggestionStatus.textContent='Suggestion review interrupted. Run again if needed.';}
     const seq=++generation;clearOrders();
     const selected=searchResult?.customers.find(c=>c.customerId===id);
     if(!selected){customer.value='';status.textContent='Select the exact customer.';return;}
     customer.value=id;selectedCustomer=id;customerLabel.textContent=selected.displayName;
-    status.textContent='Loading orders…';
+    if(!available.has('customer.read')){status.textContent='Exact customer selected. Customer details and orders are not released.';return;}
+    status.textContent=available.has('sale.search')?'Loading orders…':'Loading customer…';
     try{
-      const r=await consumer.customerOrders(id,()=>active(seq));
+      const r=available.has('sale.search')?await consumer.customerOrders(id,()=>active(seq)):await consumer.customerDetail(id,()=>active(seq));
       if(!active(seq))return;
       if(r.revision!==searchResult.revision)throw Object.assign(new Error('REVISION_CHANGED'),{code:'REVISION_CHANGED'});
       orderResult=r;
       customerLabel.textContent=r.customer.displayName;
       for(const o of r.orders)option(sale,o.saleId,(o.invoiceNumber??o.saleId)+' — '+(o.state??o.status??'Status unavailable'));
-      status.textContent=r.orders.length?(r.complete?'Select an order for review. Eligibility not verified.':'Order list incomplete; eligibility not verified.'):(r.complete?'No candidate orders returned.':'Incomplete order list; no candidates returned.');
+      status.textContent=!available.has('sale.search')?'Customer reviewed. Order search is not released.':r.orders.length?(r.complete?(available.has('sale.read')?'Select an order for review. Eligibility not verified.':'Order list available; line details are not released.'):'Order list incomplete; eligibility not verified.'):(r.complete?'No candidate orders returned.':'Incomplete order list; no candidates returned.');
+      if(available.has('customer.credit')){
       credit.textContent='Customer credit: loading…';
       try{
-        const c=await consumer.customerCredit(id,r.revision);
+        const c=await consumer.customerCredit(id,r.revision,()=>active(seq));
         if(!active(seq))return;
         credit.textContent=c.status==='VERIFIED'?'Customer credit: '+c.amount+' '+c.currency:'Customer credit: '+(c.status==='UNAVAILABLE'?'unavailable':'unknown');
       }catch(e){
@@ -241,18 +252,19 @@ function mountSplitSharedReview({root,get,disconnected=false}={}) {
         if(isAccessFailure(e)){invalidate(e);return;}
         credit.textContent='Customer credit: unavailable';
       }
-      sale.disabled=!r.orders.length;
-      showCombine(r);
+      }else credit.textContent='Customer credit: not released';
+      sale.disabled=!available.has('sale.read')||!r.orders.length;
+      if(available.has('sale.search'))showCombine(r);
     }catch(e){if(active(seq))invalidate(e);}
   }
   async function selectOrder(id){
     if(destroyed)return;
     const seq=++generation;lines.replaceChildren();
     const r=orderResult, customerId=selectedCustomer;
-    if(!r||!customerId||sale.disabled||!r.orders.some(o=>o.saleId===id)){sale.value='';status.textContent='Select an order for review.';return;}
+    if(!available.has('sale.read')||!r||!customerId||sale.disabled||!r.orders.some(o=>o.saleId===id)){sale.value='';status.textContent='Select an order for review.';return;}
     sale.value=id;status.textContent='Loading order lines…';
     try{
-      const detail=await consumer.orderDetail(customerId,id,r.revision,()=>active(seq));
+      const detail=await consumer.orderDetail(customerId,id,r.revision,()=>active(seq),available.has('fulfillment.read'));
       if(!active(seq))return;
       const table=node('table'),head=node('thead'),header=node('tr'),body=node('tbody');
       for(const title of ['Product / variant','Line ID','Order quantity','Fulfilled','Outstanding']){const th=node('th',title);th.scope='col';header.append(th);}
