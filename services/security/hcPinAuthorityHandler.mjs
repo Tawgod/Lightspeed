@@ -56,8 +56,9 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
  ]);
  // Composite operation is available only on the authenticated envelope edge;
  // existing raw mTLS dispatcher remains unchanged.
+ let runtime=null;
  if(combined&&ownerLocalBrowser===true&&a.ownerLocalBrowser===true){
-  const runtime=createHcOwnerLocalPinSession({tenant,audience,authority:a,resolveLoginBucket,now,authenticatePin:(pin,s)=>ops.get('authenticatePin')[2](pin,s)});
+  runtime=createHcOwnerLocalPinSession({tenant,audience,authority:a,resolveLoginBucket,now,authenticatePin:(pin,s)=>ops.get('authenticatePin')[2](pin,s)});
   // Web has verified the gateway MAC over the exact body/cookie. The
   // authenticated Web link delegates only the proven fields, not admission.
   // Reserve the same durable gateway nonce and independently recheck enrollment.
@@ -75,7 +76,7 @@ export function createHcPinAuthorityDispatcher({enabled=false,deployment,tenant,
  }
  // Transport admission is independent; callers must use an authenticated,
  // replay-protected receiver. Do not mount this dispatcher as a raw route.
- return Object.freeze({operations:Object.freeze([...ops.keys()]),async dispatch({operation,body}={}){
+ return Object.freeze({operations:Object.freeze([...ops.keys()]),ownerLocalRuntime:runtime,async dispatch({operation,body}={}){
   const e=ops.get(operation);if(!e||!exact(body,['args'])||!Array.isArray(body.args)||body.args.length!==e[0]||!e[1](body.args)||await a.isCurrent()!==true)throw Error('PIN_AUTHORITY_UNAVAILABLE');
   const result=await e[2](...body.args);if(result===undefined||await a.isCurrent()!==true)throw Error('PIN_AUTHORITY_UNAVAILABLE');return result;
  }});
