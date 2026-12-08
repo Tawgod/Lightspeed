@@ -43,7 +43,7 @@ export function mountOperationalOrderEntry({root,scopeRevision,dispatch,writeDis
    status.textContent=messages[s.phase]??'';
    if(s.phase==='VERIFIED'&&handledVerified!==s.requestId){
     handledVerified=s.requestId;
-    const actualOrderId=s.receipt?.orderId;
+    const actualOrderId=s.receipt?.orderId??s.receipt?.id;
     if(s.operation==='orderCreate'){
      intake.clear();
      if(typeof actualOrderId==='string'&&/^[1-9][0-9]{0,18}$/.test(actualOrderId))status.textContent+=' Order '+actualOrderId+'.';
