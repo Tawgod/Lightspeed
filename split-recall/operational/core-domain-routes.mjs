@@ -17,6 +17,7 @@ const specs=Object.freeze({
  'sale.read':{parse:x=>target(x)?'/sales/'+x.id:null},
  'fulfillment.read':{parse:x=>target(x)?'/sales/'+x.id+'/fulfillments':null}
 });
+const routeId=op=>'split-'+op.replaceAll('.','-');
 const unavailable=()=>({status:'UNAVAILABLE'});
 const invalid=()=>({status:'INVALID_INPUT'});
 // Transport must independently admit the exact GET request, current device,
@@ -35,7 +36,7 @@ export function decodeSplitReadRequest({method,path}={}){
  else if((m=/^\/sales\/([A-Za-z0-9_-]{1,100})$/u.exec(suffix))&&m[1]!=='search'){op='sale.read';input={id:m[1]};}
  else return null;
  try{if(specs[op].parse(input)!==suffix)return null;}catch{return null;}
- return Object.freeze({routeId:'split.'+op,operation:op,input:Object.freeze(input)});
+ return Object.freeze({routeId:routeId(op),operation:op,input:Object.freeze(input)});
 }
 // buildCoreRead receives ONLY the request-local facade, exact bound tool
 // resolver and opaque token reader needed by createAlphaProtectedReadHandler.
@@ -43,7 +44,7 @@ export function decodeSplitReadRequest({method,path}={}){
 // retrieval receipt and final disclosure fences remain mandatory owner ports.
 export function createSplitCoreDomainRoutes({releasedOperations,buildCoreRead}={}){
  if(!Array.isArray(releasedOperations)||releasedOperations.length===0||new Set(releasedOperations).size!==releasedOperations.length||releasedOperations.some(op=>!Object.hasOwn(specs,op))||typeof buildCoreRead!=='function')throw TypeError('Exact released Core read operations and owner composition required.');
- return Object.freeze(releasedOperations.map(operation=>Object.freeze({id:'split.'+operation,tool:'split',async run({session,request,token,resolveTool,input}={}){
+ return Object.freeze(releasedOperations.map(operation=>Object.freeze({id:routeId(operation),tool:'split',async run({session,request,token,resolveTool,input}={}){
   let suffix;
   try{suffix=specs[operation].parse(input);}catch{return invalid();}
   if(!suffix||operation==='customer.read'&&input.id==='search'||operation==='sale.read'&&input.id==='search')return invalid();
@@ -54,7 +55,7 @@ export function createSplitCoreDomainRoutes({releasedOperations,buildCoreRead}={
    const handler=await buildCoreRead(Object.freeze({operation,session:boundSession,resolveTool:r=>r===req?resolveTool(request):null,readSessionToken:async r=>r===req?token:null}));
    if(typeof handler!=='function')return unavailable();
    let http=null,body=null,finished=false;
-   const res={writeHead(status){if(http!==null||!Number.isInteger(status))throw Error('Invalid Core response');http=status;return this;},end(value){if(finished||typeof value!=='string'||value.length>262144)throw Error('Invalid Core response');finished=true;body=JSON.parse(value);}};
+   const res={writeHead(status){if(http!==null||!Number.isInteger(status))throw Error('Invalid Core response');http=status;return this;},end(value){if(finished||typeof value!=='string'||Buffer.byteLength(value,'utf8')>262144)throw Error('Invalid Core response');finished=true;body=JSON.parse(value);}};
    await handler(req,res);
    if(!finished||!body||body.version!=='hc.alpha.read/1'||body.readOnly!==true||![200,400,401,403,404,405,409,422,429,502,503].includes(http))return unavailable();
    if(http===200&&(Object.hasOwn(body,'error')||!Object.hasOwn(body,'data')||typeof body.revision!=='string'||typeof body.complete!=='boolean'||typeof body.observedAt!=='string'))return unavailable();
