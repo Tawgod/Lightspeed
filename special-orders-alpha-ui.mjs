@@ -6,8 +6,8 @@ const utc=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).to
 const targetKey=x=>JSON.stringify([x.productId,x.variantId]);
 const rankedFields=Object.freeze(['name','description','supplierDescription','brand','manufacturer','identifier']);
 const errors={401:'Sign in again to continue.',403:'Access denied.',502:'Invalid shared response.',503:'Shared service unavailable.'};
-export function createSpecialOrdersDraft({dispatch,scopeRevision}={}){
- if(typeof dispatch!=='function'||!text(scopeRevision))throw TypeError('Approved shared dispatch and revision required');
+export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFromRead=false}={}){
+ if(typeof dispatch!=='function'||typeof learnRevisionFromRead!=='boolean'||!(text(scopeRevision)||learnRevisionFromRead&&scopeRevision===null))throw TypeError('Approved shared dispatch and revision required');
  let customer=null,product=null,detail=null,customers=[],products=[],items=[],generation=0,customerSeq=0,productSeq=0;
  const copy=x=>JSON.parse(JSON.stringify(x));
  const state=()=>copy({customer,product,detail,customers,products,items});
@@ -16,7 +16,9 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision}={}){
   const r=await dispatch({operation,method:'GET',input});
   if(r?.status!==200)throw Object.assign(Error(errors[r?.status]||'Shared lookup failed.'),{status:r?.status});
   const b=r.body;
-  if(!b||b.revision!==scopeRevision||!utc(b.observedAt)||!['COMPLETE','INCOMPLETE'].includes(b.coverage))throw Error('Invalid shared response.');
+  if(!b||!text(b.revision)||!utc(b.observedAt)||!['COMPLETE','INCOMPLETE'].includes(b.coverage))throw Error('Invalid shared response.');
+  if(scopeRevision===null&&learnRevisionFromRead)scopeRevision=b.revision;
+  if(b.revision!==scopeRevision){clear();throw Object.assign(Error('Order access changed. Sign in again.'),{status:401});}
   return b;
  }
  async function searchCustomer(q){
@@ -98,17 +100,17 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision}={}){
  function updateQuantity(index,quantity){if(!Number.isInteger(index)||!items[index]||!Number.isSafeInteger(quantity)||quantity<1)throw Error('Invalid item quantity.');items[index].quantity=quantity;return state();}
  function removeItem(index){if(!Number.isInteger(index)||!items[index])throw Error('Unknown staged item.');items.splice(index,1);return state();}
  function clearProductSelection(){product=detail=null;products=[];productSeq++;return state();}
- return Object.freeze({state,clear,searchCustomer,chooseCustomer,searchProduct,chooseProduct,loadProductDetail,addItem,updateQuantity,removeItem,clearProductSelection});
+ return Object.freeze({state,clear,searchCustomer,chooseCustomer,searchProduct,chooseProduct,loadProductDetail,addItem,updateQuantity,removeItem,clearProductSelection,getScopeRevision:()=>scopeRevision});
 }
 
 // Reuse existing form controls; all legacy inline handlers inside the isolated
 // form are removed before activation. Host owns page selection and sign-out.
-export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>{},allowIndividualPreorderDraft=false}={}){
+export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>{},allowIndividualPreorderDraft=false,learnRevisionFromRead=false}={}){
  if(!root||typeof root.querySelector!=='function'||typeof root.querySelectorAll!=='function')throw TypeError('Isolated order form required');
  const names=['customerSearch','customerResults','selectedCustomer','newProductSearch','newProductResults','selectedProduct','itemEditor','orderQty','newNotes','stagedItems','orderNotes','customerProfile','customerSummary','alphaFindCustomer','alphaFindProduct','alphaOpenItem','addItemButton','alphaClearOrder','alphaSaveOrder','alphaAddMore','manualItemName','alphaLookupKind','alphaLookupMode','alphaRelationshipId','alphaRelationshipLabel','alphaDetailPanel','alphaProductDetail','alphaProductDetailResult'];
  const el=Object.fromEntries(names.map(n=>[n,root.querySelector('#'+n)]));
  if(names.some(n=>!el[n]))throw Error('Order form contract unavailable');
- const draft=createSpecialOrdersDraft({dispatch,scopeRevision}),doc=root.ownerDocument;
+ const draft=createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFromRead}),doc=root.ownerDocument;
  const typeSelect=allowIndividualPreorderDraft===true?root.querySelector('#newStatus'):null;
  if(allowIndividualPreorderDraft===true&&!typeSelect)throw Error('Order type control missing');
  const legacyQuickAdd=root.querySelector('#legacyQuickAddPanel');if(legacyQuickAdd)legacyQuickAdd.style.display='none';
@@ -163,5 +165,5 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
  }
  function getSelectedProduct(){if(disposed)return null;return draft.state().product;}
  function resetSelectedProduct(){if(disposed)return;renderGeneration++;draft.clearProductSelection();el.newProductSearch.value='';el.newProductResults.replaceChildren();render();}
- return Object.freeze({clear,dispose,getEntryDraft,getSelectedProduct,resetSelectedProduct});
+ return Object.freeze({clear,dispose,getEntryDraft,getSelectedProduct,resetSelectedProduct,getScopeRevision:()=>draft.getScopeRevision()});
 }
