@@ -25,7 +25,7 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFr
   if(items.length)throw Error('Clear the staged order before changing customer.');
   customer=product=detail=null;customers=[];products=[];productSeq++;const g=generation,s=++customerSeq;
   if(!text(q))throw Error('Enter a customer search.');
-  let b;try{b=await read('customerSearch',{q})}catch(e){if(g!==generation||s!==customerSeq)return {status:'STALE'};if(e.status===401)clear();throw e;}
+  let b;try{b=await read('customerSearch',{q})}catch(e){if(e.status===401){clear();throw e;}if(g!==generation||s!==customerSeq)return {status:'STALE'};throw e;}
   if(g!==generation||s!==customerSeq)return {status:'STALE'};
   if(b.coverage!=='COMPLETE')return {status:'INCOMPLETE'};
   if(!Array.isArray(b.value)||b.value.some(x=>!id(x?.customerId)||!text(x.name))||new Set(b.value.map(x=>x.customerId)).size!==b.value.length)throw Error('Invalid customer results.');
@@ -70,13 +70,13 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFr
     if(!partial&&(b.coverage!=='COMPLETE'||['INCOMPLETE','UNAVAILABLE'].includes(v.status)))return {status:'INCOMPLETE'};
     products=v.candidates.filter(x=>x.active===true).map(x=>({productId:x.productId,variantId:x.variantId,name:x.name}));
     return partial?(products.length?{status:'PARTIAL_RESULTS',rows:copy(products)}:{status:'INCOMPLETE'}):{status:products.length?'RESULTS':'NO_MATCH',rows:copy(products)};
-  }catch(e){if(!current())return {status:'STALE'};if(e.status===401)clear();throw e;}
+  }catch(e){if(e.status===401){clear();throw e;}if(!current())return {status:'STALE'};throw e;}
  }
  async function chooseProduct(productId,variantId){
   const row=products.find(x=>x.productId===productId&&x.variantId===variantId);
   if(!customer||!row)throw Error('Choose a product from the current results.');
   product=detail=null;products=[];const g=generation,s=++productSeq;
-  let b;try{b=await read('productSelection',{productId,variantId})}catch(e){if(g!==generation||s!==productSeq)return null;if(e.status===401)clear();throw e;}
+  let b;try{b=await read('productSelection',{productId,variantId})}catch(e){if(e.status===401){clear();throw e;}if(g!==generation||s!==productSeq)return null;throw e;}
   if(g!==generation||s!==productSeq)return null;
   const v=b.value,verified=v?.candidates?.[0];
   if(b.coverage!=='COMPLETE'||v?.complete!==true||!['EXACT_UNIQUE','VERIFIED_SELECTION'].includes(v.status)||!Array.isArray(v.candidates)||v.candidates.length!==1||verified.productId!==productId||verified.variantId!==variantId||verified.active!==true||!text(verified.name))throw Error('Product selection could not be verified. Search again.');
@@ -85,7 +85,7 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFr
  async function loadProductDetail(){
   if(!customer||!product)throw Error('Choose a verified product first.');
   const {productId,variantId}=product,g=generation,s=++productSeq;detail=null;
-  let b;try{b=await read('productDetail',{productId,variantId})}catch(e){if(g!==generation||s!==productSeq)return null;if(e.status===401)clear();throw e;}
+  let b;try{b=await read('productDetail',{productId,variantId})}catch(e){if(e.status===401){clear();throw e;}if(g!==generation||s!==productSeq)return null;throw e;}
   if(g!==generation||s!==productSeq)return null;
   const v=b.value;if(!v||v.productId!==productId||v.variantId!==variantId)throw Error('Invalid product detail.');
   if(b.coverage!=='COMPLETE')return {status:'INCOMPLETE'};
@@ -143,8 +143,8 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
   for(const x of r.rows){const b=make('button',describe(x));b.type='button';b.onclick=async()=>{if(disposed)return;const k=++renderGeneration;box.replaceChildren();try{const pending=choose(x);render();await pending;if(!disposed&&k===renderGeneration)render()}catch(e){if(!disposed&&k===renderGeneration){message(e.message);if(e.status===401)dispose();}}};box.append(b)}
  }
  const bind=(node,type,fn)=>{node.addEventListener(type,fn);listeners.push([node,type,fn]);};const listeners=[];
- const customerSearch=async()=>{const k=++renderGeneration;el.customerResults.replaceChildren();el.newProductResults.replaceChildren();try{const pending=draft.searchCustomer(el.customerSearch.value.trim());render();const r=await pending;if(!disposed&&k===renderGeneration)results(el.customerResults,r,x=>draft.chooseCustomer(x.customerId),x=>x.name+' — '+x.customerId)}catch(e){if(k===renderGeneration){if(e.status===401){message(e.message);dispose();}else message(e.message)}}};
- const productSearch=async()=>{const k=++renderGeneration;el.newProductResults.replaceChildren();try{const pending=draft.searchProduct(el.newProductSearch.value.trim(),el.alphaLookupKind.value,el.alphaRelationshipId.value.trim());render();const r=await pending;if(!disposed&&k===renderGeneration)results(el.newProductResults,r,x=>draft.chooseProduct(x.productId,x.variantId),x=>x.name+' — '+x.productId+(x.variantId===null?'':' / '+x.variantId))}catch(e){if(k===renderGeneration){if(e.status===401){message(e.message);dispose();}else message(e.message)}}};
+ const customerSearch=async()=>{const k=++renderGeneration;el.customerResults.replaceChildren();el.newProductResults.replaceChildren();try{const pending=draft.searchCustomer(el.customerSearch.value.trim());render();const r=await pending;if(!disposed&&k===renderGeneration)results(el.customerResults,r,x=>draft.chooseCustomer(x.customerId),x=>x.name+' — '+x.customerId)}catch(e){if(e.status===401){message(e.message);dispose();}else if(k===renderGeneration)message(e.message)}};
+ const productSearch=async()=>{const k=++renderGeneration;el.newProductResults.replaceChildren();try{const pending=draft.searchProduct(el.newProductSearch.value.trim(),el.alphaLookupKind.value,el.alphaRelationshipId.value.trim());render();const r=await pending;if(!disposed&&k===renderGeneration)results(el.newProductResults,r,x=>draft.chooseProduct(x.productId,x.variantId),x=>x.name+' — '+x.productId+(x.variantId===null?'':' / '+x.variantId))}catch(e){if(e.status===401){message(e.message);dispose();}else if(k===renderGeneration)message(e.message)}};
  const open=()=>{if(!draft.state().customer)return message('Choose a customer first.');el.itemEditor.style.display='block';el.newProductSearch.focus();};
  const clear=()=>{renderGeneration++;draft.clear();for(const n of ['customerSearch','newProductSearch','orderNotes','newNotes'])el[n].value='';el.orderQty.value='1';if(typeSelect)typeSelect.value='OOS';el.alphaLookupKind.value='AUTO';el.alphaRelationshipId.value='';syncMode();el.customerResults.replaceChildren();el.newProductResults.replaceChildren();el.itemEditor.style.display='none';render();};
  bind(el.alphaLookupKind,'change',syncMode);
