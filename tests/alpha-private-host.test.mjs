@@ -158,6 +158,8 @@ test('CR-05 target-only reviewed product port through existing PIN/session, Secu
   ownerChecks++;assert.deepEqual(q.service,service);assert.deepEqual(q.consumerDeployment,deployment);assert.equal(q.operation,'product.read');assert.equal(Object.hasOwn(q,'token'),false);return confirmConnection(q)
  },readConnection:q=>{assert.deepEqual(q.service,service);return openReadConnection(q)}};
  assert.equal(createCoreCanonicalFirstProductReadPorts(),null);
+ const {productApiVersion:removedVersion,...legacyReview}=review;
+ assert.throws(()=>createCoreCanonicalFirstProductReadPorts({...ownerConfig,review:legacyReview}),/Exact canonical service/);
  for(const rejected of [{...ownerConfig,service:{...service,serviceId:'unknown'}},{...ownerConfig,service:{...service,projectId:deployment.projectId}},{...ownerConfig,consumerDeployment:{...deployment,projectId:service.projectId}},{...ownerConfig,environment:'production'}])assert.throws(()=>createCoreCanonicalFirstProductReadPorts(rejected));
  assert.equal(ownerChecks,0);assert.equal(opens,0);
  const ports=createCoreCanonicalFirstProductReadPorts(ownerConfig);
