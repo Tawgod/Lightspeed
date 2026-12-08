@@ -7,7 +7,7 @@ const message=client=>({
  SESSION_REQUIRED:'Shared session ended or unavailable. Return to the dashboard.',
  UNAVAILABLE:'Shared sign-in or business connection unavailable.'
 })[client.getStatus?.()]??'Shared session ended or unavailable.';
-export async function startSplitRecallPage({root,status,client,mount,signOut,back,pageTarget,documentTarget}={}){
+export async function startSplitRecallPage({root,status,client,mount,signOut,back,pageTarget,documentTarget,releasedReads}={}){
  if(!root||!status||typeof mount!=='function'||!client||
  !['check','get','onSessionInvalidated','invalidate','logout'].every(k=>typeof client[k]==='function'))throw TypeError('Approved shared session and Split page required.');
  let active=true,mounted=null,unsubscribe=null,visibilityEpoch=0,hidden=false;
@@ -45,7 +45,7 @@ export async function startSplitRecallPage({root,status,client,mount,signOut,bac
   if(active)unsubscribe=stop;else stop();
   if(active){signOut?.addEventListener('click',logout);pageTarget?.addEventListener('pagehide',leave);documentTarget?.addEventListener('visibilitychange',visibility);}
   if(!active||await client.check()!==true||!active){end();return Object.freeze({destroy:leave,ready:false});}
-  mounted=mount({root,get:client.get,onSessionInvalidated:client.onSessionInvalidated});
+  mounted=mount({root,releasedReads,get:client.get,onSessionInvalidated:client.onSessionInvalidated});
   if(!active){mounted.destroy();return Object.freeze({destroy:leave,ready:false});}
   if(documentTarget?.visibilityState==='hidden'){hidden=true;mounted.clear();}
   else root.hidden=false;
