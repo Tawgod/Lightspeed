@@ -1,10 +1,15 @@
+import { createLegacyLightspeedReadAdapter } from './lightspeed/legacyReadAdapter.js';
+
 const DEFAULT_API_VERSION = '2.0';
 
-export function createLightspeedClient({ domain, token }) {
+export function createLightspeedClient({ domain, token, sharedReadTransport }) {
   if (!domain || !token) {
     throw new Error('Lightspeed configuration is missing.');
   }
 
+  // Trusted server-side opt-in only. Existing consumers retain their exact
+  // default request and mutation behavior until separately migrated.
+  const sharedReads = sharedReadTransport === undefined ? null : createLegacyLightspeedReadAdapter({ transport: sharedReadTransport });
   const baseUrl = `https://${domain}.retail.lightspeed.app`;
 
   async function request(path, options = {}) {
@@ -40,7 +45,7 @@ export function createLightspeedClient({ domain, token }) {
     return data;
   }
 
-  return {
+  const legacy = {
     getSale(saleId) {
       return request(`/api/${DEFAULT_API_VERSION}/sales/${encodeURIComponent(saleId)}`);
     },
@@ -94,4 +99,5 @@ export function createLightspeedClient({ domain, token }) {
       });
     }
   };
+  return sharedReads === null ? legacy : { ...legacy, ...sharedReads };
 }

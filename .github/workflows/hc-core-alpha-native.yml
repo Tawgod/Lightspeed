@@ -1,0 +1,110 @@
+name: Core alpha native focused
+on:
+  pull_request:
+    branches: [test/hc-foundation-combined-v10-20261125]
+    paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js','services/lightspeed/alphaReadReceipt.js','tests/alpha-catalog-lifecycle.test.mjs','tests/alpha-special-orders-owner.test.mjs','tests/alpha-special-orders-scope.test.mjs','tests/alpha-reference-receipt.test.mjs','services/lightspeed/alphaPrivateHost.mjs','tests/alpha-private-host.test.mjs','services/lightspeed/alphaReleaseScope.mjs','tests/alpha-release-scope.test.mjs','services/lightspeed/alphaHostedProductReads.mjs']
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.head_ref == 'feature/core-january-read-provider-20261127' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify exact Core checkout
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git hash-object routes/alphaSharedReads.js services/lightspeed/alphaReadComposition.js tests/alpha-read-composition.test.mjs
+          node --version
+      - uses: actions/checkout@v4
+        with:
+          ref: 1275fa2d4b9e7d824acb773cccd8549da092d860
+          path: .catalog-source
+          persist-credentials: false
+      - name: Verify Catalog exact dependency blobs
+        run: |
+          test "$(git -C .catalog-source rev-parse HEAD)" = 1275fa2d4b9e7d824acb773cccd8549da092d860
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetOnly.mjs)" = e755ee67e72874642806d9695e7904b6701be715
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLookup.js)" = 68fc2766a63abe40ae8426d1f5b8b34e7a1d4757
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaTargetMapping.js)" = 227c24e43441b2fcb760013205b5eed57f7382fb
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryLookup.js)" = 07d5924c49359fdf03f740e9d3ee6c56b4b4c67e
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProductProjection.js)" = d0b10511df045b50248aef4a1919de0eb070781b
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogJanuaryProviderCodes.js)" = 5427ecc02c6b1512041b457c6edb9602f029a601
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaSource.js)" = a5a69ee54dad2c709e1e11177260e9e1658635dd
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaOnDemand.js)" = 76b3add7323ff2981d6e801fe622b5fd09617161
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaAdmission.js)" = 3d7aae2547f3a49329271e116678915450360ea7
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaProofIndex.js)" = 1da64d04c02827bc8d8878c2953fe018703ce1c2
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaManifestPointer.js)" = 39e80d462c09fef8c53bf9cdb4fe3f01aacee830
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaLifecycle.js)" = 0420e8621e63e857af99740b991733c8d0a73ec9
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaRefresh.js)" = ed769b8b7658ddf49bb120ceda3db99762be54b3
+      - uses: actions/checkout@v4
+        with:
+          ref: 15ce3f8823355538ff7fc34986c3951e78ffe1e9
+          path: .security-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6b5f9aeaa9b9a676ec1a426c1718210a02d9e41f
+          path: .timeclock-source
+          persist-credentials: false
+      - name: Verify Security exact dependency blobs
+        run: |
+          test "$(git -C .security-source rev-parse HEAD)" = 15ce3f8823355538ff7fc34986c3951e78ffe1e9
+          test "$(git -C .security-source hash-object services/security/hcInstoreProductAuthority.mjs)" = e4141073322bc08543c4a093169861fea8eceb1b
+          test "$(git -C .security-source hash-object services/security/hcSpecialOrdersSearchScope.mjs)" = bd018cabee46af0ae8bb2d59e580a8b7ec304224
+          test "$(git -C .security-source hash-object services/security/hcInstoreSession.mjs)" = 23ed143524f10d41caee6bd00f4700608aa5fe7e
+          test "$(git -C .security-source hash-object services/security/hcContinuousSessionSqlite.mjs)" = 15eed7ca2c92ba35d490b61e32f92e3b2baa16f4
+          test "$(git -C .security-source hash-object services/security/hcToolPolicySnapshot.mjs)" = ff3557bd9e67ea438812eac469f9cd8fc8501ef0
+          test "$(git -C .security-source hash-object services/security/hcEssentialReadScope.mjs)" = e9cf45a576a1a655ac7daf9468aa897fdb93d22a
+          test "$(git -C .security-source hash-object tests/fixtures/hcPrivateDevelopmentBrowserSession.mjs)" = 4061ece5a53807fb52fa2e7dd8bf53306d617053
+          test "$(git -C .security-source hash-object tests/fixtures/hcTimeclockDevelopmentSession.mjs)" = 8d54ac491d3903d16a5642799f7e6575df81c879
+          test "$(git -C .timeclock-source rev-parse HEAD)" = 6b5f9aeaa9b9a676ec1a426c1718210a02d9e41f
+          test "$(git -C .timeclock-source hash-object timeclock/management/development-pin-fixture.mjs)" = daa6f434b6c71214b234250b3787fbf9c009f484
+          test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaReferenceDomain.js)" = c8cf9841266cbce0e810a1a7791e57aba7985dda
+      - uses: actions/checkout@v4
+        with:
+          ref: 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
+          path: .inventory-source
+          persist-credentials: false
+      - name: Verify exact Inventory dependency
+        run: |
+          test "$(git -C .inventory-source rev-parse HEAD)" = 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
+          test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaProjection.js)" = 182d04482cf074050974a00e9ec24fac7e1b8326
+          test "$(git -C .inventory-source hash-object services/lightspeed/inventoryAlphaEvidenceBinding.js)" = 6911fcf3f983009f12a6e4f48ca2d03bc2ec9d8c
+      - uses: actions/checkout@v4
+        with:
+          ref: 365106e58f8b3c09407b0508608f5360d603425d
+          path: .customer-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 62c156cadc5911f4f73d408afa3125cb343f42f8
+          path: .purchasing-source
+          persist-credentials: false
+      - name: Verify exact Customer and Purchasing source blobs
+        run: |
+          test "$(git -C .customer-source rev-parse HEAD)" = 365106e58f8b3c09407b0508608f5360d603425d
+          test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderEvidence.js)" = 459613d5a6a59fea7e81963aece72eba7ca79ee6
+          test "$(git -C .customer-source hash-object services/lightspeed/januaryOrderObservation.js)" = 1a656fbc0ff9bff7eb59985640ad936b94947ed4
+          test "$(git -C .purchasing-source rev-parse HEAD)" = 62c156cadc5911f4f73d408afa3125cb343f42f8
+          test "$(git -C .purchasing-source hash-object services/lightspeed/purchaseOrderReceiptEvidence.js)" = 68a28f16f641e97f9167dfcce49065e6998ce615
+          test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
+      - name: Verify paired reviewed-reference selector
+        run: test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaReviewedReferences.js)" = fb5cc780a276ccd0ff649dd90f9cdb4dc5d1107f
+      - uses: actions/checkout@v4
+        with:
+          ref: 573c2b977d09d7a0c8bc517433557909c40b30da
+          path: .shared-auth-source
+          persist-credentials: false
+      - name: Verify released shared domain guard
+        run: test "$(git -C .shared-auth-source hash-object services/security/hcSharedToolReadGuard.mjs)" = 1fdf410075f72b444faf9b4eb850a0382c67c30d
+      - name: Focused private host and reference release
+        run: node --test tests/alpha-private-host.test.mjs tests/alpha-release-scope.test.mjs tests/core-legacy-read-compat.test.mjs
+
