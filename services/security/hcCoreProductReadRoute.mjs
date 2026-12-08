@@ -21,7 +21,7 @@ export function createHcCoreProductReadRoute({enabled=false,review,readCurrentRe
  const current=()=>{try{return now()<pin.expiresAt&&equal(readCurrentReview(),pin)}catch{return false}};
  return Object.freeze({id:routeId,tool,async run({session,request,token,resolveTool,input}={}){
   if(!current()||!target(input)||!equal(input,pin.target)||typeof resolveTool!=='function'||resolveTool(request)!==tool)return failure('DENIED');
-  const bound=createHcInstoreProductAuthority({enabled:true,session,requestBound:true,sessionPermissions:true,toolScopedPermissions:true,specialOrdersSearch:true,resolveTool,readScope,readGrant,checkAuthorityFence:q=>current()?checkAuthorityFence(q):'UNAVAILABLE'}).bindRequest(request,token);
+  const bound=createHcInstoreProductAuthority({enabled:true,session,requestBound:true,sessionPermissions:true,toolScopedPermissions:true,specialOrdersSearch:true,resolveTool,readScope,readGrant:async(q,p)=>{const g=await readGrant(q,p);return g&&Array.isArray(g.fields)&&pin.fields.every(f=>g.fields.includes(f))?g:null},checkAuthorityFence:q=>current()?checkAuthorityFence(q):'UNAVAILABLE'}).bindRequest(request,token);
   const fail=()=>failure(bound.getFailure()??'UNAVAILABLE');
   const first=await bound.authorize(request,{operation:op,input,phase:'before',previous:null});if(!first||!equal(first.scope,pin.scope))return fail();
   const q={operation:op,input,previous:first};
