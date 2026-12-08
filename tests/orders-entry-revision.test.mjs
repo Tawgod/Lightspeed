@@ -20,3 +20,13 @@ test('read adapter invalidates shared client on scope revision drift and never r
  const d=createOrdersEntryReadDispatch({client,releasedOperations:['catalog.lookup'],clock:()=>now}),q={operation:'productLookup',method:'GET',input:{value:'0007'}};
  assert.equal((await d(q)).status,200);rev='r2';assert.equal((await d(q)).status,401);assert.equal(status,'UNAVAILABLE');assert.equal((await d(q)).status,401);assert.equal(calls,2);
 });
+
+test('catalog-only lookup, exact selection and detail work without customer; order item cannot be added',async()=>{
+ const calls=[];
+ const d=createSpecialOrdersDraft({scopeRevision:null,learnRevisionFromRead:true,allowCatalogWithoutCustomer:true,dispatch:async q=>{
+  calls.push(q.operation);
+  const value=q.operation==='productDetail'?{productId:'p1',variantId:null,name:'Product',sku:'0007'}:{status:q.operation==='productSelection'?'VERIFIED_SELECTION':'EXACT_UNIQUE',complete:true,candidates:[{productId:'p1',variantId:null,name:'Product',active:true}]};
+  return {status:200,body:{revision:'r1',observedAt,coverage:'COMPLETE',value}};
+ }});
+ await d.searchProduct('0007','SKU');await d.chooseProduct('p1',null);assert.equal((await d.loadProductDetail()).value.sku,'0007');assert.throws(()=>d.addItem(1,'','SPECIAL_ORDER'));assert.equal(d.state().items.length,0);assert.deepEqual(calls,['productLookup','productSelection','productDetail']);
+});
