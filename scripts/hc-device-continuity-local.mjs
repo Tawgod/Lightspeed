@@ -23,7 +23,8 @@ const guard=`DO $$ BEGIN
  OR to_regnamespace('hc_pin_admin') IS NOT NULL
  OR NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='hc_pin_control'
  AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
- AND NOT rolreplication AND NOT rolbypassrls)
+ AND NOT rolreplication AND NOT rolbypassrls
+ AND NOT EXISTS(SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid))
  THEN RAISE EXCEPTION 'CONTINUITY_TARGET_NOT_ELIGIBLE'; END IF;
  END $$;
  SET LOCAL ROLE hc_pin_control;
@@ -66,8 +67,8 @@ function psql(sql){
  test "\${RAILWAY_PROJECT_ID:-}" = '${target.p}' && test "\${RAILWAY_ENVIRONMENT_ID:-}" = '${target.e}' && test "\${RAILWAY_SERVICE_ID:-}" = '${target.s}' || exit 91
  export PGPASSWORD="\${POSTGRES_PASSWORD:?}"
  psql -X -qAt -v ON_ERROR_STOP=1 -U "\${POSTGRES_USER:?}" -d hc_owner_stage_test <<'HC_SQL'
- ${sql}
- HC_SQL
+${sql}
+HC_SQL
 `;
  const r=spawnSync('railway',['ssh','-p',target.p,'-e',target.e,'-s',target.s,'--','sh','-s'],{input,encoding:'utf8',shell:process.platform==='win32',timeout:90000,maxBuffer:1024*1024,windowsHide:true});
  // Remote stdout/stderr must never be relayed (could contain private metadata).
