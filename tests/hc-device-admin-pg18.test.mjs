@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createHcRoleMetadata} from '../services/security/hcRoleMetadata.mjs';
+import {createHcEnrollmentRate} from '../services/security/hcEnrollmentRate.mjs';
+import {createHcAdminBoundary} from '../services/security/hcAdminBoundary.mjs';
 import {createHcRolePolicyPublisher} from '../services/security/hcRolePolicyPublisher.mjs';
 import {createHcDeviceAdmin} from '../services/security/hcDeviceAdmin.mjs';
 import {createHcPinAdmissionPg} from '../services/security/hcPinAdmissionPg.mjs';
@@ -30,12 +33,13 @@ test('device lifecycle operates on existing admission and session tables; isolat
   await dba.query("INSERT INTO hc_pin_admission.devices VALUES($1,$2,'store','Wedge','g1',true,$3)",[tenant,old,now+86400000]);
   const admission=createHcPinAdmissionPg({deployment,pool:ap,verifyConnection:async()=>true});
   let actor='42',method='passkey',allowed=true,ingress=true,rate=true,t=now;
-  const api=createHcDeviceAdmin({enabled:true,deployment,pool:cp,verifyConnection:async()=>true,now:()=>t,authorizeAdmin:async(_c,{operation})=>allowed?{employeeId:actor,binding:'verified-session-binding-42',method,expiresAt:t+60000}:null,verifyEnrollmentIngress:async()=>({unadmitted:ingress,bucket:'verified-ingress'}),reserveEnrollmentRequest:async()=>rate});
+  const api=createHcDeviceAdmin({enabled:true,deployment,pool:cp,verifyConnection:async()=>true,now:()=>t,authorizeAdmin:async(_c,{operation})=>allowed?{employeeId:actor,binding:'verified-session-binding-42',method,expiresAt:t+60000}:null,verifyEnrollmentIngress:async c=>({unadmitted:ingress,bucket:'verified-ingress',...(c?.deviceCookie?{deviceCookie:c.deviceCookie}:{})}),reserveEnrollmentRequest:async()=>rate});
   const ctx={},request=()=>api.requestDevice(ctx,{site:'store',label:'Counter Two'});
   assert.equal((await api.requestDevice(ctx,{site:'bad',label:'X'})).status,'INVALID');
   ingress=false;assert.equal((await request()).status,'DENIED');ingress=true;
   rate=false;assert.equal((await request()).status,'DENIED');rate=true;
   const pending=await request();assert.equal(pending.status,'PENDING');assert.match(pending.deviceCookie,/^[A-Za-z0-9_-]{43}$/);assert.equal(await admission.readEnrollment(sha(pending.deviceCookie)),null);
+  assert.equal((await api.requestStatus({deviceCookie:pending.deviceCookie})).status,'PENDING');
   allowed=false;assert.equal((await api.list(ctx)).status,'DENIED');allowed=true;
   let list=await api.list(ctx);assert.equal(list.devices[0].label,'Wedge');assert.equal(list.pending.length,1);
   assert.doesNotMatch(JSON.stringify(list),/fingerprint|deviceCookie|bindingDigest/);
@@ -50,6 +54,8 @@ test('device lifecycle operates on existing admission and session tables; isolat
   const d=votes[0].device,deviceTarget={site:d.site,device:d.device,generation:d.generation};
   assert.equal((await admission.readEnrollment(sha(pending.deviceCookie))).device,d.device);
   assert.equal((await api.list(ctx)).pending.length,0);
+  assert.equal((await api.requestStatus({deviceCookie:pending.deviceCookie})).status,'APPROVED');
+  assert.equal((await api.changeStatus(ctx,{changeId:change.changeId})).status,'VERIFIED_RECEIPT');
   assert.equal((await api.confirm(ctx,{...change,changeId:randomUUID()})).status,'STALE');
   const rename=intent('rename',deviceTarget,d.revision,'Counter West'),rp=await api.preview(ctx,rename);
   const renamed=await api.confirm(ctx,{previewId:rp.previewId,changeId:randomUUID(),confirmed:true});assert.equal(renamed.status,'COMMITTED');assert.equal(renamed.device.label,'Counter West');
@@ -61,6 +67,7 @@ test('device lifecycle operates on existing admission and session tables; isolat
   const vp=await api.preview(ctx,intent('revoke',deviceTarget,renamed.device.revision));
   const revoked=await api.confirm(ctx,{previewId:vp.previewId,changeId:randomUUID(),confirmed:true});assert.equal(revoked.status,'COMMITTED');assert.equal(revoked.device.active,false);
   assert.equal(await admission.readEnrollment(sha(pending.deviceCookie)),null);
+  assert.equal((await api.requestStatus({deviceCookie:pending.deviceCookie})).status,'EXPIRED');
   assert.equal((await dba.query("SELECT revoked FROM hc_pin_session.sessions WHERE key=$1",['d'.repeat(64)])).rows[0].revoked,true);
   list=await api.list(ctx);const w=list.devices[0];assert.equal(w.label,'Wedge');
   const wp=await api.preview(ctx,intent('revoke',{site:w.site,device:w.device,generation:w.generation},w.revision));
@@ -95,6 +102,55 @@ test('device lifecycle operates on existing admission and session tables; isolat
   assert.equal((await dba.query('SELECT count(*)::int AS n FROM hc_pin_admin.test_role_metadata')).rows[0].n,1);
   assert.equal((await dba.query("SELECT count(*)::int AS n FROM hc_pin_session.state WHERE policy->'tools'=$1::jsonb",['["products"]'])).rows[0].n,2);
   assert.equal((await dba.query("SELECT count(*)::int AS n FROM hc_pin_session.sessions WHERE NOT revoked")).rows[0].n,0);
+  // Durable role registry, exact scope selection and policy publication using
+  // real metadata storage and a deliberately synthetic approved resolver.
+  const auth=async()=>({employeeId:actor,binding:'verified-session-binding-42',method,expiresAt:t+60000});
+  const baseline=randomUUID();
+  const scopeRule={operationId:op,scope:{tenant,environment:'test',location:'store',resourceType:'product',resourceId:'P',field:'name'},kind:'grant',expiresAt:null};
+  const emptyPermissions={tools:[],operations:[],policy:{toolPolicies:{}}};
+  const grantPermissions={tools:['products'],operations:[op],policy:{toolPolicies:{products:{operations:[op],policy:{target:'P'}}}}};
+  let registryRev='fixture-registry-1',omit=false;
+  const resolvePlan=async(c,{before,after,intent})=>{
+   if(after.roles.some(r=>r.rules.some(x=>x.operationId!==op||JSON.stringify(x.scope)!==JSON.stringify(scopeRule.scope)&&x.scope.resourceId!=='P')))return null;
+   const ids=intent.kind==='role.create'?[]:intent.kind==='role.update'||intent.kind==='role.retire'?before.memberships.filter(m=>m.roleId===intent.target).map(m=>m.employeeId):[intent.target];
+   const affected=[];
+   for(const employeeId of omit?[]:ids){
+    const q=(await c.query('SELECT version,generation,policy FROM hc_pin_session.state WHERE tenant=$1 AND employee=$2',[tenant,employeeId])).rows[0];
+    const granted=after.memberships.some(m=>m.employeeId===employeeId&&after.roles.some(r=>r.id===m.roleId&&r.active&&r.rules.length));
+    affected.push({employeeId,expectedVersion:Number(q.version),expectedRevision:q.policy.revision,employmentGeneration:q.generation,permissions:granted?grantPermissions:emptyPermissions});
+   }
+   return {registryRevision:registryRev,affected};
+  };
+  const roleMeta=createHcRoleMetadata({pool:cp,verifyConnection:async()=>true,authorizeAdmin:auth,now:()=>t,resolvePlan});
+  assert.equal((await roleMeta.list(ctx)).status,'UNAVAILABLE'); // never auto-initialize
+  await dba.query('INSERT INTO hc_pin_admin.role_registry VALUES($1,$2,$3)',[tenant,baseline,{roles:[],memberships:[],individual:[]}]);
+  const pub=createHcRolePolicyPublisher({enabled:true,deployment,pool:cp,verifyConnection:async()=>true,authorizeAdmin:auth,now:()=>t,verifyEmployment:async()=>true,loadApprovedPlan:roleMeta.loadApprovedPlan,commitRoleMetadata:roleMeta.commitRoleMetadata});
+  const roleIntent=(kind,target,value,expectedRevision)=>({kind,target,value,expectedRevision,reason:'Synthetic role management'});
+  const save=async pv=>pub.confirm(ctx,{previewId:pv.previewId,changeId:randomUUID(),confirmed:true});
+  const create=await roleMeta.preview(ctx,roleIntent('role.create',null,{label:'Fixture role',rules:[scopeRule]},baseline));assert.equal(create.status,'PREVIEW');
+  registryRev='fixture-registry-2';assert.equal((await save(create)).status,'STALE');registryRev='fixture-registry-1';
+  assert.equal((await save(create)).status,'COMMITTED');
+  let rl=await roleMeta.list(ctx);assert.equal(rl.document.roles.length,1);const roleId=rl.document.roles[0].id;
+  omit=true;assert.equal((await roleMeta.preview(ctx,roleIntent('membership.add','42',roleId,rl.revision))).status,'DENIED');omit=false;
+  const assign=await roleMeta.preview(ctx,roleIntent('membership.add','42',roleId,rl.revision));assert.equal(assign.status,'PREVIEW');
+  const assigned=await save(assign);assert.equal(assigned.status,'COMMITTED');assert.equal(assigned.affected.length,1);
+  assert.equal((await pub.changeStatus(ctx,{changeId:assigned.changeId})).status,'VERIFIED_RECEIPT');
+  rl=await roleMeta.list(ctx);assert.equal(rl.document.memberships.length,1);
+  const retire=await roleMeta.preview(ctx,roleIntent('role.retire',roleId,null,rl.revision));assert.equal(retire.affectedCount,1);assert.equal((await save(retire)).status,'COMMITTED');
+  rl=await roleMeta.list(ctx);assert.equal(rl.document.roles[0].active,false);assert.equal(rl.document.memberships.length,0);
+  assert.deepEqual((await dba.query("SELECT policy->'tools' AS tools FROM hc_pin_session.state WHERE employee='42'")).rows[0].tools,[]);
+  // Global and per-source enrollment limits survive separate adapter instances.
+  const reserve=createHcEnrollmentRate({pool:cp,verifyConnection:async()=>true,now:()=>t});
+  const votes2=await Promise.all(Array.from({length:10},()=>reserve('synthetic-source')));
+  assert.equal(votes2.filter(Boolean).length,6);assert.equal(await reserve('synthetic-source'),false);
+  t+=60000;assert.equal(await reserve('synthetic-source'),true);
+  const boundary=createHcAdminBoundary({enabled:true,deviceAdmin:api,roleMetadata:roleMeta,rolePublisher:pub,admit:async()=>ctx});
+  const req=(path,method='GET',body='')=>({path:'/HobbyCorner/private/security/'+path,method,body,origin:method==='GET'?'':'https://timcorp-projects.com',fetchSite:'same-origin',action:'1',contentType:'application/json'});
+  assert.equal((await boundary.handle(req('devices'))).status,200);
+  assert.equal((await boundary.handle({...req('devices'),fetchSite:'cross-site'})).status,403);
+  assert.equal((await boundary.handle(req('roles?extra=1'))).status,404);
+  const enroll=await boundary.handle(req('device/request','POST',JSON.stringify({site:'home',label:'Synthetic home'})));
+  assert.equal(enroll.status,200);assert.match(enroll.cookie,/^__Secure-hc-device=.*HttpOnly; SameSite=Strict/);assert.doesNotMatch(enroll.body,/deviceCookie/);
   await assert.rejects(cp.query('DELETE FROM hc_pin_admin.role_publications'));
   await assert.rejects(cp.query('DELETE FROM hc_pin_admin.device_audit'));await assert.rejects(cp.query("UPDATE hc_pin_admin.device_audit SET reason='changed'"));
  }finally{await cp?.end();await ap?.end();await sp?.end();await dba.end()}
