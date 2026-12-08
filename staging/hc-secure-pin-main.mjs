@@ -6,8 +6,8 @@ import {checkRuntime} from './hc-secure-runtime-readiness.js';
 import {createHcPinActualPgPorts} from '../services/security/hcPinActualPgPorts.mjs';
 import {createHcSecurePinOwner} from '../services/security/hcSecurePinOwner.mjs';
 const target={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
-const routes=new Set(['/internal/hc/pin/authority-envelope/v1','/internal/hc/pin/device-envelope/v1','/internal/hc/pin/orders-control-envelope/v1']);
-export async function startHcSecurePin(environment=process.env){
+const routes=new Set(['/internal/hc/pin/authority-envelope/v1','/internal/hc/pin/device-envelope/v1','/internal/hc/pin/orders-control-envelope/v1','/internal/hc/operations/browser-envelope/v1']);
+export async function startHcSecurePin(environment=process.env,{createOperationalPorts}={}){
  const deployment={projectId:environment.RAILWAY_PROJECT_ID,environmentId:environment.RAILWAY_ENVIRONMENT_ID,serviceId:environment.RAILWAY_SERVICE_ID},port=Number(environment.PORT);
  if(!Object.keys(target).every(k=>target[k]===deployment[k])||!Number.isSafeInteger(port)||port<1||port>65535||![undefined,'false','true'].includes(environment.HC_PIN_SECURE_ENABLED))throw Error('SECURE_TARGET_UNAVAILABLE');
  let ports,owner;
@@ -15,7 +15,7 @@ export async function startHcSecurePin(environment=process.env){
   if(environment.HC_PIN_SECURE_ENABLED==='true'){
    ports=createHcPinActualPgPorts({environment,deployment});
    console.log('HC_PIN_PG_PORTS_CONFIGURED');
-   owner=await createHcSecurePinOwner({environment,deployment,...ports});
+   owner=await createHcSecurePinOwner({environment,deployment,...ports,createOperationalPorts});
    if(!owner)throw Error('PIN_OWNER_UNAVAILABLE');
   }else await checkRuntime({environment});
  }catch(e){await ports?.close();throw Error('SECURE_STARTUP_UNAVAILABLE')}
