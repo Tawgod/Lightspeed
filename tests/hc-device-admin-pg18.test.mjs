@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {isDeepStrictEqual as equal} from 'node:util';
 import {createHash,randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {createHcRoleMetadata} from '../services/security/hcRoleMetadata.mjs';
@@ -111,7 +112,7 @@ test('device lifecycle operates on existing admission and session tables; isolat
   const grantPermissions={tools:['products'],operations:[op],policy:{toolPolicies:{products:{operations:[op],policy:{target:'P'}}}}};
   let registryRev='fixture-registry-1',omit=false;
   const resolvePlan=async(c,{before,after,intent})=>{
-   if(after.roles.some(r=>r.rules.some(x=>x.operationId!==op||JSON.stringify(x.scope)!==JSON.stringify(scopeRule.scope)&&x.scope.resourceId!=='P')))return null;
+   if(after.roles.some(r=>r.rules.some(x=>x.operationId!==op||!equal(x.scope,scopeRule.scope))))return null;
    const ids=intent.kind==='role.create'?[]:intent.kind==='role.update'||intent.kind==='role.retire'?before.memberships.filter(m=>m.roleId===intent.target).map(m=>m.employeeId):[intent.target];
    const affected=[];
    for(const employeeId of omit?[]:ids){
@@ -121,9 +122,10 @@ test('device lifecycle operates on existing admission and session tables; isolat
    }
    return {registryRevision:registryRev,affected};
   };
-  const roleMeta=createHcRoleMetadata({pool:cp,verifyConnection:async()=>true,authorizeAdmin:auth,now:()=>t,resolvePlan});
+  const roleMeta=createHcRoleMetadata({pool:cp,verifyConnection:async()=>true,authorizeAdmin:auth,now:()=>t,resolvePlan,loadOptions:async()=>({registryRevision:registryRev,employees:[{employeeId:'42',label:'Fixture employee'}],rules:[scopeRule]})});
   assert.equal((await roleMeta.list(ctx)).status,'UNAVAILABLE'); // never auto-initialize
   await dba.query('INSERT INTO hc_pin_admin.role_registry VALUES($1,$2,$3)',[tenant,baseline,{roles:[],memberships:[],individual:[]}]);
+  assert.equal((await roleMeta.options(ctx)).status,'OK');
   const pub=createHcRolePolicyPublisher({enabled:true,deployment,pool:cp,verifyConnection:async()=>true,authorizeAdmin:auth,now:()=>t,verifyEmployment:async()=>true,loadApprovedPlan:roleMeta.loadApprovedPlan,commitRoleMetadata:roleMeta.commitRoleMetadata});
   const roleIntent=(kind,target,value,expectedRevision)=>({kind,target,value,expectedRevision,reason:'Synthetic role management'});
   const save=async pv=>pub.confirm(ctx,{previewId:pv.previewId,changeId:randomUUID(),confirmed:true});
@@ -147,6 +149,7 @@ test('device lifecycle operates on existing admission and session tables; isolat
   const boundary=createHcAdminBoundary({enabled:true,deviceAdmin:api,roleMetadata:roleMeta,rolePublisher:pub,admit:async()=>ctx});
   const req=(path,method='GET',body='')=>({path:'/HobbyCorner/private/security/'+path,method,body,origin:method==='GET'?'':'https://timcorp-projects.com',fetchSite:'same-origin',action:'1',contentType:'application/json'});
   assert.equal((await boundary.handle(req('devices'))).status,200);
+  assert.equal((await boundary.handle(req('role/options'))).status,200);
   assert.equal((await boundary.handle({...req('devices'),fetchSite:'cross-site'})).status,403);
   assert.equal((await boundary.handle(req('roles?extra=1'))).status,404);
   const enroll=await boundary.handle(req('device/request','POST',JSON.stringify({site:'home',label:'Synthetic home'})));
