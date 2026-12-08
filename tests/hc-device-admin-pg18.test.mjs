@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createHcRolePolicyPublisher} from '../services/security/hcRolePolicyPublisher.mjs';
 import {createHcDeviceAdmin} from '../services/security/hcDeviceAdmin.mjs';
 import {createHcPinAdmissionPg} from '../services/security/hcPinAdmissionPg.mjs';
 import {sessionRoleCatalogSql,fingerprintHcSessionRoleCatalog} from '../services/security/hcSessionRuntimeRole.mjs';
@@ -71,6 +72,30 @@ test('device lifecycle operates on existing admission and session tables; isolat
   const p3=await request(),q3=(await api.list(ctx)).pending[0],xp=await api.preview(ctx,intent('approve',{requestId:q3.requestId},q3.revision));t+=120001;
   assert.equal((await api.confirm(ctx,{previewId:xp.previewId,changeId:randomUUID(),confirmed:true})).status,'STALE');assert.equal(await admission.readEnrollment(sha(p3.deviceCookie)),null);
   assert.equal((await dba.query("SELECT count(*)::int AS n FROM hc_pin_admin.device_audit")).rows[0].n,4);
+  // Same control transaction: role metadata plus effective policy publication
+  // into the existing session state. Resolver/role metadata are fictional
+  // callbacks, not an approved actual role registry.
+  await dba.query("CREATE TABLE hc_pin_admin.test_role_metadata(id text PRIMARY KEY); GRANT SELECT,INSERT ON hc_pin_admin.test_role_metadata TO hc_pin_control");
+  await dba.query("INSERT INTO hc_pin_session.state(tenant,employee,version,status,generation,policy) VALUES($1,'43',1,'ACTIVE',$2,$3)",[tenant,gen,policy]);
+  for(const e of ['42','43'])await dba.query("INSERT INTO hc_pin_session.sessions VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,0,false)",[tenant,sha('test-session-'+e),e,{tenant,environment:'test',audience:'hc-tools',site:'store',device:'Wedge',generation:'g1'},gen,policy,now,now+900000,now+28800000]);
+  actor='99';method='passkey';const rolePreview=randomUUID(),roleChange=randomUUID(),op='catalog.product.read';
+  const makePlan=()=>({previewId:rolePreview,actor:'99',bindingDigest:sha('verified-session-binding-42'),expiresAt:t+60000,reason:'Synthetic role assignment',metadata:{id:'mock-role-change'},affected:['42','43'].map(employeeId=>({employeeId,expectedVersion:1,expectedRevision:'p1',employmentGeneration:gen,permissions:{tools:['products'],operations:[op],policy:{toolPolicies:{products:{operations:[op],policy:{target:'P'}}}}}}))});
+  let plan=makePlan(),metadataOk=false;
+  const publisher=createHcRolePolicyPublisher({enabled:true,deployment,pool:cp,verifyConnection:async()=>true,now:()=>t,authorizeAdmin:async()=>({employeeId:actor,binding:'verified-session-binding-42',method,expiresAt:t+60000}),loadApprovedPlan:async()=>plan,verifyEmployment:async()=>true,commitRoleMetadata:async(c,m)=>{await c.query('INSERT INTO hc_pin_admin.test_role_metadata VALUES($1)',[m.id]);return metadataOk}});
+  const confirm={previewId:rolePreview,changeId:roleChange,confirmed:true};
+  method='totp';assert.equal((await publisher.confirm(ctx,confirm)).status,'DENIED');method='passkey';
+  plan.affected[1].expectedVersion=2;assert.equal((await publisher.confirm(ctx,confirm)).status,'STALE');plan=makePlan();
+  assert.equal((await publisher.confirm(ctx,confirm)).status,'UNAVAILABLE'); // metadata insert rolls back
+  assert.equal((await dba.query('SELECT count(*)::int AS n FROM hc_pin_admin.test_role_metadata')).rows[0].n,0);
+  assert.equal((await dba.query("SELECT count(*)::int AS n FROM hc_pin_session.state WHERE policy->>'revision'='p1'")).rows[0].n,2);
+  metadataOk=true;
+  const result=await publisher.confirm(ctx,confirm);assert.equal(result.status,'COMMITTED');assert.equal(result.affected.length,2);
+  assert.deepEqual(await publisher.confirm(ctx,confirm),result);
+  assert.equal((await publisher.confirm(ctx,{...confirm,changeId:randomUUID()})).status,'STALE');
+  assert.equal((await dba.query('SELECT count(*)::int AS n FROM hc_pin_admin.test_role_metadata')).rows[0].n,1);
+  assert.equal((await dba.query("SELECT count(*)::int AS n FROM hc_pin_session.state WHERE policy->'tools'=$1::jsonb",['["products"]'])).rows[0].n,2);
+  assert.equal((await dba.query("SELECT count(*)::int AS n FROM hc_pin_session.sessions WHERE NOT revoked")).rows[0].n,0);
+  await assert.rejects(cp.query('DELETE FROM hc_pin_admin.role_publications'));
   await assert.rejects(cp.query('DELETE FROM hc_pin_admin.device_audit'));await assert.rejects(cp.query("UPDATE hc_pin_admin.device_audit SET reason='changed'"));
  }finally{await cp?.end();await ap?.end();await sp?.end();await dba.end()}
 });
