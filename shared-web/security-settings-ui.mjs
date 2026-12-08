@@ -2,6 +2,8 @@
 // use fictional records, implicit permission grants or browser role evaluation.
 import {createHcSecuritySettingsClient} from './security-settings-client.mjs';
 const node=(d,tag,text)=>{const el=d.createElement(tag);if(text!==undefined)el.textContent=text;return el};
+const reservedOwner=x=>typeof x==='string'&&x.normalize('NFKD').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\p{M}\p{Cf}\s]/gu,'')==='owner';
+const expiryWarning=(expiresAt,now=Date.now())=>expiresAt>now&&expiresAt-now<=172800000?'Authorization expires within '+(expiresAt-now<=86400000?'24':'48')+' hours. Arrange reauthorization before '+new Date(expiresAt).toLocaleString()+'.':'';
 const same=(a,b)=>a===b||a&&b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
 export function mountHcSecuritySettings({root,client=createHcSecuritySettingsClient(),documentRef=globalThis.document}={}){
  if(!root||!documentRef)throw Error('SETTINGS_ROOT_REQUIRED');
@@ -36,8 +38,10 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
   if(busy||client.getUncertain())return;
   closeEditor();editor.append(node(d,'h3',kind[0].toUpperCase()+kind.slice(1)+' '+row.label));
   const reason=field(editor,'Reason'),nickname=kind==='rename'?field(editor,'New nickname','text',row.label):null;
+  const duration=kind==='approve'?field(editor,'Authorization duration (days, 1–365)','number','7'):null;
+  if(duration){duration.min='1';duration.max='365';duration.step='1';}
   if(kind==='approve')editor.append(node(d,'p','Verify the request code shown on the requesting computer: '+row.requestId.slice(0,8).toUpperCase()));
-  editor.append(button('Review change',()=>{const r=reason.value.trim(),l=nickname?.value.trim()??null;if(!r||r.length>250||nickname&&(!l||l.length>80)){status('Enter a valid reason and nickname.');return}void stage('device',{kind,target:row.requestId?{requestId:row.requestId}:{site:row.site,device:row.device,generation:row.generation},expectedRevision:row.revision,reason:r,label:l})}),button('Cancel',closeEditor));
+  editor.append(button('Review change',()=>{const r=reason.value.trim(),l=nickname?.value.trim()??null;if(!r||r.length>250||nickname&&(!l||l.length>80)){status('Enter a valid reason and nickname.');return}const days=duration?Number(duration.value):null;if(duration&&(!Number.isInteger(days)||days<1||days>365)){status('Enter a whole number of days from 1 to 365.');return}void stage('device',{kind,target:row.requestId?{requestId:row.requestId}:{site:row.site,device:row.device,generation:row.generation},expectedRevision:row.revision,reason:r,label:l,...(duration?{durationDays:days}:{})})}),button('Cancel',closeEditor));
  }
  function renderDevices(v){
   const s=node(d,'section');s.id='computer-authorization';s.append(node(d,'h3','Computer authorization'));
@@ -45,7 +49,7 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
   s.append(node(d,'h3','Pending requests'));if(!v.pending.length)s.append(node(d,'p','No current pending requests.'));
   for(const r of v.pending){const x=node(d,'article');x.append(node(d,'strong',r.label),node(d,'p',r.site+' · Request '+r.requestId.slice(0,8).toUpperCase()),button('Approve',()=>deviceIntent('approve',r)),button('Decline',()=>deviceIntent('deny',r)));s.append(x)}
   s.append(node(d,'h3','Authorized computers'));if(!v.devices.length)s.append(node(d,'p','No currently authorized computers returned.'));
-  for(const r of v.devices){const x=node(d,'article');x.append(node(d,'strong',r.label),node(d,'p',r.site+' · Expires '+new Date(r.expiresAt).toLocaleString()),button('Rename',()=>deviceIntent('rename',r)),button('Revoke',()=>deviceIntent('revoke',r)));s.append(x)}
+  for(const r of v.devices){const x=node(d,'article');x.append(node(d,'strong',r.label),node(d,'p',r.site+' · Expires '+new Date(r.expiresAt).toLocaleString()),button('Rename',()=>deviceIntent('rename',r)),button('Revoke',()=>deviceIntent('revoke',r)));const warning=expiryWarning(r.expiresAt);if(warning)x.append(node(d,'p',warning));s.append(x)}
   body.append(s)
  }
  async function roleEditor(kind,row){
@@ -73,7 +77,7 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
      e.addEventListener('change',refresh);refresh();value=()=>s.value||null
     }else{let rules=[];const s=select(editor,'Exact operation and scope',[]);const refresh=()=>{rules=o.rules.filter(x=>r.document.individual.some(m=>m.employeeId===e.value&&same(m.rule,x))===(kind==='individual.revoke'));s.replaceChildren(...rules.map((x,i)=>{const opt=node(d,'option',(x.toolId??'products (initial policy)')+' · '+x.kind+' · '+x.operationId+' · '+Object.values(x.scope).join(' / '));opt.value=String(i);return opt}));s.value=rules.length?'0':''};e.addEventListener('change',refresh);refresh();value=()=>s.value===''?null:rules[Number(s.value)]??null}
    }
-   editor.append(button('Review change',()=>{const why=reason.value.trim(),t=typeof target==='function'?target():target,v=value();if(!why||why.length>250){status('Enter a reason.');return}if((kind.startsWith('membership.')||kind.startsWith('individual.'))&&(!t||v===null)){status('No eligible employee, role or exact rule selected.');return}void stage('role',{kind,target:t,value:v,expectedRevision:r.revision,reason:why})}),button('Cancel',closeEditor));
+   editor.append(button('Review change',()=>{const why=reason.value.trim(),t=typeof target==='function'?target():target,v=value();if(!why||why.length>250){status('Enter a reason.');return}if((kind==='role.create'||kind==='role.update')&&reservedOwner(v.label)){status('Owner is a reserved system role name. Choose another name.');return}if((kind.startsWith('membership.')||kind.startsWith('individual.'))&&(!t||v===null)){status('No eligible employee, role or exact rule selected.');return}void stage('role',{kind,target:t,value:v,expectedRevision:r.revision,reason:why})}),button('Cancel',closeEditor));
   }finally{busy=false}
  }
  function renderRoles(v){
@@ -97,7 +101,7 @@ export function mountHcDeviceRequest({root,client=createHcSecuritySettingsClient
  name.maxLength=80;label.append(name);for(const v of ['store','home']){const o=node(d,'option',v);o.value=v;site.append(o)}loc.append(site);status.setAttribute('role','status');send.type=check.type='button';root.replaceChildren(heading,label,loc,send,check,status);
  let busy=false,attempted=false;
  function display(r){
-  status.textContent=({PENDING:()=> 'Pending. Ask an administrator to approve code '+r.requestId.slice(0,8).toUpperCase()+'. Request expires '+new Date(r.expiresAt).toLocaleString()+'.',APPROVED:()=> 'Approved until '+new Date(r.expiresAt).toLocaleString()+'. Return to the dashboard and enter your PIN.',EXPIRED:()=> 'Authorization expired. You may request authorization again.',DENIED:()=> 'Authorization denied or not available. Contact an administrator if this persists.',NOT_FOUND:()=> 'No request found. If this is a new computer, enter a nickname and request authorization.',INVALID:()=> 'Enter a valid computer nickname.',UNAVAILABLE:()=> 'Status could not be verified. Check approval before attempting another request.'})[r.status]?.()??'Authorization status unavailable.';
+  status.textContent=({PENDING:()=> 'Pending. Ask an administrator to approve code '+r.requestId.slice(0,8).toUpperCase()+'. Request expires '+new Date(r.expiresAt).toLocaleString()+'.',APPROVED:()=> 'Approved until '+new Date(r.expiresAt).toLocaleString()+'. Return to the dashboard and enter your PIN. '+expiryWarning(r.expiresAt),EXPIRED:()=> 'Authorization expired. You may request authorization again.',DENIED:()=> 'Authorization denied or not available. Contact an administrator if this persists.',NOT_FOUND:()=> 'No request found. If this is a new computer, enter a nickname and request authorization.',INVALID:()=> 'Enter a valid computer nickname.',UNAVAILABLE:()=> 'Status could not be verified. Check approval before attempting another request.'})[r.status]?.()??'Authorization status unavailable.';
   if(['PENDING','APPROVED'].includes(r.status)){attempted=true;send.disabled=true}
   else if(['EXPIRED','NOT_FOUND'].includes(r.status)){attempted=false;send.disabled=false}
   else if(r.status==='INVALID'){attempted=false;send.disabled=false}
