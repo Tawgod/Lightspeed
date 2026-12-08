@@ -85,3 +85,13 @@ test('Settings accepts scoped same-operation choices for separate tools',async()
  const {client}=rig(()=>response(200,{status:'OK',revision:id,registryRevision:'registry-2',employees:[{employeeId:'42',label:'Fixture'}],rules}));
  assert.deepEqual((await client.roleOptions()).rules,rules);
 });
+
+test('approval duration is explicit and validated; expiry warning shown for current computer',async()=>{
+ const pending={requestId:id,site:'home',label:'Fixture',status:'pending',expiresAt:Date.now()+900000,revision};
+ const soon={...device,expiresAt:Date.now()+36*3600000};
+ const {client,calls}=rig((p,o)=>p==='devices'?response(200,{status:'OK',devices:[soon],pending:[pending]}):p==='roles'?response(200,roles):response(400,{status:'INVALID'}));
+ const root=new Element('div');await mountHcSecuritySettings({root,client,documentRef:d}).load();
+ assert.ok(flatten(root).some(x=>x.textContent.includes('within 48 hours')));get(root,'Approve').events.click();
+ const inputs=flatten(root).filter(x=>x.tagName==='input');inputs[0].value='Approved for testing';inputs[1].value='366';get(root,'Review change').events.click();assert.equal(calls.length,2);
+ inputs[1].value='90';get(root,'Review change').events.click();await tick();assert.equal(JSON.parse(calls[2].o.body).durationDays,90);
+});
