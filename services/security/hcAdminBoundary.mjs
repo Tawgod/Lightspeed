@@ -40,7 +40,7 @@ export function createHcAdminBoundary({enabled=false,deviceAdmin,roleMetadata,ro
    let cookie='';
    if(route[2]==='requestDevice'&&result.status==='PENDING'){
     if(!token(result.deviceCookie))return reply(503,{status:'UNAVAILABLE'});
-    cookie='__Secure-hc-device='+result.deviceCookie+'; Path=/HobbyCorner/; Secure; HttpOnly; SameSite=Strict; Max-Age=604800';
+    cookie='__Secure-hc-device='+result.deviceCookie+'; Path=/HobbyCorner/; Secure; HttpOnly; SameSite=Strict; Max-Age=31622400';
     const {deviceCookie,...safe}=result;return reply(statuses[result.status],safe,cookie)
    }
    if(Object.hasOwn(result,'deviceCookie'))return reply(503,{status:'UNAVAILABLE'});

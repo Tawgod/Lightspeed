@@ -8,7 +8,9 @@ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab]
 const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
 const label=(x,n)=>typeof x==='string'&&x===x.trim()&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
 // Owner is the independently verified Security owner, not a mutable custom role.
-const customRoleLabel=x=>label(x,80)&&x.toLowerCase()!=='owner';
+// Normalize compatibility forms, case, punctuation, whitespace and invisible formatting.
+export const isReservedOwnerLabel=x=>typeof x==='string'&&x.normalize('NFKD').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\p{M}\p{Cf}\s]/gu,'')==='owner';
+const customRoleLabel=x=>label(x,80)&&!isReservedOwnerLabel(x);
 const rule=x=>(exact(x,['operationId','scope','kind','expiresAt'])||exact(x,['toolId','operationId','scope','kind','expiresAt'])&&typeof x.toolId==='string'&&/^[a-z][a-z-]{0,39}$/.test(x.toolId))&&label(x.operationId,150)&&['grant','restrict'].includes(x.kind)&&x.expiresAt===null&&exact(x.scope,['tenant','environment','location','resourceType','resourceId','field'])&&x.scope.tenant===tenant&&x.scope.environment==='test'&&Object.values(x.scope).every(v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(v));
 const rules=(x,max=100)=>Array.isArray(x)&&x.length<=max&&x.every(rule)&&!x.some((v,i)=>x.slice(0,i).some(y=>equal(v,y)));
 const document=x=>exact(x,['roles','memberships','individual'])&&Array.isArray(x.roles)&&x.roles.length<=100&&x.roles.every(r=>exact(r,['id','label','active','rules'])&&uuid(r.id)&&label(r.label,80)&&typeof r.active==='boolean'&&rules(r.rules))&&new Set(x.roles.map(r=>r.id)).size===x.roles.length&&Array.isArray(x.memberships)&&x.memberships.length<=1000&&x.memberships.every(m=>exact(m,['employeeId','roleId'])&&id(m.employeeId)&&x.roles.some(r=>r.id===m.roleId&&r.active))&&!x.memberships.some((v,i)=>x.memberships.slice(0,i).some(y=>equal(v,y)))&&Array.isArray(x.individual)&&x.individual.length<=1000&&x.individual.every(r=>exact(r,['employeeId','rule'])&&id(r.employeeId)&&rule(r.rule))&&!x.individual.some((v,i)=>x.individual.slice(0,i).some(y=>equal(v,y)));

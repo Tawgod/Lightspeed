@@ -1,7 +1,7 @@
 name: HC Security Settings device control regression
 on:
   push:
-    branches: [feature/hc-security-settings-control-20261208, feature/hc-consolidated-tool-read-20261208, feature/production-czar-multi-tool-roles-20261208, feature/production-czar-operational-ingress-20261208]
+    branches: [feature/hc-security-settings-control-20261208, feature/hc-consolidated-tool-read-20261208, feature/production-czar-multi-tool-roles-20261208, feature/production-czar-operational-ingress-20261208, feature/production-czar-device-lifetime-20261208]
     paths:
       - 'services/security/hcOperational*.mjs'
       - 'services/security/hcCoreReadLink.mjs'
