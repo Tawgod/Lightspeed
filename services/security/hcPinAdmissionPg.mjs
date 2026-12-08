@@ -3,7 +3,7 @@
 const target={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
 const labels=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const hex=(x,n)=>typeof x==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(x);
-const links=new Set(['hc-timcorp-web','hc-web-secure','hc-timcorp-secure','hc-secure-orders','hc-orders-secure','hc-gateway-proof']);
+const links=new Set(['hc-timcorp-web','hc-web-secure','hc-timcorp-secure','hc-secure-orders','hc-orders-secure','hc-gateway-proof','hc-timcorp-operations','hc-secure-core-read-v1']);
 const fail=()=>Error('PIN_ADMISSION_UNAVAILABLE');
 const number=x=>{const n=typeof x==='string'?Number(x):x;if(!Number.isSafeInteger(n)||n<0)throw fail();return n};
 export function createHcPinAdmissionPg({deployment,pool,verifyConnection,tenant='hobby-corner',audience='hc-tools',now=Date.now}={}){

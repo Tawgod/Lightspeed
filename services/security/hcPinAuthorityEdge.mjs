@@ -10,5 +10,5 @@ export function createHcPinAuthorityEdge({enabled=false,deployment,tenant,audien
  const receiver=createHcServiceEnvelopeReceiver({linkId:'hc-web-secure',caller:'hc-tools-web',owner:'hc-secure',kid,requestKey,responseKey,operations:dispatcher.operations,now,
   isCurrent:async op=>await verifyLink(op)===true&&await authority.isCurrent()===true,consumeNonce:consumeReplay,dispatch:dispatcher.dispatch});
  const mount=createHcServiceHttpsHandler({path:hcPinAuthorityEdgePath,receiver});
- return Object.freeze({handle:mount,close:receiver.close});
+ return Object.freeze({handle:mount,close:receiver.close,ownerLocalRuntime:dispatcher.ownerLocalRuntime});
 }

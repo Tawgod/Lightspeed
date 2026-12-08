@@ -1,8 +1,15 @@
 name: HC Security Settings device control regression
 on:
   push:
-    branches: [feature/hc-security-settings-control-20261208, feature/hc-consolidated-tool-read-20261208, feature/production-czar-multi-tool-roles-20261208]
+    branches: [feature/hc-security-settings-control-20261208, feature/hc-consolidated-tool-read-20261208, feature/production-czar-multi-tool-roles-20261208, feature/production-czar-operational-ingress-20261208]
     paths:
+      - 'services/security/hcOperational*.mjs'
+      - 'services/security/hcCoreReadLink.mjs'
+      - 'services/security/hcPinAdmissionPg.mjs'
+      - 'services/security/hcPinAuthority*.mjs'
+      - 'services/security/hcSecurePinOwner.mjs'
+      - 'staging/hc-secure-pin-main.mjs'
+      - 'tests/hc-operational-browser-ingress.test.mjs'
       - 'services/security/hcOperationalRolePolicy.mjs'
       - 'tests/hc-operational-role-policy.test.mjs'
       - 'services/security/hcFirstProductPolicy.mjs'
@@ -59,4 +66,5 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
-      - run: node --test tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs tests/hc-instore-session.test.mjs tests/hc-instore-timeclock-client.test.mjs tests/hc-first-product-policy.test.mjs tests/hc-operational-role-policy.test.mjs
+      - run: node --check staging/hc-secure-pin-main.mjs && node --check services/security/hcSecurePinOwner.mjs
+      - run: node --test tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs tests/hc-instore-session.test.mjs tests/hc-instore-timeclock-client.test.mjs tests/hc-first-product-policy.test.mjs tests/hc-operational-role-policy.test.mjs tests/hc-operational-browser-ingress.test.mjs
