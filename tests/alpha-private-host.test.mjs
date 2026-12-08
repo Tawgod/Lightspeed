@@ -122,18 +122,18 @@ import {createCoreFirstProductReadPorts,createCoreCanonicalFirstProductReadPorts
 import {createCatalogAlphaTargetOnly} from '../.catalog-source/services/lightspeed/catalogAlphaTargetOnly.mjs';
 test('CR-05 target-only reviewed product port through existing PIN/session, Security and Catalog HTTP',async t=>{
  const now=Date.now(),at=new Date(now-1000).toISOString(),expiresAt=new Date(now+120000).toISOString();
- const row={id:'REMOTE-P',name:'Fixture kit',sku:'0003',product_codes:[{type:'UPC',code:'0001'}]};
+ const row={id:'REMOTE-P',family_id:'FAMILY-P',variant_name:'Fixture kit',codes:[{type:'UPC',code:'0001'},{type:'CUSTOM',code:'0003'}],prices:{price_excluding_tax:'12.50'}};
  // Catalog's target-only release, not a full collection or lookup snapshot.
  const targetScope=freeze({...scope,revision:'reviewed-target-r1'});
- let proof=freeze({verified:true,profile:'hc.catalog.target-only/1',scope:targetScope,productId:'P',variantId:null,providerId:row.id,evidenceId:'review-1',provenance:'independently reviewed fictional source',observedAt:at,expiresAt,rowDigest:catalogEvidenceDigest(row),format:'legacy',fields:{name:{state:'VERIFIED',value:row.name}},references:{}});
+ let proof=freeze({verified:true,profile:'hc.catalog.target-only/1',scope:targetScope,productId:'P',variantId:null,providerId:row.id,evidenceId:'review-1',provenance:'independently reviewed fictional source',observedAt:at,expiresAt,rowDigest:catalogEvidenceDigest(row),format:'2026-10',fields:{name:{state:'VERIFIED',value:row.variant_name}},references:{}});
  const targetOnly=createCatalogAlphaTargetOnly({scope:targetScope,readReviewedTarget:()=>proof,fingerprint:catalogEvidenceDigest,maxAgeMs:60000});
  assert.equal(targetOnly.readCurrent,undefined);
  let reviewCurrent,connectionOK=true,opens=0,reads=0,withdrawAfter=false,grantAllowed=true,fixture,changeRow=false;
- const review=freeze({reference:'reviewed-fixture-reference',domain:'fictional',scope:targetScope,target:{productId:'P',variantId:null,providerId:'REMOTE-P'},fields:['productId','variantId','name'],expiresAt});
+ const review=freeze({reference:'reviewed-fixture-reference',domain:'fictional',scope:targetScope,target:{productId:'P',variantId:null,providerId:'REMOTE-P'},fields:['productId','variantId','name'],expiresAt,productApiVersion:'2026-10'});
  reviewCurrent=review;
  const deployment={projectId:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environmentId:'64f32196-52c6-4f42-a299-406e181adde8'};
  const config={enabled:true,deployment,review,readReviewedRelease:()=>reviewCurrent,confirmConnection:q=>connectionOK&&q.reference===review.reference&&q.domain===review.domain&&q.target.providerId===row.id,
- openReadConnection:q=>{opens++;assert.equal(q.reference,review.reference);return {reference:q.reference,domain:q.domain,token:'fixture',fetchImpl:async(url,o)=>{reads++;assert.equal(url,'https://fictional.retail.lightspeed.app/api/2.0/products/REMOTE-P');assert.equal(o.method,'GET');assert.equal(o.redirect,'error');if(withdrawAfter)reviewCurrent=null;return new Response(JSON.stringify({data:changeRow?{...row,name:'Unreviewed change'}:row}))}}},
+ openReadConnection:q=>{opens++;assert.equal(q.reference,review.reference);return {reference:q.reference,domain:q.domain,token:'fixture',fetchImpl:async(url,o)=>{reads++;assert.equal(url,'https://fictional.retail.lightspeed.app/api/2026-10/products/REMOTE-P');assert.equal(o.method,'GET');assert.equal(o.redirect,'error');if(withdrawAfter)reviewCurrent=null;return new Response(JSON.stringify({data:changeRow?{...row,variant_name:'Unreviewed change'}:row}))}}},
  catalog:{targetOnly,createCatalogAlphaLookup,createCatalogAlphaTargetMapping,createCatalogAlphaProductProjection},
  security:{createHcInstoreProductAuthority,readScope:q=>({site:q.context.site,scope:review.scope}),readGrant:(q,p)=>({...q,revision:p.revision,allowed:grantAllowed,restricted:false,fields:['productId','variantId','name'],identifierKinds:[],supplierIds:[]}),checkAuthorityFence:()=> 'CURRENT',classifyActivity:()=>true}};
  assert.equal(createCoreFirstProductReadPorts(),null);
