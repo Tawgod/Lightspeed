@@ -21,7 +21,7 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
  const matches=async state=>{if(!state||state.status!=='ACTIVE')return state;const actual=await links.legacyIdentity.authorize(state.employeeId);if(actual?.id!==state.employeeId||actual.canLookup!==true||typeof actual.employmentGeneration!=='string'||!/^tc1-[a-f0-9]{64}$/.test(actual.employmentGeneration))throw fail();return actual.employmentGeneration===state.employmentGeneration?state:{...state,status:'INACTIVE'};};
  const continuousSession=Object.freeze({...session.continuousSession,readState:async x=>matches(await session.continuousSession.readState(x))});
  const store=Object.freeze({...session.store,async readCurrent(k,scope){const v=await session.store.readCurrent(k,scope);return {...v,state:await matches(v.state)};}});
- let edge,operational;
+ let edge,operational,operationalPorts;
  try{
   const authority=Object.freeze({
    ownerLocalBrowser:true,
@@ -48,11 +48,11 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
   if(e.HC_OPERATIONS_SECURE_ENABLED==='true'){
    try{
     if(typeof createOperationalPorts!=='function'||!edge.ownerLocalRuntime)throw fail();
-    const ports=await createOperationalPorts({runtime:edge.ownerLocalRuntime,admission,authority,environment:e,deployment,now});
+    const ports=operationalPorts=await createOperationalPorts({runtime:edge.ownerLocalRuntime,admission,authority,environment:e,deployment,now});
     if(!ports||typeof ports!=='object')throw fail();
     operational=createHcOperationalBrowserOwner({environment:e,admission,now,createAdminBoundary:ports.createAdminBoundary,verifyEnrollmentStart:ports.verifyEnrollmentStart,domainConsumer:ports.domainRoutes?edge.ownerLocalRuntime.createDomainConsumer(ports.domainRoutes):undefined});
-   }catch{console.error('HC_OPERATIONAL_INGRESS_UNAVAILABLE')}
+   }catch{try{await operationalPorts?.close?.()}catch{}operationalPorts=null;console.error('HC_OPERATIONAL_INGRESS_UNAVAILABLE')}
   }
-  return Object.freeze({async handle(req,res){if(operational&&await operational.handle(req,res))return true;if(await edge.handle(req,res))return true;return links.handle(req,res)},close(){operational?.close();edge.close();links.close()}});
+  return Object.freeze({async handle(req,res){if(operational&&await operational.handle(req,res))return true;if(await edge.handle(req,res))return true;return links.handle(req,res)},async close(){operational?.close();edge.close();links.close();await operationalPorts?.close?.()}});
  }catch{edge?.close();links.close();throw fail()}
 }
