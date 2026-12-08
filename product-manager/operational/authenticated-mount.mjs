@@ -5,6 +5,7 @@ import {mountProductManager} from './mount.mjs';
 const messages=Object.freeze({TOOL_DENIED:'Signed in. Product Manager access is not assigned.',DEVICE_DENIED:'This computer is not authorized.',SESSION_REQUIRED:'Shared session or protected product access ended. Return to the Hobby Corner dashboard.',UNAVAILABLE:'Shared sign-in or product service unavailable.'});
 const validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(v,keys)=>v&&Object.getPrototypeOf(v)===Object.prototype&&Reflect.ownKeys(v).length===keys.length&&keys.every(k=>Object.hasOwn(Object.getOwnPropertyDescriptor(v,k)??{},'value'));
+const activeRoots=new WeakSet();
 const fullOps=Object.freeze(['catalog.lookup','catalog.name','catalog.selection','product.read','catalog.categories','catalog.brands','catalog.tags','catalog.suppliers','catalog.customFields','catalog.productCustomFields']);
 // Deployment capability only, never an employee grant. Select a bounded mode
 // until the entire full read set has actually been released by Core/Web.
@@ -17,6 +18,8 @@ export function mountAuthenticatedProductManager({root,status,createSharedToolSe
  if(!root||typeof root.replaceChildren!=='function'||!status||status===root||typeof createSharedToolSession!=='function'||typeof windowRef?.addEventListener!=='function'||typeof windowRef?.removeEventListener!=='function')throw Error('SHARED_WEB_HOST_REQUIRED');
  const config=releaseConfig(release);
  if(config.mode==='bounded'&&(buildLabelPrintRequest!==undefined||renderLabelPdf!==undefined))throw Error('BOUNDED_READ_ONLY');
+ if(activeRoots.has(root))throw Error('PRODUCT_MANAGER_ALREADY_MOUNTED');
+ activeRoots.add(root);
  let client=null,mounted=null,unsubscribe=null,epoch=0,disposed=false,hidden=false;
  const clear=()=>{mounted?.dispose();mounted=null;root.replaceChildren();};
  const closeClient=()=>{epoch++;unsubscribe?.();unsubscribe=null;const old=client;client=null;old?.invalidate();clear();};
@@ -48,5 +51,5 @@ export function mountAuthenticatedProductManager({root,status,createSharedToolSe
  const pageshow=e=>{if(e.persisted&&!disposed&&hidden){hidden=false;void start();}};
  windowRef.addEventListener('pagehide',pagehide);windowRef.addEventListener('pageshow',pageshow);
  const ready=start();
- return Object.freeze({ready,dispose(){if(disposed)return;disposed=true;closeClient();windowRef.removeEventListener('pagehide',pagehide);windowRef.removeEventListener('pageshow',pageshow);status.textContent='Product Manager closed.';}});
+ return Object.freeze({ready,dispose(){if(disposed)return;disposed=true;closeClient();windowRef.removeEventListener('pagehide',pagehide);windowRef.removeEventListener('pageshow',pageshow);activeRoots.delete(root);status.textContent='Product Manager closed.';}});
 }
