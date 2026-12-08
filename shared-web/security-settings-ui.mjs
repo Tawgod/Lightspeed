@@ -60,8 +60,8 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
     if(row?.rules.some(x=>!o.rules.some(y=>same(x,y)))){status('Existing rule choices are no longer available; editing disabled.');return}
     const name=field(editor,'Role name','text',row?.label??''),checks=[];
     const search=field(editor,'Find operation, field or scope','search'),list=node(d,'div');editor.append(list);
-    search.addEventListener('input',()=>{const term=search.value.trim().toLowerCase();for(const [,rule,l] of checks)l.hidden=!([rule.kind,rule.operationId,...Object.values(rule.scope)].join(' ').toLowerCase().includes(term))});
-    for(const rule of o.rules){const l=node(d,'label'),c=node(d,'input');c.type='checkbox';c.checked=!!row?.rules.some(x=>same(x,rule));l.append(c,node(d,'span',rule.kind+' · '+rule.operationId+' · '+Object.values(rule.scope).join(' / ')));list.append(l);checks.push([c,rule,l])}
+    search.addEventListener('input',()=>{const term=search.value.trim().toLowerCase();for(const [,rule,l] of checks)l.hidden=!([rule.toolId??'products',rule.kind,rule.operationId,...Object.values(rule.scope)].join(' ').toLowerCase().includes(term))});
+    for(const rule of o.rules){const l=node(d,'label'),c=node(d,'input');c.type='checkbox';c.checked=!!row?.rules.some(x=>same(x,rule));l.append(c,node(d,'span',(rule.toolId??'products (initial policy)')+' · '+rule.kind+' · '+rule.operationId+' · '+Object.values(rule.scope).join(' / ')));list.append(l);checks.push([c,rule,l])}
     value=()=>({label:name.value.trim(),rules:checks.filter(([c])=>c.checked).map(([,r])=>r)})
    }else if(kind==='role.retire'){target=row.id;editor.append(node(d,'p','Retire '+row.label+' and remove its memberships.'))}
    else{
@@ -71,7 +71,7 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
      const s=select(editor,'Role',[]);
      const refresh=()=>{const eligible=roles.filter(x=>r.document.memberships.some(m=>m.employeeId===e.value&&m.roleId===x.id)===(kind==='membership.revoke'));s.replaceChildren(...eligible.map(x=>{const opt=node(d,'option',x.label);opt.value=x.id;return opt}));s.value=eligible[0]?.id??''};
      e.addEventListener('change',refresh);refresh();value=()=>s.value||null
-    }else{let rules=[];const s=select(editor,'Exact operation and scope',[]);const refresh=()=>{rules=o.rules.filter(x=>r.document.individual.some(m=>m.employeeId===e.value&&same(m.rule,x))===(kind==='individual.revoke'));s.replaceChildren(...rules.map((x,i)=>{const opt=node(d,'option',x.kind+' · '+x.operationId+' · '+Object.values(x.scope).join(' / '));opt.value=String(i);return opt}));s.value=rules.length?'0':''};e.addEventListener('change',refresh);refresh();value=()=>s.value===''?null:rules[Number(s.value)]??null}
+    }else{let rules=[];const s=select(editor,'Exact operation and scope',[]);const refresh=()=>{rules=o.rules.filter(x=>r.document.individual.some(m=>m.employeeId===e.value&&same(m.rule,x))===(kind==='individual.revoke'));s.replaceChildren(...rules.map((x,i)=>{const opt=node(d,'option',(x.toolId??'products (initial policy)')+' · '+x.kind+' · '+x.operationId+' · '+Object.values(x.scope).join(' / '));opt.value=String(i);return opt}));s.value=rules.length?'0':''};e.addEventListener('change',refresh);refresh();value=()=>s.value===''?null:rules[Number(s.value)]??null}
    }
    editor.append(button('Review change',()=>{const why=reason.value.trim(),t=typeof target==='function'?target():target,v=value();if(!why||why.length>250){status('Enter a reason.');return}if((kind.startsWith('membership.')||kind.startsWith('individual.'))&&(!t||v===null)){status('No eligible employee, role or exact rule selected.');return}void stage('role',{kind,target:t,value:v,expectedRevision:r.revision,reason:why})}),button('Cancel',closeEditor));
   }finally{busy=false}
