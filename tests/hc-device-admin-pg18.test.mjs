@@ -46,7 +46,8 @@ test('device lifecycle operates on existing admission and session tables; isolat
   let list=await api.list(ctx);assert.equal(list.devices[0].label,'Wedge');assert.equal(list.pending.length,1);
   assert.doesNotMatch(JSON.stringify(list),/fingerprint|deviceCookie|bindingDigest/);
   const intent=(kind,target,expectedRevision,label=null)=>({kind,target,expectedRevision,reason:'Disposable acceptance',label});
-  const r=list.pending[0],approve=intent('approve',{requestId:r.requestId},r.revision);
+  const r=list.pending[0],approve={...intent('approve',{requestId:r.requestId},r.revision),durationDays:90};
+  for(const durationDays of [0,-1,366,1.5,'30',null])assert.equal((await api.preview(ctx,{...approve,durationDays})).status,'INVALID');
   method='totp';assert.equal((await api.preview(ctx,approve)).status,'DENIED');method='passkey';
   const pv=await api.preview(ctx,approve);assert.equal(pv.status,'PREVIEW');
   const change={previewId:pv.previewId,changeId:randomUUID(),confirmed:true};
@@ -55,6 +56,7 @@ test('device lifecycle operates on existing admission and session tables; isolat
   assert.equal(votes[0].status,'COMMITTED');assert.deepEqual(votes[0],votes[1]);
   const d=votes[0].device,deviceTarget={site:d.site,device:d.device,generation:d.generation};
   assert.equal((await admission.readEnrollment(sha(pending.deviceCookie))).device,d.device);
+  assert.equal(d.expiresAt,t+90*86400000);
   assert.equal((await api.list(ctx)).pending.length,0);
   assert.equal((await api.requestStatus({deviceCookie:pending.deviceCookie})).status,'APPROVED');
   assert.equal((await api.changeStatus(ctx,{changeId:change.changeId})).status,'VERIFIED_RECEIPT');
@@ -167,15 +169,19 @@ test('device lifecycle operates on existing admission and session tables; isolat
   const realBoundary=composed.createAdminBoundary({admit:async()=>ctx});
   const currentRoles=JSON.parse((await realBoundary.handle(req('roles'))).body);
   assert.equal(currentRoles.status,'OK');
-  const reserved=roleIntent('role.create',null,{label:'Owner',rules:[]},currentRoles.revision);
-  assert.equal(JSON.parse((await realBoundary.handle(req('role/preview','POST',JSON.stringify(reserved)))).body).status,'INVALID');
+  for(const label of ['Owner',' OWNER ','O.w.n.e.r','O_W_N_E_R','Owner!','Ｏｗｎｅｒ','O\u200bwner','Ówner','Ow ner']){
+   const reserved=roleIntent('role.create',null,{label,rules:[]},currentRoles.revision);
+   assert.equal(JSON.parse((await realBoundary.handle(req('role/preview','POST',JSON.stringify(reserved)))).body).status,'INVALID');
+  }
   const custom=roleIntent('role.create',null,{label:'My own role',rules:[scopeRule]},currentRoles.revision);
   strongMethod='totp';assert.equal((await realBoundary.handle(req('role/preview','POST',JSON.stringify(custom)))).status,403);
   strongMethod='passkey';
   const customPreview=JSON.parse((await realBoundary.handle(req('role/preview','POST',JSON.stringify(custom)))).body);
   assert.equal(customPreview.status,'PREVIEW');
   assert.equal(JSON.parse((await realBoundary.handle(req('role/confirm','POST',JSON.stringify({previewId:customPreview.previewId,changeId:randomUUID(),confirmed:true})))).body).status,'COMMITTED');
-  assert.equal(JSON.parse((await realBoundary.handle(req('roles'))).body).document.roles.filter(x=>x.active)[0].label,'My own role');
+  const customRoles=JSON.parse((await realBoundary.handle(req('roles'))).body);
+  const activeRole=customRoles.document.roles.filter(x=>x.active)[0];assert.equal(activeRole.label,'My own role');
+  assert.equal(JSON.parse((await realBoundary.handle(req('role/preview','POST',JSON.stringify(roleIntent('role.update',activeRole.id,{label:'O-w-n-e-r',rules:[scopeRule]},customRoles.revision))))).body).status,'INVALID');
   await assert.rejects(cp.query('DELETE FROM hc_pin_admin.role_publications'));
   await assert.rejects(cp.query('DELETE FROM hc_pin_admin.device_audit'));await assert.rejects(cp.query("UPDATE hc_pin_admin.device_audit SET reason='changed'"));
  }finally{await cp?.end();await ap?.end();await sp?.end();await dba.end()}
