@@ -8,7 +8,7 @@ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab]
 const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
 const label=(x,n)=>typeof x==='string'&&x===x.trim()&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
 const rule=x=>(exact(x,['operationId','scope','kind','expiresAt'])||exact(x,['toolId','operationId','scope','kind','expiresAt'])&&typeof x.toolId==='string'&&/^[a-z][a-z-]{0,39}$/.test(x.toolId))&&label(x.operationId,150)&&['grant','restrict'].includes(x.kind)&&x.expiresAt===null&&exact(x.scope,['tenant','environment','location','resourceType','resourceId','field'])&&x.scope.tenant===tenant&&x.scope.environment==='test'&&Object.values(x.scope).every(v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,150}$/.test(v));
-const rules=x=>Array.isArray(x)&&x.length<=100&&x.every(rule)&&!x.some((v,i)=>x.slice(0,i).some(y=>equal(v,y)));
+const rules=(x,max=100)=>Array.isArray(x)&&x.length<=max&&x.every(rule)&&!x.some((v,i)=>x.slice(0,i).some(y=>equal(v,y)));
 const document=x=>exact(x,['roles','memberships','individual'])&&Array.isArray(x.roles)&&x.roles.length<=100&&x.roles.every(r=>exact(r,['id','label','active','rules'])&&uuid(r.id)&&label(r.label,80)&&typeof r.active==='boolean'&&rules(r.rules))&&new Set(x.roles.map(r=>r.id)).size===x.roles.length&&Array.isArray(x.memberships)&&x.memberships.length<=1000&&x.memberships.every(m=>exact(m,['employeeId','roleId'])&&id(m.employeeId)&&x.roles.some(r=>r.id===m.roleId&&r.active))&&!x.memberships.some((v,i)=>x.memberships.slice(0,i).some(y=>equal(v,y)))&&Array.isArray(x.individual)&&x.individual.length<=1000&&x.individual.every(r=>exact(r,['employeeId','rule'])&&id(r.employeeId)&&rule(r.rule))&&!x.individual.some((v,i)=>x.individual.slice(0,i).some(y=>equal(v,y)));
 const blank=()=>({roles:[],memberships:[],individual:[]});
 const fail=status=>({status});
@@ -53,7 +53,7 @@ export function createHcRoleMetadata({pool,verifyConnection,authorizeAdmin,resol
   return tx(async c=>{
    const r=await current(c);if(!r)return fail('UNAVAILABLE');
    const o=await loadOptions(c,{actor:a.actor,revision:r.revision});
-   if(!exact(o,['registryRevision','employees','rules'])||!label(o.registryRevision,150)||!Array.isArray(o.employees)||o.employees.length>100||!o.employees.every(e=>exact(e,['employeeId','label'])&&id(e.employeeId)&&label(e.label,80))||new Set(o.employees.map(e=>e.employeeId)).size!==o.employees.length||!rules(o.rules)||!equal(a,await auth(ctx,false)))return fail('UNAVAILABLE');
+   if(!exact(o,['registryRevision','employees','rules'])||!label(o.registryRevision,150)||!Array.isArray(o.employees)||o.employees.length>100||!o.employees.every(e=>exact(e,['employeeId','label'])&&id(e.employeeId)&&label(e.label,80))||new Set(o.employees.map(e=>e.employeeId)).size!==o.employees.length||!rules(o.rules,400)||Buffer.byteLength(JSON.stringify(o.rules))>180000||!equal(a,await auth(ctx,false)))return fail('UNAVAILABLE');
    return {status:'OK',revision:r.revision,...o};
   })
  }
