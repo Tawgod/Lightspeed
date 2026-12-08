@@ -23,8 +23,8 @@ export function createHcOperationalRolePolicy({release,readCurrentRelease,readEm
   if(adapters.length!==1)throw Error('EXACT_DOMAIN_OWNER_RESOLVER_REQUIRED');
   registry.set(entry.toolId,{rules:entry.rules,resolvePolicy:adapters[0].resolvePolicy});options.push(...entry.rules);
  }
- // Keep the existing bounded Settings contract; no silently truncated catalog.
- if(options.length>100)throw Error('ROLE_OPTIONS_LIMIT_REQUIRES_REVIEWED_PAGING');
+ // Preserve a bounded complete options response; no silently truncated catalog.
+ if(options.length>400||Buffer.byteLength(JSON.stringify(options))>180000)throw Error('ROLE_OPTIONS_LIMIT_REQUIRES_REVIEWED_PAGING');
  const current=()=>{try{return now()<r.expiresAt&&equal(readCurrentRelease(),r)}catch{return false}};
  const known=x=>options.some(y=>equal(x,y));
  const validDoc=d=>exact(d,['roles','memberships','individual'])&&Array.isArray(d.roles)&&Array.isArray(d.memberships)&&Array.isArray(d.individual)&&d.roles.every(x=>typeof x.active==='boolean'&&Array.isArray(x.rules)&&x.rules.every(known))&&d.memberships.every(m=>r.employeeIds.includes(m.employeeId)&&d.roles.some(x=>x.id===m.roleId&&x.active))&&d.individual.every(x=>r.employeeIds.includes(x.employeeId)&&known(x.rule));
