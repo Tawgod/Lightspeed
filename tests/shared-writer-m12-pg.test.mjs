@@ -302,3 +302,38 @@ test('operational restoration staging uses paired owner derivation and never acc
  assert.throws(()=>deriveOperationalCatalogRestoration({...input,deriveIntent:deriveOperationalCatalogIntentM12,receipt:{...receipt,revision:'wrong'}}));
  assert.throws(()=>deriveOperationalCatalogRestoration({...input,deriveIntent:deriveOperationalCatalogIntentM12,currentEvidence:evidence(existing(target(),{name:'Kit',sku:'0007',retail:'13.00'},receipt.revision))}));
 });
+
+import {planModernCatalogVendorWrite,createCatalogVendorCallbacks} from '../services/lightspeed/sharedCatalogWriter.mjs';
+import {planCustomerVendorWrite,createCustomerVendorCallbacks} from '../services/lightspeed/customerVendorWriter.mjs';
+test('October product writer dispatches exact decimal and family changes through the existing guarded callbacks',async()=>{
+ const calls=[],acks=[];const familyId=P2;
+ let row={id:P1,family_id:familyId,prices:{price_excluding_tax:'10.00'}},family={id:familyId,name:'Old'};
+ let allow=true;
+ const vendor=createCatalogVendorCallbacks({enabled:true,apiVersion:'2026-10',connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
+  const p=new URL(url).pathname;calls.push([o.method,p,o.body?JSON.parse(o.body):null]);assert.equal(o.redirect,'error');
+  if(o.method==='PATCH'){const b=JSON.parse(o.body);if(p.includes('product_families')){family={...family,...b};return new Response(JSON.stringify({data:{id:familyId}}))}row={...row,...b};return new Response(JSON.stringify({data:{id:P1}}))}
+  return new Response(JSON.stringify({data:p.endsWith('/family')?family:row}));
+ }},readDispatchTarget:q=>({verified:true,digest:q.digest,tenant,target:q.command.target,predecessor:q.command.predecessor,providerId:P1,familyId,standalone:true,priceBasis:'excluding_tax'}),confirmDispatch:()=>allow,recordAcknowledgement:q=>{acks.push(q);return true},readInspectionTarget:q=>({verified:true,digest:q.digest,eventId:q.eventId,tenant,target:q.command.target,providerId:P1}),confirmInspection:()=>true,verifyObservation:q=>({complete:true,eventId:q.eventId,digest:q.digest,predecessor:q.command.predecessor,revision:'v2',target:q.command.target,values:q.command.values})});
+ const cmd=values=>({version:'core.remote.v7',environment:'test',tenant,target:target(),predecessor:'v1',values});
+ for(const values of [{retail:'12.50'},{name:'Updated'}]){
+  const command=cmd(values),q={command,digest:hash(command),eventId:randomUUID()};
+  await vendor.dispatch(q);assert.ok(await vendor.observe(q));assert.equal(acks.at(-1).providerId,P1);
+ }
+ assert.deepEqual(calls[0],['PATCH','/api/2026-10/products/'+P1,{prices:{price_excluding_tax:'12.50'}}]);
+ assert.ok(calls.some(x=>x[0]==='PATCH'&&x[1]==='/api/2026-10/product_families/'+P2));
+ const command={...cmd({name:'New',sku:'00007',retail:'5.25'}),predecessor:null},digest=hash(command);
+ const p=planModernCatalogVendorWrite({command,digest,target:{verified:true,digest,tenant,target:command.target,predecessor:null,providerId:null,familyId:null,standalone:true,priceBasis:'excluding_tax'}});
+ assert.deepEqual(p.body,{classification:'STANDARD',name:'New',products:[{codes:[{type:'CUSTOM',code:'00007'}],prices:{price_excluding_tax:'5.25'}}]});
+ allow=false;const denied=cmd({retail:'13.00'}),before=calls.length;
+ await assert.rejects(()=>vendor.dispatch({command:denied,digest:hash(denied),eventId:randomUUID()}));assert.equal(calls.length,before);
+});
+test('October customer update uses exact customer ID and preserves required names, then reads back',async()=>{
+ const calls=[];let row={id:P1,first_name:'Fixture',last_name:'Customer',email:'old@example.invalid',phone:'0000',do_not_email:true},allow=true,ack;
+ const command={tenant,requestId:'customer-001',customerId:'C1',providerId:P1,predecessor:'v1',values:{email:'new@example.invalid',phone:'00123'}},digest=hash(command),eventId=randomUUID();
+ const vendor=createCustomerVendorCallbacks({connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{const path=new URL(url).pathname;calls.push([o.method,path,o.body?JSON.parse(o.body):null]);assert.equal(path,'/api/2026-10/customers/'+P1);if(o.method==='PUT')row={...row,...JSON.parse(o.body)};return new Response(JSON.stringify({data:row}))}},readDispatchTarget:()=>({verified:true,digest,providerId:P1,predecessor:'v1',before:row}),confirmDispatch:()=>allow,recordAcknowledgement:q=>{ack=q;return true},readInspectionTarget:()=>({verified:true,digest,eventId,providerId:P1}),confirmInspection:()=>true,verifyObservation:()=>({complete:true,digest,eventId,predecessor:'v1',revision:'v2',customerId:'C1',values:command.values})});
+ const q={command,digest,eventId};
+ allow=false;await assert.rejects(()=>vendor.dispatch(q));assert.equal(calls.length,0);allow=true;
+ await vendor.dispatch(q);assert.equal(ack.providerId,P1);assert.deepEqual(calls[0],['PUT','/api/2026-10/customers/'+P1,{first_name:'Fixture',last_name:'Customer',email:'new@example.invalid',phone:'00123'}]);
+ assert.deepEqual(await vendor.observe(q),{eventId,revision:'v2'});assert.equal(row.do_not_email,true);row.email='different@example.invalid';assert.equal(await vendor.observe(q),null);
+ const prohibited={...command,values:{on_account_limit:500}};assert.throws(()=>planCustomerVendorWrite({command:prohibited,digest:hash(prohibited),before:row}));
+});
