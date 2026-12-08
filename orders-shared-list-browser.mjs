@@ -10,12 +10,15 @@ export function mountSharedOrdersList({root,createSharedToolSession,clock=Date.n
  const client=createSharedToolSession({tool:'orders',basePath:'/HobbyCorner'});
  let closed=false,revision=null,pending=null,unsubscribe;
  function dispose(){
-  if(closed)return;closed=true;button.disabled=true;revision=null;list.dispose();root.replaceChildren();
+  if(closed)return;closed=true;button.disabled=true;revision=null;list.dispose();
+  const status=client.getStatus();
+  notice.textContent=status==='TOOL_DENIED'?'Orders access is not assigned.':status==='DEVICE_DENIED'?'This device is not admitted.':status==='UNAVAILABLE'?'Shared session or order service unavailable.':'Order access ended. Return to the dashboard or reload to check your session.';
+  root.replaceChildren(notice);
   if(typeof unsubscribe==='function')unsubscribe();windowRef?.removeEventListener?.('pagehide',dispose);
   client.invalidate();
  }
  unsubscribe=client.onSessionInvalidated(dispose);
- windowRef?.addEventListener?.('pagehide',dispose,{once:true});
+ if(!closed)windowRef?.addEventListener?.('pagehide',dispose,{once:true});
  const refresh=()=>{
   if(closed||client.getStatus()!=='READY')return Promise.resolve(false);
   if(pending)return pending;
@@ -39,4 +42,14 @@ export function mountSharedOrdersList({root,createSharedToolSession,clock=Date.n
  button.addEventListener('click',()=>{void refresh()});
  const ready=(async()=>{if(await client.check()&&!closed){button.disabled=false;return refresh()}return false})();
  return Object.freeze({ready,refresh,dispose});
+}
+
+// Host uses this instead of the auth-only banner's session check. BFCache
+// restoration starts a fresh client, never resurrects private rows.
+export function mountSharedOrdersListPage(options){
+ const win=options?.windowRef??globalThis.window;
+ let mounted=mountSharedOrdersList(options),closed=false;
+ const restore=e=>{if(!closed&&e.persisted){mounted.dispose();mounted=mountSharedOrdersList(options)}};
+ win?.addEventListener?.('pageshow',restore);
+ return Object.freeze({get ready(){return mounted.ready},refresh:()=>mounted.refresh(),dispose(){if(closed)return;closed=true;win?.removeEventListener?.('pageshow',restore);mounted.dispose()}});
 }
