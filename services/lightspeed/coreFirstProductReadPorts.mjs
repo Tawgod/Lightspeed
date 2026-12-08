@@ -29,8 +29,8 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
  const targetMatches=(input)=>input?.id===target.productId&&input?.variantId===target.variantId;
  const allowedProjection=p=>p?.data?.productId===target.productId&&p.data.variantId===target.variantId&&Object.keys(p.data).every(k=>approved.fields.includes(k));
  let built=false;
- async function buildProtectedReads({session,resolveTool,readSessionToken,operations}={}){
-  if(built||!equal(operations,['product.read'])||typeof session?.beginRequest!=='function'||!fn(resolveTool)||!fn(readSessionToken)||!await connectionCurrent())throw unavailable();
+ async function buildReadComposition(){
+  if(built||!await connectionCurrent())throw unavailable();
   built=true;
   const conn=await openReadConnection(binding());
   if(!exact(conn,['reference','domain','token','fetchImpl'])||conn.reference!==approved.reference||conn.domain!==approved.domain||typeof conn.token!=='string'||!conn.token.trim()||!fn(conn.fetchImpl)||!await connectionCurrent())throw unavailable();
@@ -59,6 +59,14 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
     confirmDisclosure:async q=>current()&&q?.operation==='product.read'&&targetMatches(q.input)&&equal(q.authority?.scope,scope)&&allowedProjection(q.projection)&&await guard.confirmDisclosure(q)===true&&current()
    });
   }});
+  return {catalogProofIndex:proofIndex,composition:{createCatalogAlphaLookup:catalog.createCatalogAlphaLookup,createCatalogAlphaTargetMapping:catalog.createCatalogAlphaTargetMapping,readCurrent,readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection:catalog.createCatalogAlphaProductProjection,readObservation:source.readObservation},...(targetOnly?{productTargetMapping:async q=>{
+    if(!current()||q.operation!=='product.read'||!equal(q.authority?.scope,scope)||q.canonicalId!==target.productId||q.variantId!==target.variantId)return null;
+    const m=await targetOnly.mapTarget(q);return current()&&m?.verified===true&&m.revision===scope.revision&&m.canonicalId===target.productId&&m.variantId===target.variantId&&m.providerId===target.providerId?m:null;
+   }}:{}),provider:{domain:conn.domain,token:conn.token,fetchImpl,clock}}};
+ }
+ async function buildProtectedReads({session,resolveTool,readSessionToken,operations}={}){
+  if(!equal(operations,['product.read'])||typeof session?.beginRequest!=='function'||!fn(resolveTool)||!fn(readSessionToken))throw unavailable();
+  const prepared=await buildReadComposition();
   const authority=security.createHcInstoreProductAuthority({enabled:true,session,requestBound:true,sessionPermissions:true,toolScopedPermissions:true,specialOrdersSearch:true,
    resolveTool:(req,op)=>resolveTool(req,op)==='products'?'products':null,
    readScope:async q=>{
@@ -72,14 +80,17 @@ export function createCoreFirstProductReadPorts({enabled=false,environment='test
    checkAuthorityFence:q=>current()&&(!q.projection||allowedProjection(q.projection))?security.checkAuthorityFence(q):'UNAVAILABLE'
   });
   if(!fn(authority?.bindRequest))throw unavailable();
-  return {authority,readSessionToken,requireFinalAuthority:true,classifyActivity:(req,q)=>current()&&q.operation==='product.read'&&targetMatches(q.input)?security.classifyActivity(req,q):null,catalogProofIndex:proofIndex,
-   composition:{createCatalogAlphaLookup:catalog.createCatalogAlphaLookup,createCatalogAlphaTargetMapping:catalog.createCatalogAlphaTargetMapping,readCurrent,readMapping,domainAdapters:{admissions:{},mappings:{}},catalogProduct:{createCatalogAlphaProductProjection:catalog.createCatalogAlphaProductProjection,readObservation:source.readObservation},...(targetOnly?{productTargetMapping:async q=>{
-    if(!current()||q.operation!=='product.read'||!equal(q.authority?.scope,scope)||q.canonicalId!==target.productId||q.variantId!==target.variantId)return null;
-    const m=await targetOnly.mapTarget(q);return current()&&m?.verified===true&&m.revision===scope.revision&&m.canonicalId===target.productId&&m.variantId===target.variantId&&m.providerId===target.providerId?m:null;
-   }}:{}),provider:{domain:conn.domain,token:conn.token,fetchImpl,clock}}
-  };
+  return {authority,readSessionToken,requireFinalAuthority:true,classifyActivity:(req,q)=>current()&&q.operation==='product.read'&&targetMatches(q.input)?security.classifyActivity(req,q):null,...prepared};
  }
- return Object.freeze({buildProtectedReads,verifySourceReady:connectionCurrent});
+ // Internal service composition only. The paired authenticated encrypted
+ // Security link must independently authorize the exact reviewed read.
+ // No browser route, employee session, token export or generic provider relay.
+ async function buildReviewedServiceRead(){
+  if(!targetOnly)throw unavailable();
+  const prepared=await buildReadComposition();
+  return Object.freeze({...prepared,review:structuredClone(approved),isCurrent:connectionCurrent});
+ }
+ return Object.freeze({buildProtectedReads,buildReviewedServiceRead,verifySourceReady:connectionCurrent});
 }
 
 // Existing Hobby Corner lightspeed-api service owns this internal composition.
