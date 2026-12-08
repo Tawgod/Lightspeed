@@ -324,6 +324,11 @@ test('October product writer dispatches exact decimal and family changes through
  const command={...cmd({name:'New',sku:'00007',retail:'5.25'}),predecessor:null},digest=hash(command);
  const p=planModernCatalogVendorWrite({command,digest,target:{verified:true,digest,tenant,target:command.target,predecessor:null,providerId:null,familyId:null,standalone:true,priceBasis:'excluding_tax'}});
  assert.deepEqual(p.body,{classification:'STANDARD',name:'New',products:[{codes:[{type:'CUSTOM',code:'00007'}],prices:{price_excluding_tax:'5.25'}}]});
+ const skuCommand=cmd({sku:'00008',retail:'13.25'}),skuDigest=hash(skuCommand);
+ const codeBinding={complete:true,oldSku:'00007',codes:[{type:'CUSTOM',code:'00007'},{type:'UPC',code:'000123456789'},{type:'CUSTOM',code:'OTHER'}]};
+ const skuTarget={verified:true,digest:skuDigest,tenant,target:skuCommand.target,predecessor:'v1',providerId:P1,familyId:P2,standalone:true,priceBasis:'excluding_tax',codeBinding};
+ assert.deepEqual(planModernCatalogVendorWrite({command:skuCommand,digest:skuDigest,target:skuTarget}).body,{prices:{price_excluding_tax:'13.25'},codes:[{type:'CUSTOM',code:'00008'},{type:'UPC',code:'000123456789'},{type:'CUSTOM',code:'OTHER'}]});
+ assert.throws(()=>planModernCatalogVendorWrite({command:skuCommand,digest:skuDigest,target:{...skuTarget,codeBinding:{...codeBinding,complete:false}}}));
  allow=false;const denied=cmd({retail:'13.00'}),before=calls.length;
  await assert.rejects(()=>vendor.dispatch({command:denied,digest:hash(denied),eventId:randomUUID()}));assert.equal(calls.length,before);
 });
