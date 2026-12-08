@@ -1,0 +1,36 @@
+name: HC Security Settings device control regression
+on:
+  push:
+    branches: [feature/hc-security-settings-control-20261208]
+    paths:
+      - 'services/security/hcDeviceAdmin.mjs'
+      - 'services/security/migrations/hc-pin-admin-device-review.sql'
+      - 'tests/hc-device-admin-pg18.test.mjs'
+      - '.github/workflows/hc-device-admin.yml'
+permissions:
+  contents: read
+jobs:
+  pg18:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_owner_stage_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hc_test -d hc_owner_stage_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_PIN_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_owner_stage_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: node --test tests/hc-device-admin-pg18.test.mjs
