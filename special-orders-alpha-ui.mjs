@@ -6,8 +6,8 @@ const utc=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).to
 const targetKey=x=>JSON.stringify([x.productId,x.variantId]);
 const rankedFields=Object.freeze(['name','description','supplierDescription','brand','manufacturer','identifier']);
 const errors={401:'Sign in again to continue.',403:'Access denied.',502:'Invalid shared response.',503:'Shared service unavailable.'};
-export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFromRead=false}={}){
- if(typeof dispatch!=='function'||typeof learnRevisionFromRead!=='boolean'||!(text(scopeRevision)||learnRevisionFromRead&&scopeRevision===null))throw TypeError('Approved shared dispatch and revision required');
+export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFromRead=false,allowCatalogWithoutCustomer=false}={}){
+ if(typeof dispatch!=='function'||typeof learnRevisionFromRead!=='boolean'||typeof allowCatalogWithoutCustomer!=='boolean'||!(text(scopeRevision)||learnRevisionFromRead&&scopeRevision===null))throw TypeError('Approved shared dispatch and revision required');
  let customer=null,product=null,detail=null,customers=[],products=[],items=[],generation=0,customerSeq=0,productSeq=0;
  const copy=x=>JSON.parse(JSON.stringify(x));
  const state=()=>copy({customer,product,detail,customers,products,items});
@@ -39,7 +39,7 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFr
   customer=row;customers=[];customerSeq++;product=detail=null;products=[];productSeq++;return state();
  }
  async function searchProduct(q,kind='NAME',relationshipId=''){
-  if(!customer)throw Error('Choose a customer first.');
+  if(!customer&&!allowCatalogWithoutCustomer)throw Error('Choose a customer first.');
   product=detail=null;products=[];const g=generation,s=++productSeq;
   if(!text(q)||q.length>200)throw Error('Enter a product name or identifier.');
   const current=()=>g===generation&&s===productSeq;
@@ -74,7 +74,7 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFr
  }
  async function chooseProduct(productId,variantId){
   const row=products.find(x=>x.productId===productId&&x.variantId===variantId);
-  if(!customer||!row)throw Error('Choose a product from the current results.');
+  if((!customer&&!allowCatalogWithoutCustomer)||!row)throw Error('Choose a product from the current results.');
   product=detail=null;products=[];const g=generation,s=++productSeq;
   let b;try{b=await read('productSelection',{productId,variantId})}catch(e){if(e.status===401){clear();throw e;}if(g!==generation||s!==productSeq)return null;throw e;}
   if(g!==generation||s!==productSeq)return null;
@@ -83,7 +83,7 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFr
   product={productId,variantId,name:verified.name};return state();
  }
  async function loadProductDetail(){
-  if(!customer||!product)throw Error('Choose a verified product first.');
+  if((!customer&&!allowCatalogWithoutCustomer)||!product)throw Error('Choose a verified product first.');
   const {productId,variantId}=product,g=generation,s=++productSeq;detail=null;
   let b;try{b=await read('productDetail',{productId,variantId})}catch(e){if(e.status===401){clear();throw e;}if(g!==generation||s!==productSeq)return null;throw e;}
   if(g!==generation||s!==productSeq)return null;
@@ -105,12 +105,12 @@ export function createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFr
 
 // Reuse existing form controls; all legacy inline handlers inside the isolated
 // form are removed before activation. Host owns page selection and sign-out.
-export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>{},allowIndividualPreorderDraft=false,learnRevisionFromRead=false}={}){
+export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>{},allowIndividualPreorderDraft=false,learnRevisionFromRead=false,allowCatalogWithoutCustomer=false}={}){
  if(!root||typeof root.querySelector!=='function'||typeof root.querySelectorAll!=='function')throw TypeError('Isolated order form required');
  const names=['customerSearch','customerResults','selectedCustomer','newProductSearch','newProductResults','selectedProduct','itemEditor','orderQty','newNotes','stagedItems','orderNotes','customerProfile','customerSummary','alphaFindCustomer','alphaFindProduct','alphaOpenItem','addItemButton','alphaClearOrder','alphaSaveOrder','alphaAddMore','manualItemName','alphaLookupKind','alphaLookupMode','alphaRelationshipId','alphaRelationshipLabel','alphaDetailPanel','alphaProductDetail','alphaProductDetailResult'];
  const el=Object.fromEntries(names.map(n=>[n,root.querySelector('#'+n)]));
  if(names.some(n=>!el[n]))throw Error('Order form contract unavailable');
- const draft=createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFromRead}),doc=root.ownerDocument;
+ const draft=createSpecialOrdersDraft({dispatch,scopeRevision,learnRevisionFromRead,allowCatalogWithoutCustomer}),doc=root.ownerDocument;
  const typeSelect=allowIndividualPreorderDraft===true?root.querySelector('#newStatus'):null;
  if(allowIndividualPreorderDraft===true&&!typeSelect)throw Error('Order type control missing');
  const legacyQuickAdd=root.querySelector('#legacyQuickAddPanel');if(legacyQuickAdd)legacyQuickAdd.style.display='none';
@@ -145,7 +145,7 @@ export function mountSpecialOrdersAlpha({root,dispatch,scopeRevision,notify=()=>
  const bind=(node,type,fn)=>{node.addEventListener(type,fn);listeners.push([node,type,fn]);};const listeners=[];
  const customerSearch=async()=>{const k=++renderGeneration;el.customerResults.replaceChildren();el.newProductResults.replaceChildren();try{const pending=draft.searchCustomer(el.customerSearch.value.trim());render();const r=await pending;if(!disposed&&k===renderGeneration)results(el.customerResults,r,x=>draft.chooseCustomer(x.customerId),x=>x.name+' — '+x.customerId)}catch(e){if(e.status===401){message(e.message);dispose();}else if(k===renderGeneration)message(e.message)}};
  const productSearch=async()=>{const k=++renderGeneration;el.newProductResults.replaceChildren();try{const pending=draft.searchProduct(el.newProductSearch.value.trim(),el.alphaLookupKind.value,el.alphaRelationshipId.value.trim());render();const r=await pending;if(!disposed&&k===renderGeneration)results(el.newProductResults,r,x=>draft.chooseProduct(x.productId,x.variantId),x=>x.name+' — '+x.productId+(x.variantId===null?'':' / '+x.variantId))}catch(e){if(e.status===401){message(e.message);dispose();}else if(k===renderGeneration)message(e.message)}};
- const open=()=>{if(!draft.state().customer)return message('Choose a customer first.');el.itemEditor.style.display='block';el.newProductSearch.focus();};
+ const open=()=>{if(!draft.state().customer&&!allowCatalogWithoutCustomer)return message('Choose a customer first.');el.itemEditor.style.display='block';el.newProductSearch.focus();};
  const clear=()=>{renderGeneration++;draft.clear();for(const n of ['customerSearch','newProductSearch','orderNotes','newNotes'])el[n].value='';el.orderQty.value='1';if(typeSelect)typeSelect.value='OOS';el.alphaLookupKind.value='AUTO';el.alphaRelationshipId.value='';syncMode();el.customerResults.replaceChildren();el.newProductResults.replaceChildren();el.itemEditor.style.display='none';render();};
  bind(el.alphaLookupKind,'change',syncMode);
  bind(el.alphaProductDetail,'click',async()=>{const k=++renderGeneration;try{const pending=draft.loadProductDetail();render();const result=await pending;if(!disposed&&k===renderGeneration){render();if(result?.status==='INCOMPLETE')message('Product detail incomplete.');}}catch(e){if(!disposed&&k===renderGeneration){message(e.message);if(e.status===401)dispose();}}});
