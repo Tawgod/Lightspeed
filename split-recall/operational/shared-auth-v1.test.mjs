@@ -19,7 +19,7 @@ function setup({tools=['split'],read=async()=>data()}={}){
  const factory=opts=>{factories.push(opts);return createSharedToolSession({...opts,documentRef:documentTarget,windowRef:pageTarget,now:()=>1000,fetchImpl:async(path,options)=>{
   calls.push({path,options});if(path===session)return reply(200,{status:'AUTHENTICATED',session:{employeeId:'1',tools,idleUntil:61000,expiresAt:121000}});if(path===search)return read();throw Error('Unexpected request');
  }})};
- const ctl=launchAuthenticatedSplitRecall({root,status,createSharedToolSession:factory,pageTarget,documentTarget});
+ const ctl=launchAuthenticatedSplitRecall({root,status,createSharedToolSession:factory,pageTarget,documentTarget,releasedReads:['customer.search']});
  return {root,status,pageTarget,documentTarget,calls,factories,ctl};
 }
 function clickSearch(root){all(root,'input')[0].value='Alex';all(root,'button').find(b=>b.textContent==='Search customers').listeners.click()}
