@@ -4,6 +4,7 @@ on:
     branches: [feature/hc-security-settings-control-20261208]
     paths:
       - 'services/security/hcDeviceAdmin.mjs'
+      - 'services/security/hcRolePolicyPublisher.mjs'
       - 'services/security/migrations/hc-pin-admin-device-review.sql'
       - 'tests/hc-device-admin-pg18.test.mjs'
       - '.github/workflows/hc-device-admin.yml'
