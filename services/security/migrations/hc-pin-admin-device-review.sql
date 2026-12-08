@@ -33,15 +33,23 @@ CREATE TABLE hc_pin_admin.device_audit(
  target text NOT NULL, intent_digest text NOT NULL CHECK(intent_digest~'^[a-f0-9]{64}$'),
  reason text NOT NULL CHECK(length(reason) BETWEEN 1 AND 250), at_ms bigint NOT NULL,
  result jsonb NOT NULL, PRIMARY KEY(tenant,change_id));
+-- Durable publication receipts for the existing resolved session policy.
+-- Role definitions/assignments will be supplied by the approved role owner.
+CREATE TABLE hc_pin_admin.role_publications(
+ tenant text NOT NULL CHECK(tenant='hobby-corner'), change_id uuid NOT NULL,
+ actor text NOT NULL, binding_digest text NOT NULL CHECK(binding_digest~'^[a-f0-9]{64}$'),
+ preview_id uuid NOT NULL, reason text NOT NULL CHECK(length(reason) BETWEEN 1 AND 250),
+ at_ms bigint NOT NULL, result jsonb NOT NULL, PRIMARY KEY(tenant,change_id),
+ UNIQUE(tenant,preview_id));
 DO $$DECLARE t text;BEGIN
- FOREACH t IN ARRAY ARRAY['device_requests','device_labels','device_previews','device_audit'] LOOP
+ FOREACH t IN ARRAY ARRAY['device_requests','device_labels','device_previews','device_audit','role_publications'] LOOP
  EXECUTE format('ALTER TABLE hc_pin_admin.%I ENABLE ROW LEVEL SECURITY',t);
  EXECUTE format('ALTER TABLE hc_pin_admin.%I FORCE ROW LEVEL SECURITY',t);
  EXECUTE format('CREATE POLICY admin_tenant ON hc_pin_admin.%I TO hc_pin_control USING (tenant=''hobby-corner'') WITH CHECK (tenant=''hobby-corner'')',t);
  END LOOP;
 END$$;
 GRANT USAGE ON SCHEMA hc_pin_admin TO hc_pin_control;
-GRANT SELECT,INSERT ON hc_pin_admin.device_requests,hc_pin_admin.device_labels,hc_pin_admin.device_previews,hc_pin_admin.device_audit TO hc_pin_control;
+GRANT SELECT,INSERT ON hc_pin_admin.device_requests,hc_pin_admin.device_labels,hc_pin_admin.device_previews,hc_pin_admin.device_audit,hc_pin_admin.role_publications TO hc_pin_control;
 GRANT UPDATE(status,revision) ON hc_pin_admin.device_requests TO hc_pin_control;
 GRANT UPDATE(label,revision) ON hc_pin_admin.device_labels TO hc_pin_control;
 -- Existing control role remains NOLOGIN; no new credentials or direct Web grants.
