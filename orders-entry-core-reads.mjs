@@ -33,7 +33,7 @@ export function ordersEntryCorePath(operation,i){
 }
 export function createOrdersEntryReadDispatch({client,releasedOperations,clock=Date.now}={}){
  if(typeof client?.get!=='function'||typeof client?.getStatus!=='function'||!Array.isArray(releasedOperations)||new Set(releasedOperations).size!==releasedOperations.length||releasedOperations.some(x=>!Object.values(definitions).includes(x))||typeof clock!=='function')throw TypeError('Exact shared read capabilities required');
- const allowed=new Set(releasedOperations);
+ const allowed=new Set(releasedOperations);let revision=null;
  return async function dispatch({operation,method,input}={}){
   if(method!=='GET'||!Object.hasOwn(definitions,operation)||!allowed.has(definitions[operation]))return {status:403};
   let path;try{path=ordersEntryCorePath(operation,input)}catch{return {status:400}}
@@ -43,6 +43,8 @@ export function createOrdersEntryReadDispatch({client,releasedOperations,clock=D
    if(r.status!==200)return {status:r.status};
    const b=r.body,age=utc(b?.observedAt)?clock()-Date.parse(b.observedAt):NaN;
    if(b?.version!=='hc.alpha.read/1'||b.readOnly!==true||!text(b.revision)||typeof b.complete!=='boolean'||!Object.hasOwn(b,'data')||!Number.isFinite(age)||age<0||age>60000)return {status:502};
+   if(revision!==null&&revision!==b.revision){client.invalidate?.('UNAVAILABLE');return {status:401}}
+   revision=b.revision;
    return {status:200,body:{revision:b.revision,observedAt:b.observedAt,coverage:b.complete?'COMPLETE':'INCOMPLETE',value:structuredClone(b.data)}};
   }catch{return {status:client.getStatus()==='READY'?503:401}}
  };
