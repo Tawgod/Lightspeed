@@ -25,3 +25,24 @@ test('original stage conflict or lost response remains explicit, not a successfu
  const actor={id:'fixture',realm:'employee',tenant:'fixture'},original={request:{target:{productId:'P',variantId:null},desired:{sku:'0001'},requestId:'request-001',expectedVersion:'r1'},actor,evidence:{},approval:{}};
  for(const [response,state] of [[()=>({state:'conflict'}),'conflict'],[()=>({state:'undisclosed'}),'undisclosed'],[()=>{throw Error('uncertain')},'unknown'],[()=>({state:'verified',executionDigest:'bad'}),'unknown']]){let calls=0;const consumer=createProductManagerOriginalStageConsumer({context,actor,originals:{stage:async()=>{calls++;return response();}}});assert.deepEqual(await consumer.stageReviewed(original),{state,retryAllowed:false});assert.equal(calls,1);}
 });
+
+import {createProductManagerDomainStagedWriter} from './staged-writer.mjs';
+test('HC-TOOL-AUTH/1 opaque domain binding is passed unchanged to canonical invoker factory, one invocation per request',async()=>{
+ const request=Object.freeze({}),token=Object.freeze({}),calls=[];
+ const session={verify:async()=>({status:'UNAVAILABLE'}),beginRequest:async(req,credential)=>({status:req===request&&credential===token?'AUTHENTICATED':'UNAVAILABLE'})};
+ const resolveTool=req=>req===request?'products':null;
+ const pm=createProductManagerDomainStagedWriter({session,request,token,resolveTool,buildAuthorizedInvoker:ports=>{
+  assert.equal(ports.session,session);assert.equal(ports.resolveTool,resolveTool);
+  return async q=>{calls.push(q);assert.equal(q.request,request);assert.equal(q.token,token);assert.equal((await ports.session.beginRequest(q.request,q.token)).status,'AUTHENTICATED');return receipt;};
+ }});
+ assert.equal((await pm.execute({requestId:'request-001',token:{}})).state,'undisclosed');
+ assert.deepEqual(await pm.execute({requestId:'request-001'}),receipt);assert.deepEqual(calls[0].invocation,{mode:'execute',requestId:'request-001',batchId:null,originalRequestId:null});
+ assert.equal((await pm.reconcile({requestId:'request-001'})).state,'undisclosed');assert.equal(calls.length,1);
+});
+test('domain adapter rejects string bearer, wrong tool and nonopaque token; withdrawal and unknown outcomes are not retried',async()=>{
+ const request=Object.freeze({}),token=Object.freeze({}),session={verify:async()=>({status:'UNAVAILABLE'}),beginRequest:async()=>({status:'AUTHENTICATED'})};
+ let live=true,calls=0;const opts={request,token,session,resolveTool:r=>r===request&&live?'products':null,buildAuthorizedInvoker:()=>async()=>{calls++;throw Error('uncertain');}};
+ for(const change of [{token:'raw-bearer'},{token:{}},{token:Object.freeze({role:'owner'})},{resolveTool:()=> 'scanner'}])assert.throws(()=>createProductManagerDomainStagedWriter({...opts,...change}),/APPROVED_DOMAIN_WRITER_REQUIRED/);
+ const withdrawn=createProductManagerDomainStagedWriter(opts);live=false;assert.equal((await withdrawn.execute({requestId:'request-001'})).state,'undisclosed');assert.equal(calls,0);live=true;
+ const pm=createProductManagerDomainStagedWriter(opts);assert.deepEqual(await pm.execute({requestId:'request-001'}),{state:'unknown',retryAllowed:false});assert.equal((await pm.execute({requestId:'request-001'})).state,'undisclosed');assert.equal(calls,1);
+});

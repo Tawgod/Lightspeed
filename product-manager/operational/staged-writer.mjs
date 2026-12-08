@@ -42,6 +42,32 @@ export function createProductManagerAuthorizedStagedWriter({invokeAuthorized,req
  return Object.freeze({execute:input=>invoke('execute',input,['requestId']),reconcile:input=>invoke('reconcile',input,['requestId']),bulk:input=>invoke('bulk',input,['batchId']),restore:input=>invoke('restore',input,['requestId','originalRequestId'])});
 }
 
+// HC-TOOL-AUTH/1 createDomainConsumer callback binding. Only the Security-owned
+// server closure can supply this opaque capability and request-local facade.
+// The existing Core invoker factory must be composed with this exact facade
+// and resolver. No token conversion, session cache, new grant, or transport.
+export function createProductManagerDomainStagedWriter({session,request,token,resolveTool,buildAuthorizedInvoker}={}){
+ if(typeof window!=='undefined')throw Error('SERVER_ONLY');
+ if(typeof session?.beginRequest!=='function'||typeof session?.verify!=='function'||!request||typeof request!=='object'||!token||Object.getPrototypeOf(token)!==Object.prototype||!Object.isFrozen(token)||Reflect.ownKeys(token).length!==0||typeof resolveTool!=='function'||resolveTool(request)!=='products'||typeof buildAuthorizedInvoker!=='function')throw Error('APPROVED_DOMAIN_WRITER_REQUIRED');
+ // Construction shape is not proof of authority: the canonical Core writer
+ // independently checks beginRequest with this same opaque object identity.
+ let used=false;
+ async function invoke(mode,input,keys){
+  if(used||!exact(input,keys)||keys.some(k=>!key(input[k]))||mode==='restore'&&input.requestId===input.originalRequestId)return unavailable();
+  used=true;
+  try{
+   if(resolveTool(request)!=='products')return unavailable();
+   const invokeAuthorized=buildAuthorizedInvoker({session,resolveTool});
+   if(typeof invokeAuthorized!=='function')return unavailable();
+   const invocation={mode,requestId:null,batchId:null,originalRequestId:null,...input};
+   const result=await invokeAuthorized({request,token,invocation});
+   if(!result||result.retryAllowed!==false||!['verified','partial','unknown','undisclosed','conflict','revision_conflict'].includes(result.state)||result.state==='partial'&&mode!=='bulk')return unknown();
+   return structuredClone(result);
+  }catch{return unknown();}
+ }
+ return Object.freeze({execute:input=>invoke('execute',input,['requestId']),reconcile:input=>invoke('reconcile',input,['requestId']),bulk:input=>invoke('bulk',input,['batchId']),restore:input=>invoke('restore',input,['requestId','originalRequestId'])});
+}
+
 // Consume the shared immutable-original store only after the host independently
 // admits the actual target, standalone mapping, current source and approval.
 // Not a browser stage API. Never derive an approval, source proof, or key here.
