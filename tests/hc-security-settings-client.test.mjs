@@ -78,3 +78,10 @@ test('computer request is mounted only on Settings and exact enrollment paths ap
  const mounts=createPublicMounts(),p=mounts.get('/admin/settings/');assert.match(p.body,/id="security-computer-request"/);assert.ok(p.body.includes('mountHcDeviceRequest({root:requestRoot})'));assert.match(p.csp,/\/private\/security\/device\/request /);assert.match(p.csp,/\/private\/security\/device\/status /);
  for(const [path,v] of mounts)if(path!=='/admin/settings/'){assert.ok(!v.csp.includes('/private/security/device/request'));assert.ok(!v.body.includes('id="security-computer-request"'))}
 });
+
+test('Settings accepts scoped same-operation choices for separate tools',async()=>{
+ const scope={tenant:'hobby-corner',environment:'test',location:'shop',resourceType:'product',resourceId:'P',field:'name'};
+ const rules=['products','scanner'].map(toolId=>({toolId,operationId:'catalog.product.read',scope,kind:'grant',expiresAt:null}));
+ const {client}=rig(()=>response(200,{status:'OK',revision:id,registryRevision:'registry-2',employees:[{employeeId:'42',label:'Fixture'}],rules}));
+ assert.deepEqual((await client.roleOptions()).rules,rules);
+});
