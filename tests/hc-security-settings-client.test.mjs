@@ -68,3 +68,20 @@ test('exact Settings module parses; no other mount opens admin network paths',()
  const mounts=createPublicMounts();
  for(const [p,v] of mounts){if(p==='/admin/settings/'){assert.ok(v.csp.includes(securitySettingsHash));assert.ok(v.body.includes(securitySettingsScript));assert.ok(v.csp.includes('/private/security/role/options'))}else assert.ok(!v.csp.includes('/private/security/'))}
 });
+
+test('pending computer request survives an uncertain response and expiry permits explicit restart',async()=>{
+ let state='UNAVAILABLE';const {client,calls}=rig((p)=>p==='device/request'?response(503,{status:'UNAVAILABLE'}):state==='EXPIRED'?response(410,{status:'EXPIRED'}):response(200,{status:'PENDING',requestId:id,expiresAt:10000}));
+ const root=new Element('div');mountHcDeviceRequest({root,client,documentRef:d});flatten(root).find(x=>x.tagName==='input').value='New register';const send=get(root,'Request authorization'),check=get(root,'Check approval');
+ await send.events.click();assert.equal(send.disabled,true);await send.events.click();assert.equal(calls.length,1);await check.events.click();assert.equal(send.disabled,true);state='EXPIRED';await check.events.click();assert.equal(send.disabled,false);assert.equal(calls.length,3);
+});
+test('computer request is mounted only on Settings and exact enrollment paths appear in CSP',()=>{
+ const mounts=createPublicMounts(),p=mounts.get('/admin/settings/');assert.match(p.body,/id="security-computer-request"/);assert.ok(p.body.includes('mountHcDeviceRequest({root:requestRoot})'));assert.match(p.csp,/\/private\/security\/device\/request /);assert.match(p.csp,/\/private\/security\/device\/status /);
+ for(const [path,v] of mounts)if(path!=='/admin/settings/'){assert.ok(!v.csp.includes('/private/security/device/request'));assert.ok(!v.body.includes('id="security-computer-request"'))}
+});
+
+test('Settings accepts scoped same-operation choices for separate tools',async()=>{
+ const scope={tenant:'hobby-corner',environment:'test',location:'shop',resourceType:'product',resourceId:'P',field:'name'};
+ const rules=['products','scanner'].map(toolId=>({toolId,operationId:'catalog.product.read',scope,kind:'grant',expiresAt:null}));
+ const {client}=rig(()=>response(200,{status:'OK',revision:id,registryRevision:'registry-2',employees:[{employeeId:'42',label:'Fixture'}],rules}));
+ assert.deepEqual((await client.roleOptions()).rules,rules);
+});

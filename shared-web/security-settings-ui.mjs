@@ -59,17 +59,21 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
     target=row?.id??null;
     if(row?.rules.some(x=>!o.rules.some(y=>same(x,y)))){status('Existing rule choices are no longer available; editing disabled.');return}
     const name=field(editor,'Role name','text',row?.label??''),checks=[];
-    for(const rule of o.rules){const l=node(d,'label'),c=node(d,'input');c.type='checkbox';c.checked=!!row?.rules.some(x=>same(x,rule));l.append(c,node(d,'span',rule.kind+' · '+rule.operationId+' · '+Object.values(rule.scope).join(' / ')));editor.append(l);checks.push([c,rule])}
+    const search=field(editor,'Find operation, field or scope','search'),list=node(d,'div');editor.append(list);
+    search.addEventListener('input',()=>{const term=search.value.trim().toLowerCase();for(const [,rule,l] of checks)l.hidden=!([rule.toolId??'products',rule.kind,rule.operationId,...Object.values(rule.scope)].join(' ').toLowerCase().includes(term))});
+    for(const rule of o.rules){const l=node(d,'label'),c=node(d,'input');c.type='checkbox';c.checked=!!row?.rules.some(x=>same(x,rule));l.append(c,node(d,'span',(rule.toolId??'products (initial policy)')+' · '+rule.kind+' · '+rule.operationId+' · '+Object.values(rule.scope).join(' / ')));list.append(l);checks.push([c,rule,l])}
     value=()=>({label:name.value.trim(),rules:checks.filter(([c])=>c.checked).map(([,r])=>r)})
    }else if(kind==='role.retire'){target=row.id;editor.append(node(d,'p','Retire '+row.label+' and remove its memberships.'))}
    else{
     const e=select(editor,'Employee',o.employees.map(x=>[x.employeeId,x.label]));target=()=>e.value;
     if(kind.startsWith('membership.')){
      const roles=r.document.roles.filter(x=>x.active);
-     const s=select(editor,'Role',roles.map(x=>[x.id,x.label]));value=()=>s.value
-    }else{const rules=kind==='individual.add'?o.rules:r.document.individual.map(x=>x.rule).filter(x=>o.rules.some(y=>same(x,y)));const s=select(editor,'Exact operation and scope',rules.map((x,i)=>[String(i),x.kind+' · '+x.operationId+' · '+Object.values(x.scope).join(' / ')]));value=()=>rules[Number(s.value)]??null}
+     const s=select(editor,'Role',[]);
+     const refresh=()=>{const eligible=roles.filter(x=>r.document.memberships.some(m=>m.employeeId===e.value&&m.roleId===x.id)===(kind==='membership.revoke'));s.replaceChildren(...eligible.map(x=>{const opt=node(d,'option',x.label);opt.value=x.id;return opt}));s.value=eligible[0]?.id??''};
+     e.addEventListener('change',refresh);refresh();value=()=>s.value||null
+    }else{let rules=[];const s=select(editor,'Exact operation and scope',[]);const refresh=()=>{rules=o.rules.filter(x=>r.document.individual.some(m=>m.employeeId===e.value&&same(m.rule,x))===(kind==='individual.revoke'));s.replaceChildren(...rules.map((x,i)=>{const opt=node(d,'option',(x.toolId??'products (initial policy)')+' · '+x.kind+' · '+x.operationId+' · '+Object.values(x.scope).join(' / '));opt.value=String(i);return opt}));s.value=rules.length?'0':''};e.addEventListener('change',refresh);refresh();value=()=>s.value===''?null:rules[Number(s.value)]??null}
    }
-   editor.append(button('Review change',()=>{const why=reason.value.trim();if(!why||why.length>250){status('Enter a reason.');return}void stage('role',{kind,target:typeof target==='function'?target():target,value:value(),expectedRevision:r.revision,reason:why})}),button('Cancel',closeEditor));
+   editor.append(button('Review change',()=>{const why=reason.value.trim(),t=typeof target==='function'?target():target,v=value();if(!why||why.length>250){status('Enter a reason.');return}if((kind.startsWith('membership.')||kind.startsWith('individual.'))&&(!t||v===null)){status('No eligible employee, role or exact rule selected.');return}void stage('role',{kind,target:t,value:v,expectedRevision:r.revision,reason:why})}),button('Cancel',closeEditor));
   }finally{busy=false}
  }
  function renderRoles(v){
@@ -91,8 +95,14 @@ export function mountHcDeviceRequest({root,client=createHcSecuritySettingsClient
  if(!root||!documentRef)throw Error('REQUEST_ROOT_REQUIRED');
  const d=documentRef,heading=node(d,'h2','Request computer authorization'),label=node(d,'label','Computer nickname'),name=node(d,'input'),loc=node(d,'label','Location'),site=node(d,'select'),send=node(d,'button','Request authorization'),check=node(d,'button','Check approval'),status=node(d,'p');
  name.maxLength=80;label.append(name);for(const v of ['store','home']){const o=node(d,'option',v);o.value=v;site.append(o)}loc.append(site);status.setAttribute('role','status');send.type=check.type='button';root.replaceChildren(heading,label,loc,send,check,status);
- let busy=false;
- function display(r){status.textContent=r.status==='PENDING'?'Pending. Ask an administrator to approve code '+r.requestId.slice(0,8).toUpperCase()+'.':r.status==='APPROVED'?'Approved. Return to the dashboard and enter your PIN.':r.status==='EXPIRED'?'Authorization expired. Contact an administrator.':'Authorization status unavailable or denied.';if(r.status==='PENDING'||r.status==='APPROVED')send.disabled=true}
- send.addEventListener('click',async()=>{if(busy||send.disabled)return;const l=name.value.trim();if(!l)return;busy=true;send.disabled=true;try{display(await client.requestDevice(site.value,l))}finally{busy=false}});
+ let busy=false,attempted=false;
+ function display(r){
+  status.textContent=({PENDING:()=> 'Pending. Ask an administrator to approve code '+r.requestId.slice(0,8).toUpperCase()+'. Request expires '+new Date(r.expiresAt).toLocaleString()+'.',APPROVED:()=> 'Approved until '+new Date(r.expiresAt).toLocaleString()+'. Return to the dashboard and enter your PIN.',EXPIRED:()=> 'Authorization expired. You may request authorization again.',DENIED:()=> 'Authorization denied or not available. Contact an administrator if this persists.',NOT_FOUND:()=> 'No request found. If this is a new computer, enter a nickname and request authorization.',INVALID:()=> 'Enter a valid computer nickname.',UNAVAILABLE:()=> 'Status could not be verified. Check approval before attempting another request.'})[r.status]?.()??'Authorization status unavailable.';
+  if(['PENDING','APPROVED'].includes(r.status)){attempted=true;send.disabled=true}
+  else if(['EXPIRED','NOT_FOUND'].includes(r.status)){attempted=false;send.disabled=false}
+  else if(r.status==='INVALID'){attempted=false;send.disabled=false}
+  else if(attempted)send.disabled=true;
+ }
+ send.addEventListener('click',async()=>{if(busy||send.disabled)return;const l=name.value.trim();if(!l||l.length>80){display({status:'INVALID'});return}busy=true;attempted=true;send.disabled=true;try{display(await client.requestDevice(site.value,l))}finally{busy=false}});
  check.addEventListener('click',async()=>{if(busy)return;busy=true;check.disabled=true;try{display(await client.requestStatus())}finally{busy=false;check.disabled=false}});
 }
