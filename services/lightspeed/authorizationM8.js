@@ -51,7 +51,10 @@ export function createAuthorizationM8({security,decide,readPolicyVersion,clock,d
    if(security.executionScopeDigest(q)!==bound.scopeDigest)return false;
    const response=copy(await bounded(()=>decide(q),timeoutMs));
    const currentPolicyVersion=await bounded(()=>readPolicyVersion(command.tenant),timeoutMs),now=clock();
-   return response?.issuedAt===now&&security.validateOfflineAllow(q,response,{now,currentPolicyVersion})===true;
+   // The decision is issued before the independent final policy read. A real
+   // clock may advance during that read. The Security contract checks the
+   // actual issuance/expiry interval, binding and current policy revision.
+   return Number.isSafeInteger(response?.issuedAt)&&Number.isSafeInteger(response?.expiresAt)&&response.issuedAt<=now&&now<response.expiresAt&&security.validateOfflineAllow(q,response,{now,currentPolicyVersion})===true;
   }catch{return false;}
  }
  return Object.freeze({bindScope,authorizeStage});
