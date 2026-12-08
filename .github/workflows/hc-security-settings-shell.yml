@@ -28,3 +28,4 @@ jobs:
           const rows=[...createPublicMounts()].map(([path,{body,type,csp}])=>({path:'/HobbyCorner'+path,type,csp,sha256:createHash('sha256').update(body).digest('hex')}));
           console.log('HC_SETTINGS_MANIFEST '+JSON.stringify(rows));
           NODE
+      - run: node shared-web/pin-release-build-test.mjs
