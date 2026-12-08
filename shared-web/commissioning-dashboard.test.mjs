@@ -49,7 +49,7 @@ test('literal public mounts, hashes, navigation, no archives or protected fallba
  for(const [path,m] of mounts){
   const r=await fetch(root+path);assert.equal(r.status,200,path);assert.equal(r.headers.get('content-security-policy'),m.csp);assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(await r.text(),m.body);
   const h=await fetch(root+path,{method:'HEAD'});assert.equal(h.status,200);assert.equal(await h.text(),'');assert.equal((await fetch(root+path+'?unexpected=1')).status,404);assert.equal((await fetch(root+path,{method:'POST'})).status,405);
-  assert.match(m.csp,/connect-src 'none'/);assert.doesNotMatch(m.csp,/unsafe-inline|unsafe-eval/);
+  assert.match(m.csp,m.type==='text/html'&&path!=='/tools/labels/'?/connect-src https:\/\/timcorp-projects\.com\/HobbyCorner\/private\/session(?:;|$)/:/connect-src 'none'/);assert.doesNotMatch(m.csp,/unsafe-inline|unsafe-eval/);
  }
  const download=await(await fetch(root+'/downloads/')).text();assert.match(download,/No releases available/);assert.match(download,/disabled>Download selected release/);
  for(const path of ['/downloads/chrome-addon/release.zip','/downloads/manifest.json','/tools/rewards/assets/other.js','/tools/split-recall/assets/operational/unknown.js','/tools/product-manager/api/hc/v1/products/P','/private/session','/admin/employees/'])assert.equal((await fetch(root+path)).status,503,path);

@@ -8,7 +8,7 @@ const pins={
  'downloads.html':'8dcb05e52e57c28c28c6029c6286eb3f4445a32d',
  'products.html':'d8f0e8878891cda7b5fad8833e35c0a5a2063e4e',
  'inventory.html':'dd4c01c224b068784ebfd50cb3b106a84ed7ce62',
- 'scanner.html':'bc8d2a13e2084a7c1f0e8be58c2757ed9f9c5997',
+ 'scanner.html':'add0c65887b9cbece4739c0c514651d6a0cca3be',
  'labels.html':'388a443dc7f58632637d983b8f07031ff7c5d9fb',
  'settings.html':'a925b982e99360e77a4b0af5aac3d730a2db4337',
  'orders.html':'c127d0b673161c6b6ed707c4ceba3c1f6b948b11',
@@ -45,7 +45,7 @@ export function createPublicMounts(){
   return [file,b.toString('utf8')];
  }));
  const result=new Map();
- const add=(path,body,type,csp)=>{if(type==='text/html'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp}result.set(path,Object.freeze({body,type,csp}))};
+ const add=(path,body,type,csp)=>{if(type==='text/html'&&path!=='/tools/product-scanner/'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp}result.set(path,Object.freeze({body,type,csp}))};
  const nav='<header class="topbar"><a class="brand" href="/HobbyCorner/">Hobby Corner</a><nav aria-label="Shared navigation"><a href="/HobbyCorner/">Dashboard</a> <a href="/HobbyCorner/employee/">Employee Home</a> <a href="/HobbyCorner/downloads/">Downloads</a></nav></header>';
  const simpleNav='<p><a href="/HobbyCorner/">Hobby Corner Dashboard</a> · <a href="/HobbyCorner/employee/">Employee Home</a> · <a href="/HobbyCorner/downloads/">Downloads</a></p>';
  const page=(path,title,body,extra='')=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://timcorp-projects.com/HobbyCorner'+path+'"><title>'+title+' | Hobby Corner</title><link rel="stylesheet" href="/HobbyCorner/portal-assets/portal.css">'+extra+'</head><body>'+nav+'<main><h1>'+title+'</h1>'+body+'</main></body></html>';
@@ -55,7 +55,10 @@ export function createPublicMounts(){
   // Three owner pages omit navigation; add only fixed static links.
   if(['products.html','labels.html','settings.html'].includes(file))html=html.replace(/<body(?:\s[^>]*)?>/i,m=>m+simpleNav);
   const sameOrigin=file==='rewards/shell.html';
-  add(path,html,'text/html',policy(sameOrigin?"'self'":scripts.join(' ')||"'none'",sameOrigin?"'self'":styles.join(' ')||"'none'"));
+  const csp=policy(sameOrigin?"'self'":scripts.join(' ')||"'none'",sameOrigin?"'self'":styles.join(' ')||"'none'");
+  // Scanner bundles the exact shared client and owns the admitted local-review
+  // lifecycle. Never add a second status component or allow business endpoints.
+  add(path,html,'text/html',file==='scanner.html'?csp.replace("connect-src 'none'","connect-src https://timcorp-projects.com/HobbyCorner/private/session"):csp);
  }
  add('/downloads/',page('/downloads/','Downloads',data['downloads.html']),'text/html',policy("'none'","'self'"));
  add('/tools/split-recall/',page('/tools/split-recall/','Split / Recall','<div id="hc-split-root" class="hc-split-shell"></div>','<link rel="stylesheet" href="./assets/operational/shell.css"><script type="module" src="./assets/operational/shell-entry.mjs"></script>'),'text/html',policy("'self'","'self'"));
