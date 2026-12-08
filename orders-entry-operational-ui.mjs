@@ -5,7 +5,7 @@ import {createOrdersEntryFlow} from './orders-entry-flow.mjs';
 export function mountOperationalOrderEntry({root,scopeRevision,dispatch,writeDispatch,newRequestId,subscribeInvalidation,capabilities=[],readSelectedProductEvidence,notify=()=>{}}={}){
  if(!Array.isArray(capabilities)||new Set(capabilities).size!==capabilities.length||capabilities.some(x=>!['orderCreate','productCreate','productEdit'].includes(x))||typeof subscribeInvalidation!=='function'||capabilities.length&&(![writeDispatch,newRequestId].every(f=>typeof f==='function'))||capabilities.includes('productEdit')&&typeof readSelectedProductEvidence!=='function')throw TypeError('Exact released Orders entry ports required');
  const intake=mountSpecialOrdersAlpha({root,scopeRevision,dispatch,notify,allowIndividualPreorderDraft:true});
- let closed=false,unsubscribe,flow,selectedEdit=null,reading=false;
+ let closed=false,unsubscribe,flow,selectedEdit=null,reading=false,handledVerified=null;
  const dispose=()=>{if(closed)return;closed=true;flow?.dispose();intake.dispose();root.replaceChildren();if(typeof unsubscribe==='function')unsubscribe()};
  try{
   unsubscribe=subscribeInvalidation(dispose);if(typeof unsubscribe!=='function')throw Error('Shared invalidation hook required');if(closed){unsubscribe();return Object.freeze({dispose})}
@@ -41,7 +41,8 @@ export function mountOperationalOrderEntry({root,scopeRevision,dispatch,writeDis
    summary.textContent=s.summary??'';
    const messages={IDLE:'Select a customer and products, then review before saving.',STAGING:'Preparing verified review…',REVIEWED:'Review the current details, then save.',SAVING:'Saving…',INSPECTING:'Checking the original request…',UNCONFIRMED:'Save not confirmed. Do not re-enter this request. Check save status. Reference: '+(s.requestId??''),REVIEW_UNAVAILABLE:'Review unavailable. No business write was requested.',VERIFIED:'Saved and independently verified.',CLOSED:'Access ended.'};
    status.textContent=messages[s.phase]??'';
-   if(s.phase==='VERIFIED'){
+   if(s.phase==='VERIFIED'&&handledVerified!==s.requestId){
+    handledVerified=s.requestId;
     const actualOrderId=s.receipt?.orderId;
     if(s.operation==='orderCreate'){
      intake.clear();
