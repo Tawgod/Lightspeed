@@ -32,6 +32,7 @@ export function createHcSecuritySettingsClient({fetchImpl=globalThis.fetch,rando
  }
  const devices=()=>call('devices',undefined,p=>exact(p,['status','devices','pending'])&&p.status==='OK'&&Array.isArray(p.devices)&&p.devices.length<=100&&p.devices.every(device)&&Array.isArray(p.pending)&&p.pending.length<=100&&p.pending.every(pending));
  const roles=()=>call('roles',undefined,p=>exact(p,['status','revision','document'])&&p.status==='OK'&&uuid(p.revision)&&roleDoc(p.document));
+ const roleOptions=()=>call('role/options',undefined,p=>exact(p,['status','revision','registryRevision','employees','rules'])&&p.status==='OK'&&uuid(p.revision)&&str(p.registryRevision,150)&&Array.isArray(p.employees)&&p.employees.length<=100&&p.employees.every(e=>exact(e,['employeeId','label'])&&employee(e.employeeId)&&str(e.label,80))&&Array.isArray(p.rules)&&p.rules.length<=100&&p.rules.every(rule));
  async function load(){
   if(inflight)return inflight;
   const e=epoch;const p=Promise.all([devices(),roles()]).then(([devices,roles])=>e===epoch?{devices,roles}:null);
@@ -68,5 +69,5 @@ export function createHcSecuritySettingsClient({fetchImpl=globalThis.fetch,rando
  }
  const requestDevice=(site,label)=>call('device/request',{site,label},p=>exact(p,['status','requestId','expiresAt'])&&p.status==='PENDING'&&uuid(p.requestId)&&ms(p.expiresAt));
  const requestStatus=()=>call('device/status',undefined,p=>p?.status==='PENDING'&&exact(p,['status','requestId','expiresAt'])&&uuid(p.requestId)&&ms(p.expiresAt)||p?.status==='APPROVED'&&exact(p,['status','expiresAt'])&&ms(p.expiresAt));
- return Object.freeze({load,devices,roles,requestPreview,confirm,inspect,invalidate,requestDevice,requestStatus,getUncertain:()=>uncertain?{...uncertain}:null})
+ return Object.freeze({load,devices,roles,roleOptions,requestPreview,confirm,inspect,invalidate,requestDevice,requestStatus,getUncertain:()=>uncertain?{...uncertain}:null})
 }
