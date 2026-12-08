@@ -1,5 +1,7 @@
 name: Core alpha native focused
 on:
+  push:
+    branches: [feature/production-czar-core-http-read-20261208]
   pull_request:
     branches: [test/hc-foundation-combined-v10-20261125, feature/core-january-read-provider-20261127]
     paths: ['.github/workflows/hc-core-alpha-native.yml','routes/alphaSharedReads.js','tests/alpha-shared-reads.test.mjs','tests/alpha-read-composition.test.mjs','tests/alpha-protected-read.test.mjs','tests/alpha-domain-owner-read.test.mjs','services/lightspeed/alphaReadComposition.js','services/lightspeed/alphaRuntime.js','services/lightspeed/alphaReadReceipt.js','tests/alpha-catalog-lifecycle.test.mjs','tests/alpha-special-orders-owner.test.mjs','tests/alpha-special-orders-scope.test.mjs','tests/alpha-reference-receipt.test.mjs','services/lightspeed/alphaPrivateHost.mjs','tests/alpha-private-host.test.mjs','services/lightspeed/alphaReleaseScope.mjs','tests/alpha-release-scope.test.mjs','services/lightspeed/alphaHostedProductReads.mjs']
@@ -7,20 +9,20 @@ permissions:
   contents: read
 jobs:
   native:
-    if: (github.head_ref == 'feature/core-january-read-provider-20261127' || github.head_ref == 'feature/production-czar-core-link-20261208') && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push' || ((github.head_ref == 'feature/core-january-read-provider-20261127' || github.head_ref == 'feature/production-czar-core-link-20261208') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Verify exact Core checkout
         run: |
-          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
           git hash-object routes/alphaSharedReads.js services/lightspeed/alphaReadComposition.js tests/alpha-read-composition.test.mjs
           node --version
       - uses: actions/checkout@v4
@@ -110,7 +112,7 @@ jobs:
 
 
   reciprocal-link:
-    if: github.head_ref == 'feature/production-czar-core-link-20261208' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push' || (github.head_ref == 'feature/production-czar-core-link-20261208' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -131,4 +133,4 @@ jobs:
           ref: be7a58bf43b71ac8ff7184f2ad4dbe5fc5b3b97b
           path: .secure-link-source
           persist-credentials: false
-      - run: node --test tests/hc-core-product-link.test.mjs
+      - run: node --test tests/hc-core-product-link.test.mjs tests/hc-core-operational-read-http.test.mjs
