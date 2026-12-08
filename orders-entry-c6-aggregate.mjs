@@ -51,7 +51,7 @@ export function createOrderEntryAggregateAdapter({tenant,location,executionScope
   return a;
  }
  const engine=createLocalDomainAdapterM10({tenant,resolveActor:ports.resolveActor,authorizationOptions:ports.authorizationOptions,transaction:bindOrderEntryTransaction(ports.transaction),auditDenied:ports.auditDenied,inspectCommitted:ports.inspectCommitted,
-  receiptSchema:{version:'orders.entry.v1',fields:['id','orderId','revision']},
+  receiptSchema:{version:'orders.entry.v1',fields:['id','revision']},
   async resolvePrepared(q){
    if(!exact(q.request,['requestId'])||!key(q.request.requestId))fail();
    const b=await ports.resolvePrepared(q),a=plan(b?.execution);
@@ -64,15 +64,15 @@ export function createOrderEntryAggregateAdapter({tenant,location,executionScope
   async apply(tx,c,evidence){
    const a=locked(c,evidence),r=await tx.insertDomain({...a.target,record:a.p});
    if(r?.revision!==1||typeof r.orderId!=='string'||!/^[1-9][0-9]{0,18}$/.test(r.orderId))fail();
-   return {id:a.p.requestId,orderId:r.orderId,revision:1};
+   return {id:r.orderId,revision:1};
   },
   async projectResult(receipt,{command}){
    const a=plan(command);
    // The canonical inspection port runs the exact existing-row readback
    // under independent disclosure authority; no raw row or customer detail.
    const r=await ports.inspectOrder({plan:a.p,receipt});
-   if(receipt.id!==a.p.requestId||receipt.revision!==1||r?.requestId!==receipt.id||r?.orderId!==receipt.orderId||r.revision!==1)fail();
-   return {id:receipt.id,orderId:receipt.orderId,revision:1};
+   if(receipt.revision!==1||r?.requestId!==a.p.requestId||r?.orderId!==receipt.id||r.revision!==1)fail();
+   return {id:receipt.id,revision:1};
   }
  });
  if(typeof engine?.run!=='function')fail();
