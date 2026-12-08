@@ -45,3 +45,24 @@ test('legacy client default unchanged; opt-in shares exact read paths without re
   assert.equal(sends,1);assert.equal(legacyCalls.length,beforeLegacy);
  }finally{globalThis.fetch=originalFetch}
 });
+
+import {createLightspeedProductsRead} from '../services/lightspeed/products.js';
+import {createAlphaReadSources} from '../routes/alphaSharedReads.js';
+test('2026-10 SKU candidate, family, customer and order reads keep exact IDs and no legacy fallback',async()=>{
+ const calls=[],row={id:'0007',family_id:'F',codes:[{type:'CUSTOM',code:'0000123'}],prices:{price_excluding_tax:'12.50'}};
+ let reject=false;
+ const fetchImpl=async(url,opts)=>{const u=new URL(url),path=u.pathname+u.search;calls.push(path);assert.equal(opts.method,'GET');assert.equal(opts.redirect,'error');assert.ok(path.startsWith('/api/2026-10/'));if(reject)return new Response('{}',{status:403});
+ const data=path.includes('/products?sku=')?[row]:path.endsWith('/family')?{id:'F'}:path.includes('/search?')?[]:path.includes('/line_items?')?[]:path.includes('/deliveries?')?[]:path.includes('/purchase_orders?')?[]:path.includes('/products/')?row:{id:'0007'};
+ return new Response(JSON.stringify({data,links:{next:null}}))};
+ const transport=createLightspeedTransport({domain:'fictional',token:'fixture',fetchImpl,readRetries:0});
+ const products=createLightspeedProductsRead({transport,apiVersion:'2026-10'});
+ assert.deepEqual(await products.lookupSkuCandidates('0000123'),{rows:[row],coverage:'vendor-sku-filter',complete:false});
+ assert.equal(calls.at(-1),'/api/2026-10/products?sku=0000123');
+ assert.deepEqual((await products.family('0007')).data,{id:'F'});
+ await assert.rejects(()=>products.exact('0000123'));
+ const sources=createAlphaReadSources({domain:'fictional',token:'fixture',fetchImpl,productApiVersion:'2026-10',domainApiVersion:'2026-10'})({scope:{tenant:'fixture',environment:'test',location:'O',sourceRef:'reviewed'},beforeRequest:()=>{}});
+ assert.equal((await sources.product({id:'0007'})).data.prices.price_excluding_tax,'12.50');
+ await sources.customer({id:'0007'});await sources.customerSearch({q:'example@example.invalid'});await sources.sale({id:'0007'});await sources.saleSearch({invoiceNumber:'0007'});await sources.purchaseOrders();await sources.purchaseOrder({id:'0007'});await sources.receipts({id:'0007'});
+ assert.ok(calls.includes('/api/2026-10/customers/0007'));assert.ok(calls.includes('/api/2026-10/sales/0007'));assert.ok(calls.includes('/api/2026-10/purchase_orders/0007/line_items?page_size=1000'));assert.ok(calls.includes('/api/2026-10/purchase_orders/0007/deliveries?page_size=1000'));assert.ok(calls.some(p=>p.includes('invoice_number=0007')));
+ reject=true;const before=calls.length;await assert.rejects(()=>products.lookupSkuCandidates('0000123'));assert.equal(calls.length,before+1);
+});
