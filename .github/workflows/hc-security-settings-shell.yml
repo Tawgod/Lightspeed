@@ -1,7 +1,7 @@
 name: HC Security Settings shell
 on:
   push:
-    branches: [feature/hc-security-settings-page-20261208, feature/production-czar-security-settings-20261208]
+    branches: [feature/hc-security-settings-page-20261208, feature/production-czar-security-settings-20261208, feature/production-czar-device-lifetime-web-20261208]
     paths:
       - 'shared-web/**'
       - 'tests/hc-security-settings-shell.test.mjs'
@@ -28,5 +28,7 @@ jobs:
           import {createHash} from 'node:crypto';
           const rows=[...createPublicMounts()].map(([path,{body,type,csp}])=>({path:'/HobbyCorner'+path,type,csp,sha256:createHash('sha256').update(body).digest('hex')}));
           console.log('HC_SETTINGS_MANIFEST '+JSON.stringify(rows));
+          const {pinBrowserScript}=await import('./shared-web/gateway-pin-browser.mjs');
+          console.log('HC_PIN_WARNING_HASH '+createHash('sha256').update(pinBrowserScript).digest('base64'));
           NODE
       - run: node shared-web/pin-release-build-test.mjs
