@@ -29,7 +29,7 @@ export function createHcAdminBoundary({enabled=false,deviceAdmin,roleMetadata,ro
    if(!req||typeof req.path!=='string'||!req.path.startsWith(base))return null;
    const route=routes[req.path.slice(base.length)];if(!Object.hasOwn(routes,req.path.slice(base.length)))return reply(404,{status:'NOT_FOUND'});
    if(req.method!==route[0])return reply(405,{status:'INVALID'});
-   if(req.origin!==origin||req.fetchSite!=='same-origin'||req.action!=='1'||typeof req.body!=='string'||Buffer.byteLength(req.body)>32768)return reply(403,{status:'DENIED'});
+   if((req.method==='POST'?req.origin!==origin:!['',origin].includes(req.origin))||req.fetchSite!=='same-origin'||req.action!=='1'||typeof req.body!=='string'||Buffer.byteLength(req.body)>32768)return reply(403,{status:'DENIED'});
    let input;
    if(req.method==='GET'){if(req.body!=='')return reply(400,{status:'INVALID'})}
    else{if(req.contentType!=='application/json')return reply(400,{status:'INVALID'});try{input=JSON.parse(req.body);if(!input||Object.getPrototypeOf(input)!==Object.prototype)throw Error()}catch{return reply(400,{status:'INVALID'})}}
