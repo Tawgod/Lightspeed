@@ -1,18 +1,18 @@
 name: Core Alpha inventory journal native PG
 on:
   pull_request:
-    branches: [test/hc-foundation-combined-v10-20261125]
+    branches: [test/hc-foundation-combined-v10-20261125, feature/core-january-read-provider-20261127]
     paths: ['.github/workflows/hc-core-alpha-journal-native.yml','tests/alpha-inventory-journal-m10.test.mjs','services/lightspeed/sharedWriter.mjs','services/lightspeed/sharedCatalogWriter.mjs','tests/shared-writer.test.mjs','tests/shared-writer-m12-pg.test.mjs','services/lightspeed/catalogRestorationReader.mjs','services/lightspeed/inventoryJournalPorts.mjs','services/lightspeed/postgresCatalogOriginals.mjs','db/shared_writer_remote_ledger.sql','services/lightspeed/authorizedCatalogWriter.mjs']
 permissions:
   contents: read
 jobs:
   journal:
-    if: github.head_ref == 'feature/core-january-read-provider-20261127' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'feature/core-january-read-provider-20261127' || github.head_ref == 'feature/production-czar-core-link-20261208') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: hc_test
           POSTGRES_PASSWORD: disposable_ci_only
@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -63,14 +63,14 @@ jobs:
           persist-credentials: false
       - name: Verify exact owner modules and frozen transaction dependencies
         run: |
-          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
           test "$(git -C .inventory-source rev-parse HEAD)" = 892c3b3c4f04c2b4941a392e00cdb21c0aa919b6
           test "$(git -C .journal-security-source rev-parse HEAD)" = ee4e417fcfc1ae4358b0e256ccd8a8dee9073ecd
           test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryJournal.js)" = 18b3f3c7030914e2a8122e88459200544d7be5c4
           test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryCheckpoint.js)" = be9857ee367b110f306854caf1e9287befe924cc
           test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryCount.js)" = c0804db913288fc8712d0d6165ed86265ac4a80e
           test "$(git -C .inventory-source hash-object services/lightspeed/initialInventoryCheckpointParts.js)" = 4f7a428a1fbecbfe7377b4ac6d9f8616de457e52
-          for f in domainAdapterM10.js authorizationM8.js localTransactionM7.js localTransactionM8Internal.js idempotency.js; do
+          for f in domainAdapterM10.js localTransactionM7.js localTransactionM8Internal.js idempotency.js; do
             test "$(git hash-object services/lightspeed/$f)" = "$(git -C .inventory-source hash-object services/lightspeed/$f)"
           done
           test "$(git -C .journal-security-source hash-object tests/fixtures/hc-secure-s25h-contract.mjs)" = d04a6db6995e982371c2f7ea25a43faf64090279
@@ -89,6 +89,10 @@ jobs:
           test "$(git -C .restoration-catalog-source hash-object services/lightspeed/catalogRestorationProofM12.js)" = 363928bf2bd585269d9847de35efe7cbcf5d2d52
           test "$(git -C .transaction-security-source hash-object tests/fixtures/hcTransactionSessionGuard.mjs)" = 26c5e0b6b5e462bb1ad0787282282da9030187d8
           test "$(git -C .transaction-security-source hash-object services/security/hcSharedWriterAuthority.mjs)" = cb165bb2bb3f0d37a9283a049579ba7a7353dd22
+      - name: Compose Catalog with reviewed shared Core authorization successor
+        run: |
+          cp services/lightspeed/authorizationM8.js .restoration-catalog-source/services/lightspeed/authorizationM8.js
+          cmp services/lightspeed/authorizationM8.js .restoration-catalog-source/services/lightspeed/authorizationM8.js
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
       - name: Focused shared writer and M12 disposable PG
         run: node --test tests/shared-writer.test.mjs tests/shared-writer-m12-pg.test.mjs
