@@ -28,7 +28,7 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
    if(p.status!=='PREVIEW'){status(p.status);editor.replaceChildren();return}
    const summary=kind==='device'?p.impact:p.affectedCount+' employee session policy record(s) affected. Current permissions will be independently evaluated.';
    editor.replaceChildren(node(d,'h3','Confirm security change'),node(d,'p',summary),node(d,'p','Reason: '+intent.reason));
-   const confirm=button('Confirm change',async()=>{if(busy||g!==gen)return;busy=true;confirm.disabled=true;editor.replaceChildren(node(d,'p','Submitting confirmed change…'));try{const r=await client.confirm();status(r.status);if(client.getUncertain()){editor.replaceChildren(node(d,'p','Inspect the recorded result; do not repeat the change.'),button('Inspect change status',()=>void inspect()))}else{editor.replaceChildren();if(r.status!=='COMMITTED_REPORTED')await load()}}finally{busy=false}});
+   const confirm=button('Confirm change',async()=>{if(busy||g!==gen)return;busy=true;confirm.disabled=true;editor.replaceChildren(node(d,'p','Submitting confirmed change…'));try{const r=await client.confirm();status(r.status);if(client.getUncertain()){editor.replaceChildren(node(d,'p','Inspect the recorded result; do not repeat the change.'),button('Inspect change status',()=>void inspect()))}else{editor.replaceChildren();if(r.status!=='COMMITTED_REPORTED'){busy=false;await load();status(r.status)}}}finally{busy=false}});
    editor.append(confirm,button('Cancel',closeEditor));
   }finally{busy=false}
  }
@@ -40,7 +40,7 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
   editor.append(button('Review change',()=>{const r=reason.value.trim(),l=nickname?.value.trim()??null;if(!r||r.length>250||nickname&&(!l||l.length>80)){status('Enter a valid reason and nickname.');return}void stage('device',{kind,target:row.requestId?{requestId:row.requestId}:{site:row.site,device:row.device,generation:row.generation},expectedRevision:row.revision,reason:r,label:l})}),button('Cancel',closeEditor));
  }
  function renderDevices(v){
-  const s=node(d,'section');s.append(node(d,'h3','Computer authorization'));
+  const s=node(d,'section');s.id='computer-authorization';s.append(node(d,'h3','Computer authorization'));
   if(v.status!=='OK'){s.append(node(d,'p','Device records unavailable or not authorized.'));body.append(s);return}
   s.append(node(d,'h3','Pending requests'));if(!v.pending.length)s.append(node(d,'p','No current pending requests.'));
   for(const r of v.pending){const x=node(d,'article');x.append(node(d,'strong',r.label),node(d,'p',r.site+' · Request '+r.requestId.slice(0,8).toUpperCase()),button('Approve',()=>deviceIntent('approve',r)),button('Decline',()=>deviceIntent('deny',r)));s.append(x)}
@@ -73,7 +73,7 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
   }finally{busy=false}
  }
  function renderRoles(v){
-  const s=node(d,'section');s.append(node(d,'h3','Roles and permissions'));
+  const s=node(d,'section');s.id='role-management';s.append(node(d,'h3','Roles and permissions'));
   if(v.status!=='OK'){s.append(node(d,'p','Role records unavailable or not authorized.'));body.append(s);return}
   for(const r of v.document.roles){const x=node(d,'article');x.append(node(d,'strong',r.label),node(d,'p',(r.active?'Active':'Retired')+' · '+r.rules.length+' exact rule(s) · '+v.document.memberships.filter(m=>m.roleId===r.id).length+' memberships'));if(r.active)x.append(button('Edit',()=>void roleEditor('role.update',r)),button('Retire',()=>void roleEditor('role.retire',r)));s.append(x)}
   s.append(button('Create role',()=>void roleEditor('role.create')),button('Assign role',()=>void roleEditor('membership.add')),button('Remove role',()=>void roleEditor('membership.revoke')),button('Add individual rule',()=>void roleEditor('individual.add')),button('Remove individual rule',()=>void roleEditor('individual.revoke')));body.append(s)
