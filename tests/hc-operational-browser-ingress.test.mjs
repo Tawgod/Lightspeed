@@ -51,3 +51,14 @@ test('not configured is closed; separate gateway keys cannot reuse existing PIN 
  const g=createHcOperationalBrowserGateway();assert.equal((await g.handle(request(product))).status,503);assert.equal(await g.handle(request('/HobbyCorner/private/session')),null);
  assert.throws(()=>readHcOperationsKeys({...env,HC_PIN_GATEWAY_KEY_HEX:env.HC_OPERATIONS_GATEWAY_REQUEST_KEY_HEX}))
 });
+
+test('Core pair uses exact service target, independent keys and only its reviewed operation',async()=>{
+ const {readHcCoreReadKeys,createHcActualCoreReadClient,createHcActualCoreReadMount,hcCoreReadProfile}=await import('../services/security/hcCoreReadLink.mjs');
+ const {createHcOperationalProductPorts}=await import('../services/security/hcOperationalProductPorts.mjs');
+ assert.equal(typeof createHcOperationalProductPorts,'function');
+ const e={HC_CORE_READ_LINK_KID:'fixture',HC_CORE_READ_REQUEST_KEY_HEX:randomBytes(32).toString('hex'),HC_CORE_READ_RESPONSE_KEY_HEX:randomBytes(32).toString('hex')};
+ assert.deepEqual(readHcCoreReadKeys(e).operations,[hcCoreReadProfile.operation]);
+ assert.throws(()=>readHcCoreReadKeys({...e,HC_OPERATIONS_GATEWAY_REQUEST_KEY_HEX:e.HC_CORE_READ_REQUEST_KEY_HEX}));
+ assert.throws(()=>createHcActualCoreReadClient({environment:e,verifyLink:()=>true}));
+ assert.throws(()=>createHcActualCoreReadMount({environment:e,verifyLink:()=>true,consumeNonce:()=>true,dispatch:()=>null}));
+});
