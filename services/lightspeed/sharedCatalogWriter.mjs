@@ -29,8 +29,15 @@ export function planCatalogVendorWrite({command,digest,target}={}){
  if(create&&(!Object.hasOwn(v,'name')||!Object.hasOwn(v,'sku')))throw Error('Create fields absent');
  return create?{method:'POST',path:'/api/2026-07/products',body:{...common,...details}}:{method:'PUT',path:'/api/2026-07/products/'+target.providerId,body:{...(Object.keys(common).length?{common}:{}),...(Object.keys(details).length?{details}:{})}};
 }
-export function createCatalogVendorCallbacks({enabled=false,environment='test',connection,readDispatchTarget,confirmDispatch,recordAcknowledgement,readInspectionTarget,confirmInspection,verifyObservation}={}){
- if(environment!=='test'||enabled!==true)throw TypeError('Explicit isolated writer enablement required');
+// 2026-10 member prices: a single atomic PATCH under the existing M12
+// reservation and acknowledgement. Family and collection effects are not
+// silently converted to a second request or a destructive codes replacement.
+export function planModernCatalogVendorWrite({command,digest,target}={}){
+ if(command?.version!=='core.remote.v7'||command.environment!=='test'||hash(command)!==digest||!exact(target,['verified','digest','tenant','target','predecessor','providerId','standalone','priceBasis'])||target.verified!==true||target.digest!==digest||target.tenant!==command.tenant||!same(target.target,command.target)||target.predecessor!==command.predecessor||command.predecessor===null||target.standalone!==true||command.target.variantId!==null||!id(command.target.productId)||!uuid(target.providerId)||!exact(command.values,['retail'])||!money(command.values.retail)||!['excluding_tax','including_tax'].includes(target.priceBasis))throw Error('Modern price effect not admitted');
+ return {method:'PATCH',path:'/api/2026-10/products/'+target.providerId,body:{prices:{['price_'+target.priceBasis]:command.values.retail}}};
+}
+export function createCatalogVendorCallbacks({enabled=false,environment='test',apiVersion='legacy-reviewed',connection,readDispatchTarget,confirmDispatch,recordAcknowledgement,readInspectionTarget,confirmInspection,verifyObservation}={}){
+ if(environment!=='test'||enabled!==true||!['legacy-reviewed','2026-10'].includes(apiVersion))throw TypeError('Explicit reviewed writer enablement required');
  if(!connection||typeof connection.fetchImpl!=='function'||![readDispatchTarget,confirmDispatch,recordAcknowledgement,readInspectionTarget,confirmInspection,verifyObservation].every(f=>typeof f==='function'))throw TypeError('Trusted vendor and independent evidence callbacks required');
  // One shared connection configuration; separate read-only and write-capable
  // transport objects enforce the existing client's mutation boundary.
@@ -39,13 +46,13 @@ export function createCatalogVendorCallbacks({enabled=false,environment='test',c
  return Object.freeze({
   async dispatch({command,digest,eventId}){
    const q={command:copy(command),digest,eventId};if(!uuid(eventId))throw Error('Invalid event');
-   const target=copy(await readDispatchTarget(q)),plan=planCatalogVendorWrite({...q,target});
+   const target=copy(await readDispatchTarget(q)),plan=(apiVersion==='2026-10'?planModernCatalogVendorWrite:planCatalogVendorWrite)({...q,target});
    if(await confirmDispatch({...q,target:copy(target),planDigest:hash(plan)})!==true)throw Error('Dispatch unavailable');
    const response=await transport.request(plan.path,{method:plan.method,body:plan.body,correlationId:eventId});
    // Acknowledgement is NOT readback or causal proof. Store only exact ID and
    // command correlation through the reviewed durable receipt writer.
    const providerId=response?.data?.id??response?.id;
-   if(!uuid(providerId)||plan.method==='PUT'&&providerId!==target.providerId)throw Error('Uncertain acknowledgement');
+   if(!uuid(providerId)||['PUT','PATCH'].includes(plan.method)&&providerId!==target.providerId)throw Error('Uncertain acknowledgement');
    if(await recordAcknowledgement({...q,providerId,planDigest:hash(plan)})!==true)throw Error('Acknowledgement not durably recorded');
   },
   async observe({command,digest,eventId}){
@@ -54,7 +61,7 @@ export function createCatalogVendorCallbacks({enabled=false,environment='test',c
     const target=copy(await readInspectionTarget(q));
     if(!exact(target,['verified','digest','eventId','tenant','target','providerId'])||target.verified!==true||target.digest!==digest||target.eventId!==eventId||target.tenant!==command.tenant||!same(target.target,command.target)||!uuid(target.providerId)||!uuid(eventId)||hash(command)!==digest)return null;
     if(await confirmInspection({...q,target:copy(target)})!==true)return null;
-    const raw=await readTransport.request('/api/2.0/products/'+target.providerId,{correlationId:eventId});
+    const raw=await readTransport.request((apiVersion==='2026-10'?'/api/2026-10/products/':'/api/2.0/products/')+target.providerId,{correlationId:eventId});
     const row=raw?.data??raw;if(row?.id!==target.providerId)return null;
     // Independently verified observation must establish cause, original predecessor,
     // new revision and exact values, not merely echo expected values or HTTP 200.
