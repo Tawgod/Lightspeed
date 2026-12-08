@@ -27,7 +27,7 @@ export function createHcOperationalBrowserGateway({link=null,trustRailwayEnviron
    const r=await link.call(hcOperationsProfile.operation,{path:u.pathname,query:u.search,method:req.method,origin:req.headers.get('origin')??'',fetchSite:'same-origin',action:req.headers.get('x-hc-action')??'',contentType:req.headers.get('content-type')??'',body:data,sessionToken,deviceToken,deadline});
    if(now()>=deadline||!exact(r,['status','body','cookie'])||!statuses.has(r.status)||typeof r.body!=='string'||Buffer.byteLength(r.body)>262144||typeof r.cookie!=='string')return reply(503,'UNAVAILABLE');
    const p=JSON.parse(r.body);if(!p||Object.getPrototypeOf(p)!==Object.prototype)return reply(503,'UNAVAILABLE');
-   const suffix='; Path=/HobbyCorner/; Secure; HttpOnly; SameSite=Strict; Max-Age=604800',prefix='__Secure-hc-device=';
+   const suffix='; Path=/HobbyCorner/; Secure; HttpOnly; SameSite=Strict; Max-Age=31622400',prefix='__Secure-hc-device=';
    if(r.cookie){if(route.route!=='device/request'||r.status!==200||p.status!=='PENDING'||!r.cookie.startsWith(prefix)||!r.cookie.endsWith(suffix)||!tokenOk(r.cookie.slice(prefix.length,-suffix.length)))return reply(503,'UNAVAILABLE')}
    if(route.route==='device/request'&&r.status===200&&(!r.cookie||p.status!=='PENDING'))return reply(503,'UNAVAILABLE');
    return new Response(r.body,{status:r.status,headers:{...headers,...(r.cookie?{'set-cookie':r.cookie}:{})}});
