@@ -27,12 +27,12 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
  if(!Object.keys(targetDeployment).every(k=>deployment?.[k]===targetDeployment[k])||typeof pool?.connect!=='function'||![verifyConnection,authorizeAdmin,verifyEnrollmentIngress,reserveEnrollmentRequest,now].every(f=>typeof f==='function')||!Number.isSafeInteger(enrollmentMs)||enrollmentMs<60000||enrollmentMs>7*86400000)throw Error('REVIEWED_CONTROL_REQUIRED');
  const get=async(c,sql,args)=>(await c.query(sql,args)).rows[0]??null;
  async function tx(fn){
-  let c,started=false,committing=false;
+  let c,started=false,committing=false,bad=false;
   try{c=await pool.connect();if(await verifyConnection(c)!==true)throw Error();const who=await get(c,"SELECT current_user AS role,current_database() AS db,current_setting('server_version_num')::int AS version",[]);if(who?.role!=='hc_pin_control'||who.db!=='hc_owner_stage_test'||who.version<180000||who.version>=190000)throw Error();
    await c.query('BEGIN');started=true;
    await c.query("SELECT pg_advisory_xact_lock(hashtextextended('hc.secure.session/1:hobby-corner',0::bigint))");
    const r=await fn(c);committing=true;await c.query('COMMIT');return r
-  }catch{if(started&&!committing)await c?.query('ROLLBACK').catch(()=>{});return fail(committing?'UNKNOWN':'UNAVAILABLE')}finally{c?.release(committing?undefined:undefined)}
+  }catch{bad=true;if(started&&!committing)await c?.query('ROLLBACK').catch(()=>{});return fail(committing?'UNKNOWN':'UNAVAILABLE')}finally{c?.release(bad?Error('CONTROL_CONNECTION_UNAVAILABLE'):undefined)}
  }
  async function admin(context,operation,target){
   try{const a=await authorizeAdmin(context,{operation,target,requireStrong:operation===MANAGE});
@@ -82,7 +82,7 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
    const p=await get(c,"SELECT actor,binding_digest,intent,expires_at FROM hc_pin_admin.device_previews WHERE tenant=$1 AND preview_id=$2",[tenant,input.previewId]),i=cleanIntent(p?.intent);
    if(!i)return fail('STALE');
    const a=await admin(context,MANAGE,i.target);if(!a||a.employeeId!==p.actor||a.bindingDigest!==p.binding_digest)return fail('DENIED');
-   const digest=sha(JSON.stringify([input.previewId,i.kind,i.target,i.expectedRevision,i.reason,i.label]));
+   const digest=sha(JSON.stringify([input.previewId,i.kind,i.target.requestId??[i.target.site,i.target.device,i.target.generation],i.expectedRevision,i.reason,i.label]));
    const previous=await get(c,"SELECT actor,intent_digest,result FROM hc_pin_admin.device_audit WHERE tenant=$1 AND change_id=$2",[tenant,input.changeId]);
    if(previous)return previous.actor===a.employeeId&&previous.intent_digest===digest?previous.result:fail('STALE');
    if(num(p.expires_at)<=now()||!applicable(i,await inspect(c,i)))return fail('STALE');
@@ -93,6 +93,7 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
     if(count.n<=1)return fail('LAST_STORE_DEVICE')
    }
    if(!same(a,await admin(context,MANAGE,i.target)))return fail('DENIED');
+   if(num(p.expires_at)<=now()||!applicable(i,await inspect(c,i)))return fail('STALE');
    let result;
    if(i.kind==='approve'){
     const r=await get(c,"SELECT fingerprint,site,label FROM hc_pin_admin.device_requests WHERE tenant=$1 AND request_id=$2",[tenant,i.target.requestId]);
