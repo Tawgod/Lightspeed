@@ -16,12 +16,13 @@ export function findExactLightspeedProducts(query, products) {
       (digits.length >= 6 && /^[0-9\s()-]+$/.test(String(value)) &&
        String(value).replace(/\D/g,'') === digits)));
 }
-export function createLightspeedProductsRead({ transport } = {}) {
+export function createLightspeedProductsRead({ transport, apiVersion = '2.0' } = {}) {
   if (typeof transport?.request !== 'function') throw new TypeError('Lightspeed transport required.');
+  if (!['2.0','2026-10'].includes(apiVersion)) throw new TypeError('Reviewed product API version required.');
   return Object.freeze({
     get: productId => {
       if (!productId || !String(productId).trim()) throw new TypeError('Product ID required.');
-      return transport.request('/api/2.0/products/' + encodeURIComponent(String(productId)));
+      return transport.request('/api/'+apiVersion+'/products/' + encodeURIComponent(String(productId)));
     },
     async exact(identifier) {
       const q = String(identifier ?? '').trim();
