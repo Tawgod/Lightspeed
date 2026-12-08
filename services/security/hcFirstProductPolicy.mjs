@@ -21,6 +21,9 @@ export function createHcFirstProductPolicy({release,readCurrentRelease,readEmplo
  function resolved(d,employeeId){
   const roleIds=d.memberships.filter(m=>m.employeeId===employeeId).map(m=>m.roleId);
   const all=[...d.roles.filter(v=>v.active&&roleIds.includes(v.id)).flatMap(v=>v.rules),...d.individual.filter(v=>v.employeeId===employeeId).map(v=>v.rule)];
+  return project(all);
+ }
+ function project(all){
   const fs=r.fields.filter(f=>all.some(x=>equal(x,rule(f,'grant')))&&!all.some(x=>equal(x,rule(f,'restrict'))));
   // An operation without its canonical identity fields is not a grant.
   if(!fields(fs))return empty();
@@ -59,5 +62,11 @@ export function createHcFirstProductPolicy({release,readCurrentRelease,readEmplo
   const d=q?.decision;
   return current()&&q.route==='product.read'&&q.tool===tool&&d?.operation===op&&r.employeeIds.includes(d.employeeId)&&eligibleContext(d.context)&&equal(d.scope,r.scope)&&equal(d.target,r.target)&&fields(d.fields)&&d.fields.every(f=>r.fields.includes(f))&&(!q.projection||q.projection.revision===r.scope.revision&&Object.keys(q.projection.data??{}).every(f=>d.fields.includes(f)))?'CURRENT':'DENIED'
  }
- return Object.freeze({loadOptions,resolvePlan,readScope,readGrant,checkAuthorityFence});
+ // Reuse the same field projection when the operational role composer supplies
+ // independently released exact grants; no additional product policy shape.
+ function resolvePolicy({employeeId,rules}={}){
+  if(!current()||!r.employeeIds.includes(employeeId)||!Array.isArray(rules)||!rules.every(x=>knownRule(x)&&x.kind==='grant'))throw Error('PRODUCT_ROLE_RULES_NOT_CURRENT');
+  return project(rules).policy.toolPolicies[tool]??null;
+ }
+ return Object.freeze({loadOptions,resolvePlan,resolvePolicy,readScope,readGrant,checkAuthorityFence});
 }
