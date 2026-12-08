@@ -32,8 +32,8 @@ export function createJanuaryReadProvider({products,inventory,collection,scope,c
  }
  return Object.freeze({product,quantities,catalog});
 }
-export function createV10JanuaryReadProvider({transport,scope,clock,maxPages=20,maxRows=20000}={}){
- const products=createLightspeedProductsRead({transport});
+export function createV10JanuaryReadProvider({transport,scope,clock,maxPages=20,maxRows=20000,productApiVersion='2.0'}={}){
+ const products=createLightspeedProductsRead({transport,apiVersion:productApiVersion});
  const inventory=createLightspeedInventoryRead({transport});
  const collection=()=>readLightspeedCollection({transport,path:'/api/2026-07/products?page_size=1000',pagination:'version',maxPages,maxRows});
  return createJanuaryReadProvider({products,inventory,collection,scope,clock});
