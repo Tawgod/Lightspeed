@@ -109,5 +109,12 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
    }catch{return unavailable()}finally{bound?.close();requests.delete(req)}
   }});
  }
- return Object.freeze({invoke,browser,createReadConsumer,createDomainConsumer});
+ // Local-only adapter for the existing employee session, no dispatcher route.
+ async function verifyAdminSession({scope,deadline,token}={}){
+  const t=now();
+  if(!exact(scope,['tenant','environment','audience','site','device','generation'])||scope.tenant!==tenant||scope.environment!=='test'||scope.audience!==audience||![scope.site,scope.device,scope.generation].every(atom)||!Number.isSafeInteger(deadline)||deadline<=t||deadline>t+7000||!tokenOk(token))return unavailable();
+  const req=Object.freeze({});requests.set(req,{scope:structuredClone(scope),deadline});
+  try{const r=await session.verifyPassiveAdmin(req,token);return now()<deadline?r:unavailable()}finally{requests.delete(req)}
+ }
+ return Object.freeze({invoke,browser,createReadConsumer,createDomainConsumer,verifyAdminSession});
 }
