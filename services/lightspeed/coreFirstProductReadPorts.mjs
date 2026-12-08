@@ -90,7 +90,7 @@ const canonicalService=Object.freeze({projectId:'f7e91de7-43f6-472e-b4ca-46b0623
 export function createCoreCanonicalFirstProductReadPorts({enabled=false,environment='test',service,consumerDeployment,verifyService,readConnection,review,readReviewedRelease,catalog,security,clock=Date.now}={}){
  if(environment!=='test'||typeof enabled!=='boolean')throw TypeError('Isolated development only');
  if(!enabled)return null;
- if(!equal(service,canonicalService)||!equal(consumerDeployment,deploymentIds)||!fn(verifyService)||!fn(readConnection))throw TypeError('Exact canonical service and consumer review required');
+ if(review?.productApiVersion!=='2026-10'||!equal(service,canonicalService)||!equal(consumerDeployment,deploymentIds)||!fn(verifyService)||!fn(readConnection))throw TypeError('Exact canonical service and consumer review required');
  const context=q=>({service:{...canonicalService},consumerDeployment:{...deploymentIds},operation:'product.read',reference:q.reference,domain:q.domain,scope:structuredClone(q.scope),target:structuredClone(q.target),...(q.productApiVersion?{productApiVersion:q.productApiVersion}:{})});
  const confirmConnection=async q=>{try{return await verifyService(context(q))===true}catch{return false}};
  const openReadConnection=async q=>{
