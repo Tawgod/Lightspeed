@@ -98,6 +98,13 @@ jobs:
           test "$(git -C .purchasing-source hash-object tests/fixtures/purchase-order-receipt-evidence.json)" = 3f28e27b14b8e7436d375772d0806bb1b2a7cce0
       - name: Verify paired reviewed-reference selector
         run: test "$(git -C .catalog-source hash-object services/lightspeed/catalogAlphaReviewedReferences.js)" = fb5cc780a276ccd0ff649dd90f9cdb4dc5d1107f
+      - uses: actions/checkout@v4
+        with:
+          ref: 573c2b977d09d7a0c8bc517433557909c40b30da
+          path: .shared-auth-source
+          persist-credentials: false
+      - name: Verify released shared domain guard
+        run: test "$(git -C .shared-auth-source hash-object services/security/hcSharedToolReadGuard.mjs)" = 1fdf410075f72b444faf9b4eb850a0382c67c30d
       - name: Focused private host and reference release
         run: node --test tests/alpha-private-host.test.mjs tests/alpha-release-scope.test.mjs tests/core-legacy-read-compat.test.mjs
 
