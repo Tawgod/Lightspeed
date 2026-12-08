@@ -4,7 +4,7 @@ import {createOrdersEntryFlow} from './orders-entry-flow.mjs';
 // flags describe released UI ports only, never a server-side permission grant.
 export function mountOperationalOrderEntry({root,scopeRevision,learnRevisionFromRead=false,dispatch,writeDispatch,newRequestId,subscribeInvalidation,capabilities=[],readSelectedProductEvidence,notify=()=>{}}={}){
  if(!Array.isArray(capabilities)||new Set(capabilities).size!==capabilities.length||capabilities.some(x=>!['orderCreate','productCreate','productEdit'].includes(x))||typeof subscribeInvalidation!=='function'||capabilities.length&&(![writeDispatch,newRequestId].every(f=>typeof f==='function'))||capabilities.includes('productEdit')&&typeof readSelectedProductEvidence!=='function')throw TypeError('Exact released Orders entry ports required');
- const intake=mountSpecialOrdersAlpha({root,scopeRevision,learnRevisionFromRead,dispatch,notify,allowIndividualPreorderDraft:true});
+ const intake=mountSpecialOrdersAlpha({root,scopeRevision,learnRevisionFromRead,dispatch,notify,allowIndividualPreorderDraft:true,allowCatalogWithoutCustomer:true});
  let closed=false,unsubscribe,flow,selectedEdit=null,reading=false,handledVerified=null;
  const dispose=()=>{if(closed)return;closed=true;flow?.dispose();intake.dispose();root.replaceChildren();if(typeof unsubscribe==='function')unsubscribe()};
  try{
