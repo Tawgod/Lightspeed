@@ -57,13 +57,13 @@ export function createHcOperationalBrowserOwner({environment,admission,createAdm
   // Enrollment uses the existing durable rate limiter. Until trusted per-source
   // edge observations are commissioned, a single shared request bucket is
   // deliberately stricter (6/min across the gateway), never a client claim.
-  const context=route.kind==='enrollment'?Object.freeze({unadmitted:!device,bucket:'canonical-gateway-enrollment',...(x.deviceToken?{deviceCookie:x.deviceToken}:{})}):Object.freeze({scope,token:x.sessionToken,deadline:x.deadline});
+  const context=route.kind==='enrollment'?Object.freeze({unadmitted:!device,bucket:'canonical-gateway-enrollment',...(route.route==='device/status'?{deviceCookie:x.deviceToken}:{})}):Object.freeze({scope,token:x.sessionToken,deadline:x.deadline});
   contexts.set(req,{kind:route.kind,context,deadline:x.deadline});
   try{
    const r=await admin.handle(req);
    if(!r||!Number.isInteger(r.status)||typeof r.body!=='string'||Buffer.byteLength(r.body)>262144||typeof r.cookie!=='string'||now()>=x.deadline||await current()!==true)return reply(503,'UNAVAILABLE');
    if(route.kind==='admin'){
-    const after=await readDevice();if(!after||after.site!==device.site||after.device!==device.device||after.generation!==device.generation)return reply(403,'DENIED');
+    const after=await readDevice();if(!after||after.site!==device.site||after.device!==device.device||after.generation!==device.generation)return x.method==='POST'?reply(503,'UNAVAILABLE'):reply(403,'DENIED');
    }
    return {status:r.status,body:r.body,cookie:r.cookie};
   }finally{contexts.delete(req)}
