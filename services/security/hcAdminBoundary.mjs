@@ -11,6 +11,7 @@ const routes=Object.freeze({
  'device/confirm':['POST','admin','confirm'],
  'device/change-status':['POST','admin','changeStatus'],
  'roles':['GET','admin','roleList'],
+ 'role/options':['GET','admin','roleOptions'],
  'role/preview':['POST','admin','rolePreview'],
  'role/confirm':['POST','admin','roleConfirm'],
  'role/change-status':['POST','admin','roleStatus']
@@ -21,7 +22,7 @@ export const hcAdminPaths=Object.freeze(Object.keys(routes).map(x=>base+x));
 export function createHcAdminBoundary({enabled=false,deviceAdmin,roleMetadata,rolePublisher,admit}={}){
  if(enabled!==true)return null;
  if(typeof admit!=='function'||!deviceAdmin||!roleMetadata||!rolePublisher)throw Error('REVIEWED_ADMIN_BOUNDARY_REQUIRED');
- const api={...deviceAdmin,roleList:roleMetadata.list,rolePreview:roleMetadata.preview,roleConfirm:rolePublisher.confirm,roleStatus:rolePublisher.changeStatus};
+ const api={...deviceAdmin,roleList:roleMetadata.list,roleOptions:roleMetadata.options,rolePreview:roleMetadata.preview,roleConfirm:rolePublisher.confirm,roleStatus:rolePublisher.changeStatus};
  if(Object.values(routes).some(x=>typeof api[x[2]]!=='function'))throw Error('MISSING_ADMIN_PORT');
  const reply=(status,body,cookie='')=>({status,body:JSON.stringify(body),cookie,headers:{'Cache-Control':'no-store','Content-Type':'application/json','X-Content-Type-Options':'nosniff'}});
  async function handle(req){
