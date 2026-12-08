@@ -19,12 +19,35 @@ export function findExactLightspeedProducts(query, products) {
 export function createLightspeedProductsRead({ transport, apiVersion = '2.0' } = {}) {
   if (typeof transport?.request !== 'function') throw new TypeError('Lightspeed transport required.');
   if (!['2.0','2026-10'].includes(apiVersion)) throw new TypeError('Reviewed product API version required.');
+  const modern=apiVersion==='2026-10';
+  const modernOnly=()=>{if(!modern)throw new TypeError('Modern product profile required.')};
   return Object.freeze({
+    async lookupSkuCandidates(identifier) {
+      modernOnly();
+      if(typeof identifier!=='string'||!identifier.trim()||identifier.length>256||/[\x00-\x1f\x7f]/.test(identifier))throw new TypeError('Exact SKU string required.');
+      // The documented SKU filter ignores all other parameters. This is
+      // candidate evidence only, not catalog/UPC/supplier namespace coverage.
+      const q=identifier.trim();
+      const rows=await readLightspeedCollection({transport,path:'/api/2026-10/products?sku='+encodeURIComponent(q),pagination:'single',maxPages:3,maxRows:1000});
+      const seen=new Set(),matches=[];
+      for(const row of rows){
+        if(typeof row?.id!=='string'||!row.id||seen.has(row.id)||!Array.isArray(row.codes)||row.codes.some(c=>typeof c?.type!=='string'||typeof c.code!=='string'))throw new LightspeedIncompleteReadError('Invalid modern product candidate.');
+        seen.add(row.id);
+        if(row.codes.some(c=>c.code===q))matches.push(row);
+      }
+      return {rows:matches,coverage:'vendor-sku-filter',complete:false};
+    },
+    family: productId=>{
+      modernOnly();
+      if(typeof productId!=='string'||!productId.trim())throw new TypeError('Product ID required.');
+      return transport.request('/api/2026-10/products/'+encodeURIComponent(productId)+'/family');
+    },
     get: productId => {
       if (!productId || !String(productId).trim()) throw new TypeError('Product ID required.');
       return transport.request('/api/'+apiVersion+'/products/' + encodeURIComponent(String(productId)));
     },
     async exact(identifier) {
+      if(modern)throw new TypeError('Use reviewed modern SKU candidate and Catalog proof, not legacy exact lookup.');
       const q = String(identifier ?? '').trim();
       if (!q) throw new TypeError('Identifier required.');
       const paths = [
