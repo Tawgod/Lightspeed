@@ -30,7 +30,7 @@ export async function startHcSecurePin(environment=process.env,{createOperationa
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'0.0.0.0',resolve)});
  console.log(owner?'HC_SECURE_PIN_OWNER_HTTP_READY':'HC_SECURE_RUNTIME_READINESS_OK read_only=true restricted_runtime=true login_routes=false');
  let closing=false;
- const close=async()=>{if(closing)return;closing=true;server.close();owner?.close();await ports?.close()};
+ const close=async()=>{if(closing)return;closing=true;server.close();await owner?.close();await ports?.close()};
  process.once('SIGTERM',close);process.once('SIGINT',close);
  return Object.freeze({server,close});
 }
