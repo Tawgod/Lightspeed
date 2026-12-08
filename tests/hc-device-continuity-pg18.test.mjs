@@ -52,8 +52,9 @@ test('disposable PG18 actual control-role re-enrollment preserves old device, re
  sql(buildContinuityInsert(p),false);
  sql(buildContinuityInsert({...p,fingerprint:'d'.repeat(64),generation:'g-'+'d'.repeat(32)}),false);
  assert.equal(sql("SELECT count(*) FROM hc_pin_admission.devices;"),'2');
- sql("INSERT INTO hc_pin_admission.devices VALUES('hobby-corner','"+"e".repeat(64)+"','store','ExpiredFixture','fixture-expired',true,"+(Date.now()-10000)+");");
- sql(buildContinuityInsert({...p,oldDevice:'ExpiredFixture',oldExpiry:Date.now()-10000,newDevice:'DeniedReplacement',fingerprint:'f'.repeat(64)}),false);
+ const expired=Date.now()-10000;
+ sql("INSERT INTO hc_pin_admission.devices VALUES('hobby-corner','"+"e".repeat(64)+"','store','ExpiredFixture','fixture-expired',true,"+expired+");");
+ sql(buildContinuityInsert({...p,oldDevice:'ExpiredFixture',oldExpiry:expired,newDevice:'DeniedReplacement',fingerprint:'f'.repeat(64)}),false);
  sql("BEGIN; SET LOCAL ROLE hc_pin_admission_runtime; INSERT INTO hc_pin_admission.devices VALUES('hobby-corner','"+"9".repeat(64)+"','store','DeniedRuntime','fixture-denied',true,"+oldExpiry+"); COMMIT;",false);
  assert.equal(sql("SELECT count(*) FROM hc_pin_session.sessions;"),'0');
  sql("CREATE SCHEMA hc_pin_admin;");
