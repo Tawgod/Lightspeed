@@ -81,5 +81,19 @@ export function createHcRolePolicyPublisher({enabled=false,deployment,pool,verif
    const r=await execute();committing=true;await c.query('COMMIT');return r
   }catch{bad=true;if(started&&!committing)await c?.query('ROLLBACK').catch(()=>{});return fail(committing?'UNKNOWN':'UNAVAILABLE')}finally{c?.release(bad?Error('CONTROL_CONNECTION_UNAVAILABLE'):undefined)}
  }
- return Object.freeze({confirm})
+ async function changeStatus(context,input){
+  if(!exact(input,['changeId'])||!uuid(input.changeId))return fail('INVALID');
+  const actor=await auth(context);if(!actor)return fail('DENIED');
+  let c;try{
+   c=await pool.connect();if(await verifyConnection(c)!==true)return fail('UNAVAILABLE');
+   const who=await get(c,"SELECT current_user AS role,current_database() AS db,current_setting('server_version_num')::int AS version",[]);
+   if(who?.role!=='hc_pin_control'||who.db!=='hc_owner_stage_test'||who.version<180000||who.version>=190000)return fail('UNAVAILABLE');
+   const r=await get(c,'SELECT actor,result FROM hc_pin_admin.role_publications WHERE tenant=$1 AND change_id=$2',[tenant,input.changeId]);
+   if(!r||r.actor!==actor.employeeId)return fail('NOT_FOUND');
+   if(!same(actor,await auth(context)))return fail('DENIED');
+   // Historical receipt only. Current state must be independently loaded.
+   return {status:'VERIFIED_RECEIPT',receipt:r.result}
+  }catch{return fail('UNAVAILABLE')}finally{c?.release()}
+ }
+ return Object.freeze({confirm,changeStatus})
 }
