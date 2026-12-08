@@ -3,6 +3,7 @@
 // evaluator, public route or new session store. The role owner supplies the
 // current server-side preview/plan and writes its metadata in this transaction.
 import {createHash,randomUUID} from 'node:crypto';
+import {isDeepStrictEqual as equal} from 'node:util';
 import {selectHcToolPolicySnapshot} from './hcToolPolicySnapshot.mjs';
 const tenant='hobby-corner',deploymentTarget={projectId:'120de974-f2e8-46be-9a00-8eb8b1be4cc4',environmentId:'8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c',serviceId:'8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'};
 const sha=x=>createHash('sha256').update(x).digest('hex');
@@ -71,7 +72,7 @@ export function createHcRolePolicyPublisher({enabled=false,deployment,pool,verif
      await c.query("UPDATE hc_pin_session.sessions SET revoked=true,revision=revision+1 WHERE tenant=$1 AND employee=$2 AND NOT revoked",[tenant,x.employeeId]);
      const read=await get(c,"SELECT version,policy,employment_hold FROM hc_pin_session.state WHERE tenant=$1 AND employee=$2",[tenant,x.employeeId]);
      const live=await get(c,"SELECT count(*)::int AS n FROM hc_pin_session.sessions WHERE tenant=$1 AND employee=$2 AND NOT revoked",[tenant,x.employeeId]);
-     if(Number(read?.version)!==x.expectedVersion+1||read.employment_hold!==false||read.policy?.revision!==p.revision||live.n!==0)throw Error();
+     if(Number(read?.version)!==x.expectedVersion+1||read.employment_hold!==false||!equal(read.policy,p)||live.n!==0)throw Error();
      affected.push({employeeId:x.employeeId,revision:p.revision})
     }
     const result={status:'COMMITTED',changeId:input.changeId,affected};
