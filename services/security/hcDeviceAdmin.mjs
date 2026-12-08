@@ -22,6 +22,7 @@ const cleanIntent=x=>{
 const requestView=r=>({requestId:r.request_id,site:r.site,label:r.label,status:r.status,expiresAt:num(r.expires_at),revision:sha(JSON.stringify([r.request_id,String(r.revision),r.status,String(r.expires_at)]))});
 const deviceView=r=>({site:r.site,device:r.device,generation:r.generation,label:r.label??r.device,active:r.active,expiresAt:num(r.not_after),revision:sha(JSON.stringify([r.site,r.device,r.generation,r.active,String(r.not_after),r.label??r.device,String(r.label_revision??0)]))});
 const READ='workstations.read',MANAGE='workstations.manage';
+const tokenValid=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{43}$/.test(x)&&Buffer.from(x,'base64url').length===32&&Buffer.from(x,'base64url').toString('base64url')===x;
 export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnection,authorizeAdmin,verifyEnrollmentIngress,reserveEnrollmentRequest,now=Date.now,enrollmentMs=7*86400000}={}){
  if(enabled!==true)return null;
  if(!Object.keys(targetDeployment).every(k=>deployment?.[k]===targetDeployment[k])||typeof pool?.connect!=='function'||![verifyConnection,authorizeAdmin,verifyEnrollmentIngress,reserveEnrollmentRequest,now].every(f=>typeof f==='function')||!Number.isSafeInteger(enrollmentMs)||enrollmentMs<60000||enrollmentMs>7*86400000)throw Error('REVIEWED_CONTROL_REQUIRED');
@@ -56,6 +57,37 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
     const q=await c.query("INSERT INTO hc_pin_admin.device_requests(tenant,request_id,fingerprint,site,label,created_at,expires_at,status) VALUES($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING request_id",[tenant,requestId,sha(token),input.site,input.label,t,expiresAt]);if(q.rowCount!==1)throw Error();return {status:'PENDING',requestId,expiresAt}});
    return r.status==='PENDING'?{...r,deviceCookie:token}:r
   }catch{return fail('UNAVAILABLE')}
+ }
+ // The ingress verifier MUST obtain the cookie from the exact admitted
+ // gateway request, never from JSON. No raw fingerprint or token in response.
+ async function requestStatus(context){
+  try{
+   const ingress=await verifyEnrollmentIngress(context);
+   if(!exact(ingress,['unadmitted','bucket','deviceCookie'])||!label(ingress.bucket,512)||!tokenValid(ingress.deviceCookie)||await reserveEnrollmentRequest(ingress.bucket)!==true)return fail('DENIED');
+   return tx(async c=>{
+    const r=await get(c,"SELECT request_id,status,expires_at FROM hc_pin_admin.device_requests WHERE tenant=$1 AND fingerprint=$2",[tenant,sha(ingress.deviceCookie)]);
+    if(!r)return fail('NOT_FOUND');
+    if(r.status==='approved'){
+     const d=await get(c,"SELECT active,not_after FROM hc_pin_admission.devices WHERE tenant=$1 AND fingerprint=$2",[tenant,sha(ingress.deviceCookie)]);
+     return d?.active===true&&num(d.not_after)>now()?{status:'APPROVED',expiresAt:num(d.not_after)}:fail('EXPIRED');
+    }
+    if(r.status==='denied')return fail('DENIED');
+    return num(r.expires_at)>now()?{status:'PENDING',requestId:r.request_id,expiresAt:num(r.expires_at)}:fail('EXPIRED');
+   });
+  }catch{return fail('UNAVAILABLE')}
+ }
+ async function changeStatus(context,input){
+  if(!exact(input,['changeId'])||!uuid(input.changeId))return fail('INVALID');
+  const a=await admin(context,MANAGE,null);if(!a)return fail('DENIED');
+  return tx(async c=>{
+   const r=await get(c,"SELECT actor,target,result FROM hc_pin_admin.device_audit WHERE tenant=$1 AND change_id=$2",[tenant,input.changeId]);
+   if(!r||r.actor!==a.employeeId)return fail('NOT_FOUND');
+   const target=JSON.parse(r.target);
+   if(!same(a,await admin(context,MANAGE,target)))return fail('DENIED');
+   // Historical receipt and independent current readback are distinguished.
+   const current=await inspect(c,{target:r.result.device?{site:r.result.device.site,device:r.result.device.device,generation:r.result.device.generation}:target});
+   return {status:'VERIFIED_RECEIPT',receipt:r.result,current};
+  });
  }
  async function list(context){
   const a=await admin(context,READ,null);if(!a)return fail('DENIED');
@@ -122,5 +154,5 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
    return result
   })
  }
- return Object.freeze({requestDevice,list,preview,confirm})
+ return Object.freeze({requestDevice,requestStatus,changeStatus,list,preview,confirm})
 }
