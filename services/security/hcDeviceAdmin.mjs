@@ -13,10 +13,14 @@ const site=x=>['store','home'].includes(x);
 const num=x=>{const n=Number(x);if(!Number.isSafeInteger(n)||n<0)throw Error('UNAVAILABLE');return n};
 const fail=status=>({status});
 const rev=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+export const hcDeviceMaxDays=365;
+const DAY=86400000;
+const validDuration=x=>Number.isSafeInteger(x)&&x>=1&&x<=hcDeviceMaxDays;
 const cleanIntent=x=>{
- if(!exact(x,['kind','target','expectedRevision','reason','label'])||!['approve','deny','rename','revoke'].includes(x.kind)||!rev(x.expectedRevision)||!label(x.reason,250))return null;
+ if(!(exact(x,['kind','target','expectedRevision','reason','label'])||exact(x,['kind','target','expectedRevision','reason','label','durationDays']))||!['approve','deny','rename','revoke'].includes(x.kind)||!rev(x.expectedRevision)||!label(x.reason,250))return null;
  if(['approve','deny'].includes(x.kind)){if(!exact(x.target,['requestId'])||!uuid(x.target.requestId)||x.label!==null)return null}
  else if(!exact(x.target,['site','device','generation'])||!site(x.target.site)||!atom(x.target.device)||!atom(x.target.generation)||(x.kind==='rename'?!label(x.label,80):x.label!==null))return null;
+ if(Object.hasOwn(x,'durationDays')&&(x.kind==='approve'?!validDuration(x.durationDays):x.durationDays!==null))return null;
  return structuredClone(x);
 };
 const requestView=r=>({requestId:r.request_id,site:r.site,label:r.label,status:r.status,expiresAt:num(r.expires_at),revision:sha(JSON.stringify([r.request_id,String(r.revision),r.status,String(r.expires_at)]))});
@@ -25,7 +29,7 @@ const READ='workstations.read',MANAGE='workstations.manage';
 const tokenValid=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{43}$/.test(x)&&Buffer.from(x,'base64url').length===32&&Buffer.from(x,'base64url').toString('base64url')===x;
 export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnection,authorizeAdmin,verifyEnrollmentIngress,reserveEnrollmentRequest,now=Date.now,enrollmentMs=7*86400000}={}){
  if(enabled!==true)return null;
- if(!Object.keys(targetDeployment).every(k=>deployment?.[k]===targetDeployment[k])||typeof pool?.connect!=='function'||![verifyConnection,authorizeAdmin,verifyEnrollmentIngress,reserveEnrollmentRequest,now].every(f=>typeof f==='function')||!Number.isSafeInteger(enrollmentMs)||enrollmentMs<60000||enrollmentMs>7*86400000)throw Error('REVIEWED_CONTROL_REQUIRED');
+ if(!Object.keys(targetDeployment).every(k=>deployment?.[k]===targetDeployment[k])||typeof pool?.connect!=='function'||![verifyConnection,authorizeAdmin,verifyEnrollmentIngress,reserveEnrollmentRequest,now].every(f=>typeof f==='function')||!Number.isSafeInteger(enrollmentMs)||enrollmentMs<60000||enrollmentMs>hcDeviceMaxDays*DAY)throw Error('REVIEWED_CONTROL_REQUIRED');
  const get=async(c,sql,args)=>(await c.query(sql,args)).rows[0]??null;
  async function tx(fn){
   let c,started=false,committing=false,bad=false;
@@ -66,7 +70,7 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
    if(!exact(ingress,['unadmitted','bucket','deviceCookie'])||!label(ingress.bucket,512)||!tokenValid(ingress.deviceCookie)||await reserveEnrollmentRequest(ingress.bucket)!==true)return fail('DENIED');
    return tx(async c=>{
     const r=await get(c,"SELECT request_id,status,expires_at FROM hc_pin_admin.device_requests WHERE tenant=$1 AND fingerprint=$2",[tenant,sha(ingress.deviceCookie)]);
-    if(!r)return fail('NOT_FOUND');
+    if(!r){const d=await get(c,"SELECT active,not_after FROM hc_pin_admission.devices WHERE tenant=$1 AND fingerprint=$2",[tenant,sha(ingress.deviceCookie)]);return d?.active===true&&num(d.not_after)>now()?{status:'APPROVED',expiresAt:num(d.not_after)}:d?fail('EXPIRED'):fail('NOT_FOUND');}
     if(r.status==='approved'){
      const d=await get(c,"SELECT active,not_after FROM hc_pin_admission.devices WHERE tenant=$1 AND fingerprint=$2",[tenant,sha(ingress.deviceCookie)]);
      return d?.active===true&&num(d.not_after)>now()?{status:'APPROVED',expiresAt:num(d.not_after)}:fail('EXPIRED');
@@ -105,7 +109,7 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
    if(!same(a,await admin(context,MANAGE,i.target)))return fail('DENIED');
    const previewId=randomUUID(),expiresAt=now()+120000;
    await c.query("INSERT INTO hc_pin_admin.device_previews VALUES($1,$2,$3,$4,$5,$6)",[tenant,previewId,a.employeeId,a.bindingDigest,i,expiresAt]);
-   return {status:'PREVIEW',previewId,expiresAt,intent:i,current,impact:i.kind==='revoke'?'Remove device access and revoke its sessions':i.kind==='approve'?'Authorize the requesting browser for the configured bounded lifetime':i.kind==='deny'?'Reject the pending browser request':'Change only the display nickname'}
+   return {status:'PREVIEW',previewId,expiresAt,intent:i,current,impact:i.kind==='revoke'?'Remove device access and revoke its sessions':i.kind==='approve'?'Authorize the requesting browser for '+(i.durationDays??enrollmentMs/DAY)+' day(s) from confirmation':i.kind==='deny'?'Reject the pending browser request':'Change only the display nickname'}
   })
  }
  async function confirm(context,input){
@@ -114,7 +118,7 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
    const p=await get(c,"SELECT actor,binding_digest,intent,expires_at FROM hc_pin_admin.device_previews WHERE tenant=$1 AND preview_id=$2",[tenant,input.previewId]),i=cleanIntent(p?.intent);
    if(!i)return fail('STALE');
    const a=await admin(context,MANAGE,i.target);if(!a||a.employeeId!==p.actor||a.bindingDigest!==p.binding_digest)return fail('DENIED');
-   const digest=sha(JSON.stringify([input.previewId,i.kind,i.target.requestId??[i.target.site,i.target.device,i.target.generation],i.expectedRevision,i.reason,i.label]));
+   const digest=sha(JSON.stringify([input.previewId,i.kind,i.target.requestId??[i.target.site,i.target.device,i.target.generation],i.expectedRevision,i.reason,i.label,...(Object.hasOwn(i,'durationDays')?[i.durationDays]:[])]));
    const previous=await get(c,"SELECT actor,intent_digest,result FROM hc_pin_admin.device_audit WHERE tenant=$1 AND change_id=$2",[tenant,input.changeId]);
    if(previous)return previous.actor===a.employeeId&&previous.intent_digest===digest?previous.result:fail('STALE');
    if(num(p.expires_at)<=now()||!applicable(i,await inspect(c,i)))return fail('STALE');
@@ -129,7 +133,7 @@ export function createHcDeviceAdmin({enabled=false,deployment,pool,verifyConnect
    let result;
    if(i.kind==='approve'){
     const r=await get(c,"SELECT fingerprint,site,label FROM hc_pin_admin.device_requests WHERE tenant=$1 AND request_id=$2",[tenant,i.target.requestId]);
-    const device='pc-'+randomUUID(),generation='g-'+randomUUID(),expiresAt=now()+enrollmentMs;
+    const device='pc-'+randomUUID(),generation='g-'+randomUUID(),expiresAt=now()+(i.durationDays===undefined?enrollmentMs:i.durationDays*DAY);
     await c.query("INSERT INTO hc_pin_admission.devices VALUES($1,$2,$3,$4,$5,true,$6)",[tenant,r.fingerprint,r.site,device,generation,expiresAt]);
     await c.query("INSERT INTO hc_pin_admin.device_labels(tenant,site,device,generation,label) VALUES($1,$2,$3,$4,$5)",[tenant,r.site,device,generation,r.label]);
     await c.query("UPDATE hc_pin_admin.device_requests SET status='approved',revision=revision+1 WHERE tenant=$1 AND request_id=$2",[tenant,i.target.requestId]);
