@@ -41,15 +41,26 @@ CREATE TABLE hc_pin_admin.role_publications(
  preview_id uuid NOT NULL, reason text NOT NULL CHECK(length(reason) BETWEEN 1 AND 250),
  at_ms bigint NOT NULL, result jsonb NOT NULL, PRIMARY KEY(tenant,change_id),
  UNIQUE(tenant,preview_id));
+CREATE TABLE hc_pin_admin.enrollment_rate(
+ tenant text NOT NULL CHECK(tenant='hobby-corner'), bucket text NOT NULL,
+ window_start bigint NOT NULL, attempts int NOT NULL CHECK(attempts>0), PRIMARY KEY(tenant,bucket,window_start));
+CREATE TABLE hc_pin_admin.role_registry(
+ tenant text PRIMARY KEY CHECK(tenant='hobby-corner'), revision uuid NOT NULL, document jsonb NOT NULL);
+CREATE TABLE hc_pin_admin.role_previews(
+ tenant text NOT NULL CHECK(tenant='hobby-corner'), preview_id uuid NOT NULL,
+ actor text NOT NULL, binding_digest text NOT NULL CHECK(binding_digest~'^[a-f0-9]{64}$'),
+ expires_at bigint NOT NULL, intent jsonb NOT NULL, plan jsonb NOT NULL, PRIMARY KEY(tenant,preview_id));
 DO $$DECLARE t text;BEGIN
- FOREACH t IN ARRAY ARRAY['device_requests','device_labels','device_previews','device_audit','role_publications'] LOOP
+ FOREACH t IN ARRAY ARRAY['device_requests','device_labels','device_previews','device_audit','role_publications','enrollment_rate','role_registry','role_previews'] LOOP
  EXECUTE format('ALTER TABLE hc_pin_admin.%I ENABLE ROW LEVEL SECURITY',t);
  EXECUTE format('ALTER TABLE hc_pin_admin.%I FORCE ROW LEVEL SECURITY',t);
  EXECUTE format('CREATE POLICY admin_tenant ON hc_pin_admin.%I TO hc_pin_control USING (tenant=''hobby-corner'') WITH CHECK (tenant=''hobby-corner'')',t);
  END LOOP;
 END$$;
 GRANT USAGE ON SCHEMA hc_pin_admin TO hc_pin_control;
-GRANT SELECT,INSERT ON hc_pin_admin.device_requests,hc_pin_admin.device_labels,hc_pin_admin.device_previews,hc_pin_admin.device_audit,hc_pin_admin.role_publications TO hc_pin_control;
+GRANT SELECT,INSERT ON hc_pin_admin.device_requests,hc_pin_admin.device_labels,hc_pin_admin.device_previews,hc_pin_admin.device_audit,hc_pin_admin.role_publications,hc_pin_admin.role_previews,hc_pin_admin.role_registry,hc_pin_admin.enrollment_rate TO hc_pin_control;
+GRANT UPDATE(revision,document) ON hc_pin_admin.role_registry TO hc_pin_control;
+GRANT UPDATE(attempts),DELETE ON hc_pin_admin.enrollment_rate TO hc_pin_control;
 GRANT UPDATE(status,revision) ON hc_pin_admin.device_requests TO hc_pin_control;
 GRANT UPDATE(label,revision) ON hc_pin_admin.device_labels TO hc_pin_control;
 -- Existing control role remains NOLOGIN; no new credentials or direct Web grants.
