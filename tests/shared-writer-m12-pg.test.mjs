@@ -262,7 +262,7 @@ test('M8-bound acknowledgement rejects different command at identical target/key
 test('exact operational Catalog and current Security writer bind individual edit to durable original and M8 acknowledgement',()=>withOperationalLedger(async f=>{
  const clock=()=>now,requestContext={},scope={tenant,environment:'test',site:'store-fixture',device:'desk',audience:'tools',generation:'g1'};
  const records=new Map(),events=new Map();let sends=0,gets=0,pins=0,loads=0,admitted=true,allowPrice=true;
- const row={id:P1,name:'Kit',sku:'0007',price_excluding_tax:10,version:'v1'};
+ const row={id:P1,family_id:P2,name:'Kit',sku:'0007',prices:{price_excluding_tax:'10.00'},version:'v1'};
  const req=request(target(),{retail:'12.50'},a),e=evidence(update.snapshot),d=deriveOperationalCatalogIntentM12({tenant,actor,request:req,evidence:e});
  const original={request:req,evidence:e,actor,approval:{reference:'review-fixture',executionDigest:hash(d.execution),reviewerId:'91002',expiresAt:2100000}};
  const port=createOperationalPostgresCatalogOriginals({pool:f.pool,schema:f.schema,tenant,clock,deriveIntent:deriveOperationalCatalogIntentM12,authorize:q=>q.actor.id===actor.id});
@@ -271,16 +271,16 @@ test('exact operational Catalog and current Security writer bind individual edit
  const policy={revision:'v1',tools:['products'],operations,policy:{toolPolicies:{products:{operations,policy:{}}}}};
  const session=createHcInstoreSession({enabled:true,identity:{verifyPin:()=>{pins++;return {status:'VERIFIED',employee:{id:actor.id,active:true,employeeNumber:null}}},checkActive:()=>{throw Error('routine identity forbidden')}},store:{insert:r=>{records.set(r.key,structuredClone(r));return true},get:k=>structuredClone(records.get(k)??null),revoke:()=>true,touch:()=>false},verifyContext:()=>admitted?scope:null,admitLogin:()=>true,now:clock,requestMaxMs:5000,continuousSession:{readState:()=>({employeeId:actor.id,status:'ACTIVE',employmentGeneration:'e1',permissionRevision:'v1'}),loadPermissions:()=>{loads++;return policy}}});
  const login=await session.login(requestContext,{employeeId:actor.id,pin:'1234'});assert.equal(login.status,'AUTHENTICATED');
- const invoke=createAuthorizedCatalogWriter({enabled:true,tenant,session,resolveTool:()=> 'products',bindHcSharedWriterAuthority,deriveIntent:deriveOperationalCatalogIntentM12,createCatalogAdapter:createOperationalCatalogDomainAdapterM12,createCatalogRestorationReaderM12,readOriginal:port.readOriginal,readFresh:()=>evidence(existing(target(),{name:row.name,sku:row.sku,retail:Number(row.price_excluding_tax).toFixed(2)},row.version)),readReviewedUsage:()=>({usage:'individual',batchId:null,originalRequestId:null}),readBatch:()=>null,verifyEvidence:()=>true,readGrant:(q,p)=>({...q,revision:p.revision,allowed:allowPrice||q.effect?.operation!=='catalog.product.price.modify',restricted:false}),confirmProviderBinding:()=>true,store:f.store,clock,vendor:{securityContract:hcSharedWriterDecisionContract,
+ const invoke=createAuthorizedCatalogWriter({enabled:true,tenant,session,resolveTool:()=> 'products',bindHcSharedWriterAuthority,deriveIntent:deriveOperationalCatalogIntentM12,createCatalogAdapter:createOperationalCatalogDomainAdapterM12,createCatalogRestorationReaderM12,readOriginal:port.readOriginal,readFresh:()=>evidence(existing(target(),{name:row.name,sku:row.sku,retail:row.prices.price_excluding_tax},row.version)),readReviewedUsage:()=>({usage:'individual',batchId:null,originalRequestId:null}),readBatch:()=>null,verifyEvidence:()=>true,readGrant:(q,p)=>({...q,revision:p.revision,allowed:allowPrice||q.effect?.operation!=='catalog.product.price.modify',restricted:false}),confirmProviderBinding:()=>true,store:f.store,clock,vendor:{securityContract:hcSharedWriterDecisionContract,apiVersion:'2026-10',
  connection:{domain:'fictional',token:'fixture',fetchImpl:async(url,o)=>{
-  assert.equal(new URL(url).pathname,o.method==='GET'?'/api/2.0/products/'+P1:'/api/2026-07/products/'+P1);
+  assert.equal(new URL(url).pathname,'/api/2026-10/products/'+P1);
   if(o.method==='GET'){gets++;return new Response(JSON.stringify({data:row}))}
-  sends++;const body=JSON.parse(o.body),prior=row.version;Object.assign(row,body.common,body.details,{version:'vendor-rev-1'});
+  sends++;const body=JSON.parse(o.body),prior=row.version;assert.equal(o.method,'PATCH');Object.assign(row,body,{version:'vendor-rev-1'});
   events.set(o.headers['X-Request-ID'],{prior,after:structuredClone(row)});return new Response(JSON.stringify({data:{id:P1}}));
  }},
- readDispatchTarget:({command,digest})=>({verified:true,digest,tenant,target:command.target,predecessor:command.predecessor,providerId:P1,standalone:true,priceBasis:'excluding_tax'}),
+ readDispatchTarget:({command,digest})=>({verified:true,digest,tenant,target:command.target,predecessor:command.predecessor,providerId:P1,familyId:P2,standalone:true,priceBasis:'excluding_tax'}),
  readInspectionTarget:({command,digest,eventId})=>events.has(eventId)?{verified:true,digest,eventId,tenant,target:command.target,providerId:P1}:null,
- verifyObservation:({command,digest,eventId,target:binding,raw})=>{const event=events.get(eventId);if(!event||hash(event.after)!==hash(raw.data)||event.prior!==command.predecessor||raw.data.id!==binding.providerId||raw.data.price_excluding_tax!==12.5)return null;return {complete:true,eventId,digest,predecessor:event.prior,revision:raw.data.version,target:command.target,values:{retail:'12.50'}}}
+ verifyObservation:({command,digest,eventId,target:binding,raw})=>{const event=events.get(eventId);if(!event||hash(event.after)!==hash(raw.data)||event.prior!==command.predecessor||raw.data.id!==binding.providerId||raw.data.prices.price_excluding_tax!=='12.50')return null;return {complete:true,eventId,digest,predecessor:event.prior,revision:raw.data.version,target:command.target,values:{retail:'12.50'}}}
  }});
  const call=()=>invoke({request:requestContext,token:login.token,invocation:{mode:'execute',requestId:a,batchId:null,originalRequestId:null}});
  allowPrice=false;assert.equal((await call()).state,'undisclosed');assert.equal(sends,0);assert.equal((await f.counts()).commands,0);
