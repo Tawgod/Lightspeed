@@ -62,7 +62,8 @@ export function createSharedToolSession({tool,basePath='',fetchImpl=globalThis.f
  }
  const writeId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
  function mutate(command){
-  const ops={products:['product.create','product.retail','product.name'],scanner:['product.create'],orders:['customer.create']};
+  const productOps=['product.create','product.retail','product.name','product.sku','product.codes','product.description','product.brand','product.category','product.supplier'];
+  const ops={products:productOps,scanner:productOps,orders:[...productOps,'customer.create']};
   if(!command||Object.keys(command).length!==3||!['operation','requestId','input'].every(k=>Object.hasOwn(command,k))||!ops[tool]?.includes(command.operation)||!writeId(command.requestId)||!command.input||typeof command.input!=='object'||JSON.stringify(command).length>4096)throw Error('INVALID_MUTATION');
   return mutationCall('/api/hc/v1/mutations',command);
  }
