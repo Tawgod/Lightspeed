@@ -29,10 +29,17 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
  const products=createLightspeedProductsRead({transport,apiVersion:'2026-10'});
  const envelope=(data,complete=false)=>({version:'hc.alpha.read/1',readOnly:true,revision,complete,observedAt:new Date(now()).toISOString(),data});
  function codes(p){
-  need(Array.isArray(p.codes)&&p.codes.length<=500&&p.codes.every(c=>obj(c)&&literal(c.type)&&literal(c.code)));
-  const a=p.codes.filter(c=>codeKinds.has(c.type)).map(c=>({kind:c.type,value:c.code}));
-  need(new Set(a.map(c=>JSON.stringify(c))).size===a.length);
-  return a;
+  // Details may be useful even if the vendor omits codes or includes empty
+  // or unsupported code entries. Never present such an array as exhaustive.
+  if(!Array.isArray(p.codes)||p.codes.length>500)return null;
+  const a=[],seen=new Set();let valid=true;
+  for(const c of p.codes){
+   if(!obj(c)||!literal(c.type)||!literal(c.code)){valid=false;continue}
+   if(!codeKinds.has(c.type)){valid=false;continue}
+   const pair={kind:c.type,value:c.code},k=JSON.stringify(pair);
+   if(seen.has(k)){valid=false;continue}seen.add(k);a.push(pair);
+  }
+  return {items:a,complete:valid};
  }
  async function member(p){
   need(obj(p)&&id(p.id)&&id(p.family_id)&&literal(p.variant_name));
@@ -52,7 +59,7 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
    const a=await products.lookupSkuCandidates(q.value);
    need(a.rows.length<=8);
    const kind=q.kind==='SKU'?'CUSTOM':q.kind;
-   const matches=a.rows.filter(p=>codes(p).some(c=>c.kind===kind&&c.value===q.value));
+   const matches=a.rows.filter(p=>codes(p)?.items.some(c=>c.kind===kind&&c.value===q.value));
    const candidates=await Promise.all(matches.map(async p=>(await member(p)).d));
    // The SKU filter is not proof of complete catalog coverage. Incomplete
    // absence is not NO_MATCH; positive candidates require explicit selection.
@@ -61,9 +68,10 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
   const p=row(await products.get(q.productId));need(p?.id===q.productId);
   const {f,d,identifiers}=await member(p);need(d.variantId===q.variantId);
   if(operation==='selection')return envelope({status:'VERIFIED_SELECTION',complete:true,candidates:[d]},true);
-  const data={productId:d.productId,variantId:d.variantId,name:d.name,identifiers};
-  const custom=identifiers.filter(x=>x.kind==='CUSTOM');
-  if(custom.length===1)data.sku=custom[0].value;
+  const data={productId:d.productId,variantId:d.variantId,name:d.name};
+  // Only expose the full identifier collection when every entry is verified.
+  // Partial product detail still carries the verified native identity/name.
+  if(identifiers?.complete){data.identifiers=identifiers.items;const custom=identifiers.items.filter(x=>x.kind==='CUSTOM');if(custom.length===1)data.sku=custom[0].value;}
   if(typeof f.description==='string'&&f.description.length<=16384&&!f.description.includes('\0'))data.description=f.description;
   if(/^[A-Z]{3}$/.test(currency??'')&&money(p.prices?.price_excluding_tax))data.retail={amount:p.prices.price_excluding_tax,currency,basis:'price_excluding_tax'};
   // Unknown supplier-specific costs and unrelated references are intentionally
@@ -86,7 +94,8 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
    if(!['STANDARD','VARIANT','COMPOSITE'].includes(f.classification))return 'FAMILY_CLASSIFICATION';
    if(!Array.isArray(f.products))return 'FAMILY_MEMBERS_ABSENT';
    if(f.products.length>200||f.products.filter(x=>x?.id===p.id).length!==1||f.classification!=='VARIANT'&&f.products.length!==1)return 'FAMILY_MEMBERS';
-   stage='CODES';codes(p);
+   stage='CODES';const c=codes(p);
+   if(!c?.complete)return 'PASS_DETAIL_CODES_PARTIAL';
    return 'PASS';
   }catch(e){return failure(e)}
  }
