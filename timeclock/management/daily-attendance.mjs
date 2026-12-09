@@ -4,7 +4,7 @@ import {isCanonicalId,isCalendarDate,utcMicros} from './attendance-validation.mj
 import {centralInstant} from './manual-entry-preview.mjs';
 const minute=60000000n;
 const next=d=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+1);return x.toISOString().slice(0,10);};
-export function aggregateDailyAttendance({employeeId,startDate,endDate,entries,coverage}={}) {
+function aggregate({employeeId,startDate,endDate,entries,coverage}={}) {
   if(!isCanonicalId(employeeId)||!isCalendarDate(startDate)||!isCalendarDate(endDate)||endDate<startDate||!Array.isArray(entries)||!Array.isArray(coverage))throw new TypeError('Invalid attendance observation');
   const days=new Map();
   for(let d=startDate;d<=endDate;d=next(d)){
@@ -36,8 +36,15 @@ export function aggregateDailyAttendance({employeeId,startDate,endDate,entries,c
   intervals.sort((x,y)=>x.a<y.a?-1:x.a>y.a?1:0);
   let max=null,open=false;
   for(const i of intervals){if(open||(max!==null&&i.a<max))issues.push({entryId:i.id,code:'OVERLAP'});if(i.b===null)open=true;else if(max===null||i.b>max)max=i.b;}
-  // Do not invent a payroll rounding policy for second/microsecond punches.
-  for(const [date,day] of days)if(day.worked%minute!==0n)issues.push({date,code:'ROUNDING_REQUIRED'});
   if(missingDates.length||issues.length)return {status:'incomplete',employeeId,startDate,endDate,missingDates,issues};
-  return {status:'preview',employeeId,startDate,endDate,days:[...days].map(([date,day])=>({employeeId,date,workedMinutes:Number(day.worked/minute),approvedPtoMinutes:observed.get(date),reconciled:true}))};
+  return {status:'preview',employeeId,startDate,endDate,days:[...days].map(([date,day])=>({employeeId,date,workedMicros:day.worked,approvedPtoMinutes:observed.get(date),reconciled:true}))};
+}
+// Exact elapsed time for review only; never silently round raw punch timestamps.
+export function aggregateDailyAttendanceExact(input){return aggregate(input)}
+export function aggregateDailyAttendance(input){
+ const result=aggregate(input);
+ if(result.status!=='preview')return result;
+ const issues=result.days.filter(d=>d.workedMicros%minute!==0n).map(d=>({date:d.date,code:'ROUNDING_REQUIRED'}));
+ if(issues.length)return {status:'incomplete',employeeId:result.employeeId,startDate:result.startDate,endDate:result.endDate,missingDates:[],issues};
+ return {...result,days:result.days.map(({workedMicros,...d})=>({...d,workedMinutes:Number(workedMicros/minute)}))};
 }
