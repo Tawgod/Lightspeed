@@ -56,7 +56,7 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
   const decoded=decodeAlphaCatalogRead(x);if(!decoded)throw unavailable();
   const {operation,input:q}=decoded;
   if(operation==='lookup'){
-   const a=await products.lookupSkuCandidates(q.value);
+   const a=await products.lookupSkuCandidates(q.value,{allowPartialCandidates:true});
    need(a.rows.length<=8);
    const kind=q.kind==='SKU'?'CUSTOM':q.kind;
    const matches=a.rows.filter(p=>codes(p)?.items.some(c=>c.kind===kind&&c.value===q.value));
@@ -135,6 +135,7 @@ export function createAlphaCatalogMount({environment:e,fetchImpl=globalThis.fetc
    let n=0;const chunks=[];for await(const b of req){n+=b.length;if(n>2048)throw unavailable();chunks.push(b)}
    if(n!==Number(req.headers['content-length']))return send(res,400,{status:'INVALID_INPUT'});
    let x;try{x=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{return send(res,400,{status:'INVALID_INPUT'})}
+   if(exact(x,['operation','input'])&&x.operation==='connection'&&exact(x.input,[]))return send(res,200,{status:'READY',profile:'hc-alpha-catalog-read/1'});
    if(!decodeAlphaCatalogRead(x))return send(res,400,{status:'INVALID_INPUT'});
    const result=await reader.read(x);
    if(Buffer.byteLength(JSON.stringify(result))>262144)throw unavailable();
