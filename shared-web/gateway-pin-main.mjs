@@ -12,8 +12,9 @@ import {createReviewedPinAuthority} from './private-pin-config/ports.mjs';
 const deployment=Object.freeze({projectId:process.env.RAILWAY_PROJECT_ID,environmentId:process.env.RAILWAY_ENVIRONMENT_ID});
 const port=Number(process.env.PORT);
 if(deployment.projectId!=='bb6eb74e-5990-44d0-abb5-d65ed89e4154'||deployment.environmentId!=='64f32196-52c6-4f42-a299-406e181adde8'||process.env.HC_PRIVATE_PRODUCT_READ_ENABLED!=='false'||(process.env.HC_PUBLIC_BASE_PATH!==undefined&&process.env.HC_PUBLIC_BASE_PATH!=='/HobbyCorner')||!Number.isSafeInteger(port)||port<1||port>65535)throw Error('Wrong PIN website target');
+const directGateway=process.env.HC_GATEWAY_DIRECT_PIN==='true';
 let runtime=null,authority=null;
-if(process.env.HC_EMPLOYEE_PIN_ENABLED==='true'){
+if(!directGateway&&process.env.HC_EMPLOYEE_PIN_ENABLED==='true'){
  try{
   authority=await createReviewedPinAuthority({environment:process.env,deployment});
   const inner=await createGatewayPinRuntime({enabled:true,environment:'test',deployment,authority,security:{...admission,...handler,...identity,...owner}});
@@ -23,8 +24,8 @@ if(process.env.HC_EMPLOYEE_PIN_ENABLED==='true'){
   console.error('HC_EMPLOYEE_PIN_UNAVAILABLE');
  }
 }
-const server=createCommissioningDashboard({basePath:'/HobbyCorner',pinRuntime:runtime});
-server.listen(port,'0.0.0.0',()=>console.log(runtime?'HC_EMPLOYEE_PIN_HTTP_READY':'HC_DASHBOARD_READY_NO_BUSINESS_OPERATIONS'));
+const server=createCommissioningDashboard({basePath:'/HobbyCorner',pinRuntime:runtime,gatewaySession:directGateway});
+server.listen(port,'0.0.0.0',()=>console.log(directGateway?'HC_DASHBOARD_DIRECT_GATEWAY_READY':runtime?'HC_EMPLOYEE_PIN_HTTP_READY':'HC_DASHBOARD_READY_NO_BUSINESS_OPERATIONS'));
 let closing=false;
 const close=async()=>{if(closing)return;closing=true;server.close();try{await runtime?.close()}catch{}};
 process.once('SIGTERM',close);process.once('SIGINT',close);
