@@ -7,7 +7,7 @@ document.getElementById('build-version').textContent='Version '+(manifest.versio
 const nav=document.getElementById('tools');
 const routeStatus=document.getElementById('route-status');
 renderPortalNavigation(nav);
-routeStatus.textContent='Website and mounted tool pages use the shared sign-in. Business operations depend on each tool's released connections and your permissions.';
+routeStatus.textContent='Website and mounted tool pages use the shared sign-in. Business operations depend on each tool\'s released connections and your permissions.';
 document.getElementById('detect').addEventListener('click',async()=>{
   try{
     const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
