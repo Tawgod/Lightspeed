@@ -24,6 +24,17 @@ jobs:
         if: github.ref_name == 'feature/hc-live-native-scanner-create-20261209' || github.ref_name == 'feature/hc-live-native-pm-orders-20261209'
       - run: node --test shared-web/native-pm-writes.test.mjs
         if: github.ref_name == 'feature/hc-live-native-pm-orders-20261209'
+      - name: Native browser workflow fixtures
+        if: github.ref_name == 'feature/hc-live-native-pm-orders-20261209'
+        run: |
+          python3 -m venv /tmp/hc-native-browser
+          /tmp/hc-native-browser/bin/pip install playwright==1.51.0
+          /tmp/hc-native-browser/bin/python -m playwright install --with-deps chromium
+          node --input-type=module -e "import {createCommissioningDashboard} from './shared-web/commissioning-dashboard.mjs';createCommissioningDashboard({pinRuntime:{handle:async()=>false,close:()=>{}}}).listen(18080,'127.0.0.1')" > /tmp/hc-native-server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/hc-native-server.log' EXIT
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:18080/healthz
+          /tmp/hc-native-browser/bin/python shared-web/native-pm-orders-browser.py http://127.0.0.1:18080
       - name: Generate exact public tool mount manifest
         run: |
           node --input-type=module <<'NODE'
