@@ -1,0 +1,34 @@
+name: Payroll admin Web mount
+on:
+  push:
+    branches: [feature/hc-payroll-admin-web-20261209]
+    paths: ['.github/workflows/hc-payroll-admin-web.yml']
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d2c93c74989f1634d7dd07bfecffbb4e989e6319
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Exact data-free mount manifest
+        run: |
+          test "$(git hash-object shared-web/public-mount-assets/payroll.html)" = e16854c1e94765ccc364fc91670d26fb704f4baf
+          node --input-type=module <<'NODE'
+          import {createPublicMounts} from './shared-web/public-mounts.mjs';
+          import {createHash} from 'node:crypto';
+          const manifest=[...createPublicMounts()].map(([path,m])=>({path:'/HobbyCorner'+path,type:m.type,csp:m.csp,sha256:createHash('sha256').update(m.body).digest('hex')}));
+          console.log('PAYROLL_MOUNT_MANIFEST '+JSON.stringify(manifest));
+          NODE
+      - name: Browser dependencies
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Payroll mount and desktop/mobile browser
+        run: node --test tests/hc-payroll-admin-web.test.mjs
