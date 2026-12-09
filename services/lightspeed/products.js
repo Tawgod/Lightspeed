@@ -22,12 +22,28 @@ export function createLightspeedProductsRead({ transport, apiVersion = '2.0' } =
   const modern=apiVersion==='2026-10';
   const modernOnly=()=>{if(!modern)throw new TypeError('Modern product profile required.')};
   return Object.freeze({
-    async lookupSkuCandidates(identifier) {
+    async lookupSkuCandidates(identifier,{allowPartialCandidates=false}={}) {
       modernOnly();
       if(typeof identifier!=='string'||!identifier.trim()||identifier.length>256||/[\x00-\x1f\x7f]/.test(identifier))throw new TypeError('Exact SKU string required.');
       // The documented SKU filter ignores all other parameters. This is
       // candidate evidence only, not catalog/UPC/supplier namespace coverage.
       const q=identifier.trim();
+      if(allowPartialCandidates===true){
+        // Alpha read-only candidate mode: accept a bounded direct result or
+        // collection. Retain only exact string matches; never certify
+        // uniqueness or completeness from an inconsistent/partial response.
+        const raw=await transport.request('/api/2026-10/products?sku='+encodeURIComponent(q));
+        const list=Array.isArray(raw)?raw:Array.isArray(raw?.data)?raw.data:raw?.data&&Object.getPrototypeOf(raw.data)===Object.prototype?[raw.data]:null;
+        if(!list||list.length>1000)throw new LightspeedIncompleteReadError('Invalid bounded modern candidate response.');
+        const seen=new Set(),matches=[];
+        for(const row of list){
+          if(typeof row?.id!=='string'||!row.id||!Array.isArray(row.codes))continue;
+          if(seen.has(row.id))throw new LightspeedIncompleteReadError('Duplicate modern candidate identity.');
+          seen.add(row.id);
+          if(row.codes.some(c=>typeof c?.type==='string'&&typeof c.code==='string'&&c.code===q))matches.push(row);
+        }
+        return {rows:matches,coverage:'vendor-sku-filter',complete:false};
+      }
       const rows=await readLightspeedCollection({transport,path:'/api/2026-10/products?sku='+encodeURIComponent(q),pagination:'single',maxPages:3,maxRows:1000});
       const seen=new Set(),matches=[];
       for(const row of rows){
