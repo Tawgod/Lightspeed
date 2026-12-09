@@ -119,7 +119,7 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
   try{
    const lease=await withIdentityRequest(()=>session.beginRequest(req,token));
    if(lease?.status!=='AUTHENTICATED')return lease??unavailable();
-   const grant=()=>alphaCatalog.grant.allow({employeeId:lease.employee?.id,permissions:lease.permissionSnapshot,tool,operation})===true;
+   const grant=()=>alphaCatalog.grant.allow({employeeId:lease.employee?.id,permissions:lease.permissionSnapshot,tool,operation,input})===true;
    if(!grant())return {status:'DENIED'};
    if(now()>=deadline)return unavailable();
    const data=await alphaCatalog.client.read({operation,input:structuredClone(input)});
@@ -138,7 +138,7 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
   const req=Object.freeze({});requests.set(req,{scope:structuredClone(scope),deadline});
   try{
    const lease=await withIdentityRequest(()=>session.beginRequest(req,token));if(lease?.status!=='AUTHENTICATED')return lease??unavailable();
-   const grant=()=>alphaCatalog.grant.allowWrite({employeeId:lease.employee?.id,permissions:lease.permissionSnapshot,tool,operation})===true;
+   const grant=()=>alphaCatalog.grant.allowWrite({employeeId:lease.employee?.id,permissions:lease.permissionSnapshot,tool,operation,input})===true;
    if(!grant())return {status:'DENIED'};
    if(now()>=deadline||!await withIdentityRequest(()=>lease.checkCurrent().then(x=>x==='CURRENT'))||!grant())return unavailable();
    const data=await alphaCatalog.writer.execute({actor:lease.employee.id,tool,operation,requestId,input:structuredClone(input)});
