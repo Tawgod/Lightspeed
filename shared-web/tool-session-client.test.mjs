@@ -38,3 +38,11 @@ test('auth-only presentation distinguishes membership from device and session de
   const c=createSharedToolSession({tool:'products',fetchImpl:async()=>r});assert.equal(await c.check(),false);assert.equal(c.getStatus(),expected)
  }
 });
+
+test('explicit mutation uses same-origin session, stable request ID; unavailable receipt does not automatically retry or discard session',async()=>{
+ const f=rig();const id='10000000-0000-4000-8000-000000000001',q={operation:'product.create',requestId:id,input:{name:'Fixture',sku:'0012',retail:'12.50'}};
+ await f.c.check();assert.throws(()=>f.c.mutate({...q,actor:'7'}),/INVALID_MUTATION/);assert.throws(()=>f.c.mutate({...q,operation:'customer.create'}),/INVALID_MUTATION/);
+ f.setStatus(503);assert.equal((await f.c.mutate(q)).status,503);assert.equal(f.c.getStatus(),'READY');assert.equal(f.calls.length,2);
+ assert.equal(f.calls[1].path,'/HobbyCorner/tools/product-manager/api/hc/v1/mutations');assert.equal(f.calls[1].opts.method,'POST');assert.deepEqual(JSON.parse(f.calls[1].opts.body),q);assert.equal(f.calls[1].opts.credentials,'same-origin');
+ f.setStatus(200);await f.c.mutationStatus(id);assert.equal(f.calls[2].path,'/HobbyCorner/tools/product-manager/api/hc/v1/mutations/'+id);assert.equal(f.calls[2].opts.method,undefined);assert.equal(f.calls.length,3);f.c.invalidate();
+});
