@@ -118,6 +118,9 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
     // No automatic promotional subscription or financial/account changes.
     // Caller explicitly supplies contact details; omit absent values.
     const {first_name,last_name,email,phone}=q.input;
+    if(email!==null||phone!==null){const param=email!==null?'email':'phone',value=email??phone;
+     const result=await read.request('/api/2026-10/search?'+new URLSearchParams({type:'customers',[param]:value,include_related:'false',page_size:'1'}));
+     requireThat(Array.isArray(result?.data)&&result.data.length===0);}
     plan={method:'POST',path:'/api/2026-10/customers',body:{first_name,last_name,...(email===null?{}:{email}),...(phone===null?{}:{phone}),do_not_email:true,enable_promotional_sms:false}};
    }else{
     if(command.predecessor!==null){const current=await observeMember(original.providerId,command.target.variantId);requireThat(current.revision===command.predecessor&&same(current.snapshot,original.before))}
@@ -126,7 +129,7 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
     plan=planModernCatalogVendorWrite({command,digest:m.digest,target});
    }
    if(!await isEnabled())throw fail();
-   await store.beginDispatch({...m,eventId});started=true;
+   started=true;await store.beginDispatch({...m,eventId});
    // Durable dispatch marker precedes vendor I/O. Never retry POST/PATCH.
    const response=await write.request(plan.path,{method:plan.method,body:plan.body,correlationId:eventId});
    let providerId,returnedFamily=null;
@@ -171,5 +174,16 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
   const engine=createSharedWriter({enabled:true,adapters:{[domain]:adapter},authorize:({context,domain:d,requestId})=>context===ctx&&d===domain&&requestId===q.requestId&&isEnabled()});
   return engine.execute({context:ctx,domain,requestId:q.requestId});
  };
- return Object.freeze({execute});
+ async function status({actor,tool,requestId}={}){
+  if(!employee(actor)||!uuid(requestId)||!Object.values(ops).some(x=>x.includes(tool))||!await isEnabled())return outcome('undisclosed');
+  try{const o=await findOriginal(keyOf(requestId),actor);if(!o||o.tool!==tool)return outcome('undisclosed');const m=binding(o),r=await store.lookup(m);
+   if(!r)return outcome('undisclosed');
+   if(r.state==='blocked')return outcome('conflict');
+   if(r.state!=='verified')return outcome('unknown');
+   const a=await store.readAcknowledgement({command:o.command,digest:m.digest,eventId:r.eventId});
+   if(!uuid(a?.providerId)||r.receipt?.eventId!==r.eventId)return outcome('unknown');
+   return await isEnabled()?{...outcome('verified'),result:{requestId,providerId:a.providerId,revision:r.receipt.revision}}:outcome('undisclosed');
+  }catch{return outcome('unknown')}
+ }
+ return Object.freeze({execute,status});
 }
