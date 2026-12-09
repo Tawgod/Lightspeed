@@ -1,7 +1,7 @@
 name: HC reusable shared tool browser client
 on:
   push:
-    branches: [feature/hc-shared-tool-session-20261207, feature/hc-shared-tool-ui-live-20261209]
+    branches: [feature/hc-shared-tool-session-20261207, feature/hc-shared-tool-ui-live-20261209, feature/hc-alpha2-catalog-web-20261209]
     paths:
       - 'shared-web/**'
       - 'tests/hc-shared-tool-shell.test.mjs'
@@ -33,12 +33,12 @@ jobs:
           NODE
 
       - run: node shared-web/pin-release-build-test.mjs
-        if: github.ref_name != 'feature/hc-shared-tool-ui-live-20261209' || contains(github.event.head_commit.message, 'Finalize exact shared UI manifest')
+        if: github.ref_name == 'feature/hc-shared-tool-session-20261207' || contains(github.event.head_commit.message, 'Finalize exact')
       - name: Build and install private shared tool package
-        if: github.ref_name != 'feature/hc-shared-tool-ui-live-20261209'
+        if: github.ref_name == 'feature/hc-shared-tool-session-20261207'
         run: bash shared-web/pack-tool-development.sh "$(git rev-parse HEAD)" /tmp/hc-web-tool-package
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.ref_name != 'feature/hc-shared-tool-ui-live-20261209'
+        if: github.ref_name == 'feature/hc-shared-tool-session-20261207'
         with:
           name: hc-shared-tool-session-alpha3
           path: /tmp/hc-web-tool-package/
