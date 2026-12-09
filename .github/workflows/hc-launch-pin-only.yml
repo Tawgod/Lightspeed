@@ -1,0 +1,19 @@
+name: HC launch authentication candidate
+on:
+  push:
+    branches: [feature/hc-launch-pin-only-20261209]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --check services/security/hcSecurePinOwner.mjs && node --check services/security/hcSecurePinLinks.mjs && node --check services/security/hcPinLinkProfiles.mjs
+      - run: node --test tests/hc-launch-pin-only-scope.test.mjs tests/hc-launch-owner-password.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs
