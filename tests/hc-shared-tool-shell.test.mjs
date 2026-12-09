@@ -17,7 +17,8 @@ test('all twelve HTML tools share visual frame, ten employee sessions; labels an
  assert.equal(frames,12);assert.equal(sessions,10);assert.equal(sharedToolSessionHash,"'sha256-"+createHash('sha256').update(sharedToolSessionScript).digest('base64')+"'");
  const pm=mounts.get('/tools/product-manager/');assert.ok(pm.body.includes('mount.mountProductManager({root,get:session.get,onSessionInvalidated:session.onSessionInvalidated})'));assert.ok(pm.csp.includes('https://timcorp-projects.com/HobbyCorner/tools/product-manager/api/hc/v1/'));
  for(const slug of ['product-manager','product-scanner','inventory-counting']){const x=mounts.get('/tools/'+slug+'/');assert.ok(x.body.includes('data-hc-alpha-catalog>'));assert.ok(x.csp.includes('https://timcorp-projects.com/HobbyCorner/tools/'+slug+'/api/hc/v1/'));}
- assert.ok(!mounts.get('/tools/special-orders/').csp.includes('/api/hc/v1/'));
+ for(const slug of ['product-manager','product-scanner','special-orders']){const x=mounts.get('/tools/'+slug+'/');assert.ok(x.body.includes('data-hc-alpha-write>'));assert.ok(x.csp.includes('https://timcorp-projects.com/HobbyCorner/tools/'+slug+'/api/hc/v1/'));}
+ assert.ok(!mounts.get('/tools/inventory-counting/').body.includes('data-hc-alpha-write>'));assert.ok(!mounts.get('/tools/receiving/').csp.includes('/api/hc/v1/'));
 });
 test('one passive session request, assigned PM receives protected GET port, all denied states remain inert',async()=>{
  for(const [status,tools,expected] of [[200,[],'Signed in. Tool access is not assigned.'],[200,['products'],'Signed in · Tool access assigned'],[401,[],'Sign in on the Hobby Corner dashboard.'],[403,[],'Shared sign-in denied.']]){
