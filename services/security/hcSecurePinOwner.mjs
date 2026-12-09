@@ -9,7 +9,8 @@ import {readHcPinLink} from './hcPinLinkProfiles.mjs';
 import {createHcOwnerLocalPinSession} from './hcOwnerLocalPinSession.mjs';
 import {createHcRequestIdentity} from './hcRequestIdentity.mjs';
 import {createLaunchToolRead} from './hcLaunchToolRead.mjs';
-import {createAlphaCatalogTestGrant,createAlphaCatalogClient} from './hcAlphaCatalogLaunchPorts.mjs';
+import {createLaunchToolWrite} from './hcLaunchToolWrite.mjs';
+import {createAlphaCatalogTestGrant,createAlphaCatalogClient,createAlphaWriteClient} from './hcAlphaCatalogLaunchPorts.mjs';
 const fail=()=>Error('PIN_OWNER_UNAVAILABLE');
 export async function createHcSecurePinOwner({environment:e,deployment,sessionPool,admissionPool,review,verifySessionTransport,verifyAdmissionConnection,verifyControlPlane,now=Date.now}={}){
  if(e?.HC_PIN_SECURE_ENABLED!=='true')return null;
@@ -22,8 +23,8 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
  const activeLink=pinOnlyLaunch?gateway:web;
  const isCurrent=()=>admission.verifyLink(activeLink.linkId,activeLink.kid);
  const session=createHcOperationalSessionPgRuntime({enabled:true,environment:'test',deployment,tenant,pool:sessionPool,review,verifyTransport:verifySessionTransport,verifyControlPlane,isCurrent});
- let launchBrowser,launchRead;
- const links=createHcSecurePinLinks({environment:e,admission,...(pinOnlyLaunch?{pinOnlyBrowserSession:async body=>{if(!launchBrowser)throw fail();return launchBrowser(body)},launchToolRead:async body=>{if(!launchRead)throw fail();return launchRead(body)}}:{})});
+ let launchBrowser,launchRead,launchWrite;
+ const links=createHcSecurePinLinks({environment:e,admission,...(pinOnlyLaunch?{pinOnlyBrowserSession:async body=>{if(!launchBrowser)throw fail();return launchBrowser(body)},launchToolRead:async body=>{if(!launchRead)throw fail();return launchRead(body)},launchToolWrite:async body=>{if(!launchWrite)throw fail();return launchWrite(body)}}:{})});
  const requestIdentity=createHcRequestIdentity(links.legacyIdentity.authorize);
  const authorize=pinOnlyLaunch?requestIdentity.authorize:links.legacyIdentity.authorize;
  const matches=async state=>{if(!state||state.status!=='ACTIVE')return state;const actual=await authorize(state.employeeId);if(actual?.id!==state.employeeId||actual.canLookup!==true||typeof actual.employmentGeneration!=='string'||!/^tc1-[a-f0-9]{64}$/.test(actual.employmentGeneration))throw fail();return actual.employmentGeneration===state.employmentGeneration?state:{...state,status:'INACTIVE'};};
@@ -57,11 +58,16 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
     console.log('HC_ALPHA_CATALOG_LINK:CONFIGURED');
     void alphaCatalog.client.check().then(ok=>console.log('HC_ALPHA_CATALOG_LINK:'+(ok?'PASS':'UNAVAILABLE')));
    }catch{console.error('HC_ALPHA_CATALOG_LINK:UNAVAILABLE')}
+   if(alphaCatalog&&e.HC_LAUNCH_ALPHA_WRITE_ENABLED==='true')try{
+    alphaCatalog.writer=createAlphaWriteClient({environment:e});
+    void alphaCatalog.writer.check().then(ok=>console.log('HC_ALPHA_WRITE_LINK:'+(ok?'PASS':'UNAVAILABLE')));
+   }catch{console.error('HC_ALPHA_WRITE_LINK:UNAVAILABLE')}
    const runtime=createHcOwnerLocalPinSession({tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,now,withIdentityRequest:requestIdentity.run,alphaCatalog,authenticatePin:async(pin,s)=>{
     const bucket=await admission.resolveLoginBucket(s);if(bucket!=='device:hc-launch-pin-only'||await links.verifyCaller()!==true)return {status:'UNAVAILABLE'};
     return links.legacyIdentity.reserveAndVerifyPin(pin,s,bucket);
    }});
    launchRead=createLaunchToolRead({scope,now,...(alphaCatalog?{execute:runtime.executeAlphaCatalog}:{})});
+   launchWrite=createLaunchToolWrite({scope,now,...(alphaCatalog?.writer?{execute:runtime.executeAlphaWrite}:{})});
    launchBrowser=async x=>{
     if(!x||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==4||!['method','path','body','cookie'].every(k=>Object.hasOwn(x,k)&&typeof x[k]==='string')||Buffer.byteLength(x.body)>512||x.cookie.length>128||await isCurrent()!==true)throw fail();
     return runtime.browser({...x,scope,deadline:now()+6500});
