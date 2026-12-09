@@ -146,13 +146,15 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
   const original=await stage(q);if(!original)return outcome('conflict');
   const m=binding(original),command=original.command;
   const replay=async prior=>{
+   if(prior?.state==='blocked')return outcome('conflict');
    if(prior?.state!=='verified'||!uuid(prior.eventId)||prior.receipt?.eventId!==prior.eventId)return outcome('unknown');
    const ack=await store.readAcknowledgement({command,digest:m.digest,eventId:prior.eventId});
    if(!ack||!uuid(ack.providerId))return outcome('unknown');
    return {...outcome('verified'),result:{requestId:q.requestId,providerId:ack.providerId,revision:prior.receipt.revision}};
   };
   const existing=await store.lookup(m);if(existing)return replay(existing);
-  const keys=[['target',command.target.productId,command.target.variantId],...(command.predecessor?[['revision',command.target.productId,command.target.variantId,command.predecessor]]:[]),...([...new Set(newCodes(command.values,original.before).map(c=>c.value))].map(value=>['sku',value]))];
+  const contacts=q.operation==='customer.create'?[['email',q.input.email],['phone',q.input.phone]].filter(([,value])=>value!==null).map(([kind,value])=>['customerContact',kind,hash(kind==='email'?value.toLowerCase():value.replace(/[ ()+.-]/g,''))]):[];
+  const keys=[['target',command.target.productId,command.target.variantId],...contacts,...(command.predecessor?[['revision',command.target.productId,command.target.variantId,command.predecessor]]:[]),...([...new Set(newCodes(command.values,original.before).map(c=>c.value))].map(value=>['sku',value]))];
   const reservation=await store.reserve({...m,keys});
   if(reservation?.state!=='claimed')return reservation?.state==='conflict'?outcome('conflict'):replay(reservation);
   let plan,started=false,eventId=randomUUID();
@@ -208,7 +210,7 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
    await store.mark({...m,state:'verified',receipt:{eventId,revision}});
    const final=await store.lookup(m);return replay(final);
   }catch{
-   try{await store.mark({...m,state:started?'unknown':'blocked'})}catch{}
+   try{if(started)await store.mark({...m,state:'unknown'});else if(!await store.cancelUndispatched(m))await store.mark({...m,state:'blocked'})}catch{}
    return outcome(started?'unknown':'conflict');
   }
  }
@@ -222,12 +224,38 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
   const engine=createSharedWriter({enabled:true,adapters:{[domain]:adapter},authorize:({context,domain:d,requestId})=>context===ctx&&d===domain&&requestId===q.requestId&&isEnabled()});
   return engine.execute({context:ctx,domain,requestId:q.requestId});
  };
+ // Inspection-only recovery. An independently stored vendor acknowledgement
+ // is necessary; never issue a second write or treat a search match as proof.
+ async function reconcileAcknowledged(original,m,r){
+  if(r.state!=='unknown'||!uuid(r.eventId)||!await isEnabled())return false;
+  const command=original.command,a=await store.readBoundAcknowledgement({command,digest:m.digest,eventId:r.eventId,persistenceDigest:m.digest,approvalDigest:m.approvalDigest});
+  if(a?.state!=='acknowledged'||!uuid(a.acknowledgement.providerId))return false;
+  const id=a.acknowledgement.providerId;
+  let revision;
+  if(original.operation==='customer.create'){
+   const d=row(await read.request('/api/2026-10/customers/'+id));
+   requireThat(d?.id===id&&text(d.first_name,128)&&text(d.last_name,128));
+   const v={first_name:d.first_name,last_name:d.last_name,email:d.email===''||d.email===undefined?null:d.email,phone:d.phone===''||d.phone===undefined?null:d.phone};
+   requireThat(hash(v)===command.values.customerInputDigest);
+   revision='alpha2-'+hash({providerId:id,inputDigest:hash(v),version:String(d.version??'')});
+  }else{
+   requireThat(original.providerId===null||original.providerId===id);
+   const seen=await observeMember(id,command.target.variantId);
+   requireThat(original.operation==='product.create'?seen.f.classification==='STANDARD':seen.f.id===original.familyId);
+   requireThat(desiredMatches(seen,command.values));
+   revision=original.observationVersion===2?seen.revision:seen.legacyRevision;
+  }
+  requireThat(revision!==command.predecessor&&await isEnabled());
+  await store.mark({...m,state:'verified',receipt:{eventId:r.eventId,revision}});
+  return true;
+ }
  async function status({actor,tool,requestId}={}){
   if(!employee(actor)||!uuid(requestId)||!Object.values(ops).some(x=>x.includes(tool))||!await isEnabled())return outcome('undisclosed');
-  try{const o=await findOriginal(keyOf(requestId),actor);if(!o||o.tool!==tool)return outcome('undisclosed');const m=binding(o),r=await store.lookup(m);
+  try{const o=await findOriginal(keyOf(requestId),actor);if(!o||o.tool!==tool)return outcome('undisclosed');const m=binding(o);let r=await store.lookup(m);
    if(!r)return outcome('undisclosed');
    if(r.state==='blocked')return outcome('conflict');
-   if(r.state!=='verified')return outcome('unknown');
+   if(r.state==='unknown'&&await reconcileAcknowledged(o,m,r))r=await store.lookup(m);
+   if(r?.state!=='verified')return outcome('unknown');
    const a=await store.readAcknowledgement({command:o.command,digest:m.digest,eventId:r.eventId});
    if(!uuid(a?.providerId)||r.receipt?.eventId!==r.eventId)return outcome('unknown');
    return await isEnabled()?{...outcome('verified'),result:{requestId,providerId:a.providerId,revision:r.receipt.revision}}:outcome('undisclosed');
