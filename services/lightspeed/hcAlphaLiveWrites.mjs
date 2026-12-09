@@ -8,6 +8,8 @@ import {createLightspeedProductsRead} from './products.js';
 import {createSharedWriter} from './sharedWriter.mjs';
 import {createPostgresRemoteWriterStore} from './postgresRemoteWriterStore.mjs';
 import {planModernCatalogVendorWrite} from './modernCatalogWritePlan.mjs';
+import {decodeAlphaWrite,alphaWriteOperations as ops} from '../security/hcAlphaWriteContract.mjs';
+export {decodeAlphaWrite} from '../security/hcAlphaWriteContract.mjs';
 const tenant='hobby-corner';
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const employee=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
@@ -22,20 +24,6 @@ const same=(a,b)=>hash(a)===hash(b);
 const keyOf=id=>'alpha2:'+id;
 const fail=()=>Error('ALPHA_WRITE_UNAVAILABLE');
 const requireThat=x=>{if(!x)throw fail()};
-const ops=Object.freeze({'product.create':['products','scanner'],'product.retail':['products'],'product.name':['products'],'customer.create':['orders']});
-export function decodeAlphaWrite(q){
- if(!exact(q,['actor','tool','operation','requestId','input'])||!employee(q.actor)||!uuid(q.requestId)||!ops[q.operation]?.includes(q.tool))return null;
- const v=q.input;
- if(q.operation==='product.create'){
-  if(!exact(v,['name','sku','retail'])||!text(v.name)||!text(v.sku)||!money(v.retail))return null;
- }else if(q.operation==='product.retail'||q.operation==='product.name'){
-  if(!exact(v,['productId','variantId','before','value'])||!uuid(v.productId)||!(v.variantId===null||v.variantId===v.productId))return null;
-  if(q.operation==='product.retail'?!(money(v.before)&&money(v.value)&&canon(v.before)!==canon(v.value)):!(v.variantId===null&&text(v.before)&&text(v.value)&&v.before!==v.value))return null;
- }else if(q.operation==='customer.create'){
-  if(!exact(v,['first_name','last_name','email','phone'])||!text(v.first_name,128)||!text(v.last_name,128)||!(v.email===null||text(v.email,256)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))||!(v.phone===null||text(v.phone,64)))return null;
- }
- return structuredClone(q);
-}
 export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fetch,now=Date.now,isEnabled=()=>false}={}){
  if(typeof pool?.connect!=='function'||typeof pool?.query!=='function'||typeof now!=='function'||typeof isEnabled!=='function')throw fail();
  const store=createPostgresRemoteWriterStore({pool});
