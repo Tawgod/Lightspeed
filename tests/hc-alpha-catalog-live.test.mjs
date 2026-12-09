@@ -10,7 +10,8 @@ test('read-only actual-version lookup preserves exact strings, candidate limits,
  assert.equal((await r.read({operation:'lookup',input:{kind:'SKU',value:'12'}})).data.status,'INCOMPLETE');
  const selection=await r.read({operation:'selection',input:{productId:'P1',variantId:null}});assert.equal(selection.data.status,'VERIFIED_SELECTION');
  const detail=await r.read({operation:'detail',input:{productId:'P1',variantId:null}});assert.equal(detail.complete,false);assert.equal(detail.data.sku,'0012');assert.deepEqual(detail.data.retail,{amount:'12.50',currency:'USD',basis:'price_excluding_tax'});assert.ok(!JSON.stringify(detail).includes('private_field'));assert.ok(!Object.hasOwn(detail.data,'wholesale'));
- assert.equal(await r.probe(),'PASS');
+ assert.equal(await r.probe(),'PASS');assert.equal(await r.probeLookup(),'PASS');
+ f.change({...row,codes:[{type:'CUSTOM',code:null}]},family);const partial=await r.read({operation:'detail',input:{productId:'P1',variantId:null}});assert.equal(partial.data.name,'Fixture kit');assert.equal(Object.hasOwn(partial.data,'identifiers'),false);assert.equal(await r.probe(),'PASS_DETAIL_CODES_PARTIAL');f.change(row,family);
  await assert.rejects(()=>r.read({operation:'write',input:{productId:'P1'}}));await assert.rejects(()=>r.read({operation:'detail',input:{productId:'P1',variantId:'P1'}}));
  f.change(row,{...family,classification:'VARIANT'});assert.equal((await r.read({operation:'detail',input:{productId:'P1',variantId:'P1'}})).data.variantId,'P1');
  f.change(row,{...family,products:[{id:'OTHER'}]});await assert.rejects(()=>r.read({operation:'detail',input:{productId:'P1',variantId:null}}));
