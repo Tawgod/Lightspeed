@@ -47,7 +47,7 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
   if(pinOnlyLaunch){
    const scope=Object.freeze({tenant,environment:'test',audience,site:'store',device:'pin-only',generation:'launch-v1'});
    const runtime=createHcOwnerLocalPinSession({tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,now,authenticatePin:async(pin,s)=>{
-    const bucket=await admission.resolveLoginBucket(s);if(bucket!=='hc-launch-pin-only'||await links.verifyCaller()!==true)return {status:'UNAVAILABLE'};
+    const bucket=await admission.resolveLoginBucket(s);if(bucket!=='device:hc-launch-pin-only'||await links.verifyCaller()!==true)return {status:'UNAVAILABLE'};
     return links.legacyIdentity.reserveAndVerifyPin(pin,s,bucket);
    }});
    launchBrowser=async x=>{
