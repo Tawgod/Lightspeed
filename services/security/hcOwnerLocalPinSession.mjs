@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHcInstoreSession} from './hcInstoreSession.mjs';
 import {createHcExistingPinIdentity} from './hcExistingPinIdentity.mjs';
+import {createHcSharedToolReadGuard,bindHcToolDomainSession} from './hcSharedToolReadGuard.mjs';
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const denied=()=>({status:'NOT_VERIFIED'}),unavailable=()=>({status:'UNAVAILABLE'});
@@ -73,5 +74,40 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
   const r=await invoke('verify',scope,deadline,{token}),session=safe(r);
   return r.status==='NOT_VERIFIED'?reply(401,'SESSION_REQUIRED',null,cookie('')):session?reply(200,'AUTHENTICATED',session):reply(503,'UNAVAILABLE');
  }
- return Object.freeze({invoke,browser});
+ // Owner-local read composition ONLY. No bearer lease is exported or routed
+ // through the PIN dispatcher. The caller must be the reviewed authenticated
+ // transport/router that independently admitted the exact tool request.
+ function createReadConsumer(routes){
+  const bindings=new WeakMap();
+  const guard=createHcSharedToolReadGuard({routes,session,resolveRequest:req=>bindings.get(req),now});
+  return Object.freeze({async execute({scope,deadline,token,routeId,input}={}){
+   const t=now();
+   if(!exact(scope,['tenant','environment','audience','site','device','generation'])||scope.tenant!==tenant||scope.environment!=='test'||scope.audience!==audience||![scope.site,scope.device,scope.generation].every(atom)||!Number.isSafeInteger(deadline)||deadline<=t||deadline>t+7000||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return unavailable();
+   const req=Object.freeze({});requests.set(req,{scope:structuredClone(scope),deadline});bindings.set(req,{routeId,token,deadline});
+   try{return await withIdentityRequest(()=>guard.handle(req,routeId,input))}finally{bindings.delete(req);requests.delete(req)}
+  }});
+ }
+ // Existing domain read/writer authorities retain their full operation,
+ // resource and effect checks. Static route registration is owner-local;
+ // callers cannot serialize a domain lease or choose a different tool.
+ function createDomainConsumer(routes){
+  if(!Array.isArray(routes)||routes.length>200)throw Error('REVIEWED_DOMAIN_ROUTES_REQUIRED');
+  const registry=new Map();
+  for(const r of routes){if(!exact(r,['id','tool','run'])||!atom(r.id)||!atom(r.tool)||typeof r.run!=='function'||registry.has(r.id))throw Error('REVIEWED_DOMAIN_ROUTE_REQUIRED');registry.set(r.id,Object.freeze({...r}))}
+  return Object.freeze({async execute({scope,deadline,token,routeId,input}={}){
+   const t=now(),route=registry.get(routeId);
+   if(!route)return {status:'DENIED'};
+   if(!exact(scope,['tenant','environment','audience','site','device','generation'])||scope.tenant!==tenant||scope.environment!=='test'||scope.audience!==audience||![scope.site,scope.device,scope.generation].every(atom)||!Number.isSafeInteger(deadline)||deadline<=t||deadline>t+7000||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return unavailable();
+   const req=Object.freeze({});requests.set(req,{scope:structuredClone(scope),deadline});let bound;
+   try{
+    bound=bindHcToolDomainSession({session,request:req,token,tool:route.tool,deadline,now});
+    // This is a local closure, not a new remotely callable authorization
+    // operation. Only the existing domain authority may authorize execution.
+    const lease=await bound.session.beginRequest(req,bound.token);
+    if(lease?.status!=='AUTHENTICATED')return lease??unavailable();
+    return await route.run({session:bound.session,request:req,token:bound.token,resolveTool:bound.resolveTool,input:structuredClone(input)});
+   }catch{return unavailable()}finally{bound?.close();requests.delete(req)}
+  }});
+ }
+ return Object.freeze({invoke,browser,createReadConsumer,createDomainConsumer});
 }
