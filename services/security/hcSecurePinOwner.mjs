@@ -6,6 +6,7 @@ import {createHcOperationalSessionPgRuntime} from './hcContinuousSessionPg.mjs';
 import {createHcSecurePinLinks} from './hcSecurePinLinks.mjs';
 import {createHcPinAuthorityEdge} from './hcPinAuthorityEdge.mjs';
 import {readHcPinLink} from './hcPinLinkProfiles.mjs';
+import {createHcOwnerLocalPinSession} from './hcOwnerLocalPinSession.mjs';
 const fail=()=>Error('PIN_OWNER_UNAVAILABLE');
 export async function createHcSecurePinOwner({environment:e,deployment,sessionPool,admissionPool,review,verifySessionTransport,verifyAdmissionConnection,verifyControlPlane,now=Date.now}={}){
  if(e?.HC_PIN_SECURE_ENABLED!=='true')return null;
@@ -13,10 +14,13 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
  const tenant=e.HC_PIN_TENANT,audience=e.HC_PIN_AUDIENCE;
  const all=['hc-web-secure','hc-timcorp-secure','hc-secure-orders','hc-orders-secure'].map(id=>readHcPinLink(e,id));
  const keys=all.flatMap(x=>[x.requestKey.toString('hex'),x.responseKey.toString('hex')]);if(new Set(keys).size!==keys.length)throw fail();
- const web=all[0],admission=createHcPinAdmissionPg({deployment,pool:admissionPool,verifyConnection:verifyAdmissionConnection,tenant,audience,now});
- const isCurrent=()=>admission.verifyLink(web.linkId,web.kid);
+ const pinOnlyLaunch=e.HC_LAUNCH_PIN_ONLY==='true';
+ const web=all[0],gateway=all[1],admission=createHcPinAdmissionPg({deployment,pool:admissionPool,verifyConnection:verifyAdmissionConnection,tenant,audience,now,pinOnlyLaunch});
+ const activeLink=pinOnlyLaunch?gateway:web;
+ const isCurrent=()=>admission.verifyLink(activeLink.linkId,activeLink.kid);
  const session=createHcOperationalSessionPgRuntime({enabled:true,environment:'test',deployment,tenant,pool:sessionPool,review,verifyTransport:verifySessionTransport,verifyControlPlane,isCurrent});
- const links=createHcSecurePinLinks({environment:e,admission});
+ let launchBrowser;
+ const links=createHcSecurePinLinks({environment:e,admission,...(pinOnlyLaunch?{pinOnlyBrowserSession:async body=>{if(!launchBrowser)throw fail();return launchBrowser(body)}}:{})});
  const matches=async state=>{if(!state||state.status!=='ACTIVE')return state;const actual=await links.legacyIdentity.authorize(state.employeeId);if(actual?.id!==state.employeeId||actual.canLookup!==true||typeof actual.employmentGeneration!=='string'||!/^tc1-[a-f0-9]{64}$/.test(actual.employmentGeneration))throw fail();return actual.employmentGeneration===state.employmentGeneration?state:{...state,status:'INACTIVE'};};
  const continuousSession=Object.freeze({...session.continuousSession,readState:async x=>matches(await session.continuousSession.readState(x))});
  const store=Object.freeze({...session.store,async readCurrent(k,scope){const v=await session.store.readCurrent(k,scope);return {...v,state:await matches(v.state)};}});
@@ -40,7 +44,17 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
   // after deployment to avoid a cyclic startup dependency.
   if(await admission.preflight()!==true){console.error('HC_PIN_OWNER_ADMISSION_PREFLIGHT_FAILED');throw fail()}
   if(await session.preflight()!==true){console.error('HC_PIN_OWNER_SESSION_PREFLIGHT_FAILED');throw fail()}
-  edge=createHcPinAuthorityEdge({enabled:true,deployment,tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,verifyLink:()=>isCurrent(),consumeReplay:admission.consumeReplay,kid:web.kid,requestKey:web.requestKey,responseKey:web.responseKey,now});
-  return Object.freeze({async handle(req,res){if(await edge.handle(req,res))return true;return links.handle(req,res)},close(){edge.close();links.close()}});
+  if(pinOnlyLaunch){
+   const scope=Object.freeze({tenant,environment:'test',audience,site:'store',device:'pin-only',generation:'launch-v1'});
+   const runtime=createHcOwnerLocalPinSession({tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,now,authenticatePin:async(pin,s)=>{
+    const bucket=await admission.resolveLoginBucket(s);if(bucket!=='hc-launch-pin-only'||await links.verifyCaller()!==true)return {status:'UNAVAILABLE'};
+    return links.legacyIdentity.reserveAndVerifyPin(pin,s,bucket);
+   }});
+   launchBrowser=async x=>{
+    if(!x||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==4||!['method','path','body','cookie'].every(k=>Object.hasOwn(x,k)&&typeof x[k]==='string')||Buffer.byteLength(x.body)>512||x.cookie.length>128||await isCurrent()!==true)throw fail();
+    return runtime.browser({...x,scope,deadline:now()+6500});
+   };
+  }else edge=createHcPinAuthorityEdge({enabled:true,deployment,tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,verifyLink:()=>isCurrent(),consumeReplay:admission.consumeReplay,kid:web.kid,requestKey:web.requestKey,responseKey:web.responseKey,now});
+  return Object.freeze({async handle(req,res){if(edge&&await edge.handle(req,res))return true;return links.handle(req,res)},close(){edge?.close();links.close()}});
  }catch{edge?.close();links.close();throw fail()}
 }
