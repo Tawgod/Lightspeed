@@ -2,7 +2,8 @@
 // no protected-denial fallback, arbitrary file serving, archives or data.
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {connectNativeWorkflow} from './native-tool-connections.mjs';
+import {patchProductManagerWrites} from './native-pm-writes.mjs';
+import {connectNativeWorkflow,scannerProductIntent} from './native-tool-connections.mjs';
 import {decorateSharedToolShell} from './tool-session-shell.mjs';
 const assets=new URL('./public-mount-assets/',import.meta.url);
 const pins={
@@ -50,9 +51,10 @@ function connectProductManager(html){
  html=html.replace(old,"return Object.freeze({mountProductManagerShell,mountProductManager});").replace(tail,
  "let current=mountProductManagerShell({root});\n"+
  "const restore=()=>{current?.dispose();current=mountProductManagerShell({root});};\n"+
- "addEventListener('hc:tool-session-ready',e=>{const session=e.detail;if(typeof session?.get!=='function'||typeof session?.onSessionInvalidated!=='function')return;current?.dispose();try{current=mount.mountProductManager({root,get:session.get,onSessionInvalidated:session.onSessionInvalidated});session.onSessionInvalidated(restore);}catch{restore();}});\n"+
+ "addEventListener('hc:tool-session-ready',e=>{const session=e.detail;if(typeof session?.get!=='function'||typeof session?.onSessionInvalidated!=='function')return;current?.dispose();try{current=mount.mountProductManager({root,get:session.get,mutate:session.mutate,mutationStatus:session.mutationStatus,onSessionInvalidated:session.onSessionInvalidated});session.onSessionInvalidated(restore);}catch{restore();}});\n"+
  "addEventListener('pagehide',()=>{current?.dispose();current=null;});\n"+
  "addEventListener('pageshow',e=>{if(e.persisted&&!current)restore();});");
+ html=patchProductManagerWrites(html,scannerProductIntent);
  const after=hashes(html,'script');if(after.length!==1||before[0]===after[0]||!html.includes(before[0]))throw Error('PRODUCT_MANAGER_CSP_CHANGED');
  return html.replace(before[0],after[0]);
 }
