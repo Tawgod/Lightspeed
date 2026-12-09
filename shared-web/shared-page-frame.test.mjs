@@ -21,6 +21,7 @@ test('all mounted pages have one identical global sidebar, one header, one PIN l
  }
  for(const p of ['/private/session','/admin/employees/','/downloads/chrome-addon/release.zip','/api/hc/v1/products/P'])assert.equal((await fetch(base+p)).status,503,p);
  const manifest=[...mounts].map(([path,m])=>({path:'/HobbyCorner'+path,type:m.type,csp:m.csp,sha256:sha(m.body)}));console.log('FRAME_MOUNT_MANIFEST '+JSON.stringify(manifest));
+ console.log('FRAME_DOWNLOADS_FIXTURE '+Buffer.from(mounts.get('/downloads/').body).toString('base64'));
  const off=createCommissioningDashboard();await new Promise(r=>off.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>off.close(r)));const response=await fetch('http://127.0.0.1:'+off.address().port+'/HobbyCorner/');assert.doesNotMatch(await response.text(),/id="employee-pin-form"/);assert.ok(response.headers.get('content-security-policy').includes(frameHash(sharedFrameScript)));
  console.log('FRAME_DASHBOARD_POLICY '+JSON.stringify({enabled:rows[0].csp,disabled:response.headers.get('content-security-policy')}));
 });
