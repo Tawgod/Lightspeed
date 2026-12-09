@@ -3,7 +3,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --chown=node:node shared-web/private-pin-config/package.json ./package.json
 COPY --chown=node:node services/publicBasePath.js services/publicBasePath.js
-COPY --chown=node:node shared-web/portal.mjs shared-web/fixture-mount.mjs shared-web/interactive-mount.mjs shared-web/dashboard-presentation.mjs shared-web/route-directory.mjs shared-web/commissioning-dashboard.mjs shared-web/gateway-pin-browser.mjs shared-web/public-mounts.mjs shared-web/tool-session-shell.mjs shared-web/tool-session-client.mjs shared-web/gateway-pin-runtime.mjs shared-web/gateway-pin-main.mjs shared-web/public-mount-policy.json shared-web/pin-release-source.json shared-web/pin-release-build-test.mjs shared-web/
+COPY --chown=node:node shared-web/portal.mjs shared-web/fixture-mount.mjs shared-web/interactive-mount.mjs shared-web/dashboard-presentation.mjs shared-web/route-directory.mjs shared-web/commissioning-dashboard.mjs shared-web/gateway-pin-browser.mjs shared-web/shared-page-frame.mjs shared-web/public-mounts.mjs shared-web/tool-session-shell.mjs shared-web/tool-session-client.mjs shared-web/gateway-pin-runtime.mjs shared-web/gateway-pin-main.mjs shared-web/public-mount-policy.json shared-web/pin-release-source.json shared-web/pin-release-build-test.mjs shared-web/
 COPY --chown=node:node shared-web/private-pin-config/ports.mjs shared-web/private-pin-config/
 COPY --chown=node:node shared-web/public-mount-assets/ shared-web/public-mount-assets/
 COPY --chown=node:node .security-source/services/security/ .security-source/services/security/

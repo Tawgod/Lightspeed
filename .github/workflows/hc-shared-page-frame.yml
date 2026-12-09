@@ -1,0 +1,38 @@
+name: Hobby Corner unified shared page frame
+on:
+  pull_request:
+    branches: [feature/hc-alpha2-catalog-web-20261209]
+    paths:
+      - 'shared-web/**'
+      - '.github/workflows/hc-shared-page-frame.yml'
+permissions:
+  contents: read
+jobs:
+  frame:
+    if: github.event.pull_request.head.ref == 'feature/hc-unified-page-frame-20261209' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact frame and manifest tests
+        run: node --test shared-web/shared-page-frame.test.mjs
+      - name: Exact existing PIN release image and mount build smoke
+        run: docker build -f shared-web/Dockerfile.pin-release -t hc-unified-frame:test .
+      - name: Browser dependency setup
+        run: |
+          python3 -m venv /tmp/hc-frame
+          /tmp/hc-frame/bin/pip install playwright==1.51.0
+          /tmp/hc-frame/bin/python -m playwright install --with-deps chromium
+      - name: Desktop and mobile shared frame
+        run: |
+          node --input-type=module -e "import {createCommissioningDashboard} from './shared-web/commissioning-dashboard.mjs';createCommissioningDashboard({pinRuntime:{handle:async()=>false,close:()=>{}}}).listen(18080,'127.0.0.1')" > /tmp/frame-server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/frame-server.log' EXIT
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:18080/healthz
+          /tmp/hc-frame/bin/python shared-web/shared-page-frame-browser.py http://127.0.0.1:18080
