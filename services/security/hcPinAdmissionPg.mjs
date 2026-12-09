@@ -14,7 +14,7 @@ export function createHcPinAdmissionPg({deployment,pool,verifyConnection,tenant=
  const readEnrollment=async fingerprint=>hex(fingerprint,64)?project(await get('SELECT fingerprint,site,device,generation,active,not_after FROM hc_pin_admission.devices WHERE tenant=$1 AND fingerprint=$2 AND active AND not_after>floor(extract(epoch FROM clock_timestamp())*1000)::bigint',[tenant,fingerprint])):null;
  const resolveLoginBucket=async s=>{if(!s||s.tenant!==tenant||s.audience!==audience||s.environment!=='test'||![s.site,s.device,s.generation].every(labels))return null;
   // Fixed server-owned launch scope, never a browser claim or device row.
-  if(pinOnlyLaunch===true&&s.site==='store'&&s.device==='pin-only'&&s.generation==='launch-v1')return 'hc-launch-pin-only';
+  if(pinOnlyLaunch===true&&s.site==='store'&&s.device==='pin-only'&&s.generation==='launch-v1')return 'device:hc-launch-pin-only';
   const r=project(await get('SELECT fingerprint,site,device,generation,active,not_after FROM hc_pin_admission.devices WHERE tenant=$1 AND site=$2 AND device=$3 AND generation=$4 AND active AND not_after>floor(extract(epoch FROM clock_timestamp())*1000)::bigint',[tenant,s.site,s.device,s.generation]));
   // Independent admitted device, collision-free, stable across re-enrollment.
   return r?'device:'+Buffer.from(JSON.stringify([tenant,r.site,r.device])).toString('base64url'):null;
