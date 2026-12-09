@@ -19,7 +19,7 @@ const entry=String.raw`function mountAlphaWritePanel(panel,c,tool){
   const b=r?.body;
   if(r.status===200&&b?.retryAllowed===false&&b.state==='verified'&&b.result?.requestId===pending&&validId(b.result.providerId)){
    status.textContent='Saved and independently verified in Lightspeed. Record ID: '+b.result.providerId;
-   setPending(null);return;
+   form.reset();if(tool==='products')adjust();setPending(null);return;
   }
   if(r.status===200&&b?.retryAllowed===false&&['conflict','revision_conflict'].includes(b.state)){
    status.textContent='Not applied: existing record, stale value or conflicting request. Refresh and review before starting a new action.';setPending(null);return;
