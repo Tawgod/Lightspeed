@@ -25,16 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 85918d7cd2ee998f6a084e5307b739ebbb2c7160
+          ref: 9cf47f6028968a2d024670c4d6dbfac622441062
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Verify exact source
         run: |
-          test "$(git rev-parse HEAD)" = 85918d7cd2ee998f6a084e5307b739ebbb2c7160
+          test "$(git rev-parse HEAD)" = 9cf47f6028968a2d024670c4d6dbfac622441062
           test "$(git hash-object timeclock/management/payroll-admin-reader.mjs)" = 3a98b3c58bad431b49ea5c781173d7efdfdfca3b
           test "$(git hash-object timeclock/management/payroll-admin.html)" = e16854c1e94765ccc364fc91670d26fb704f4baf
+          test "$(git hash-object timeclock/management/payroll-admin-reader.test.mjs)" = 55127723595fbedd9a95d0e6e7a899ea19ddc392
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
         working-directory: timeclock
       - name: Native existing payroll and exact read-only PG18 reporting
