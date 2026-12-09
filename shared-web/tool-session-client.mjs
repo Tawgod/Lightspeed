@@ -50,5 +50,25 @@ export function createSharedToolSession({tool,basePath='',fetchImpl=globalThis.f
  }
  async function logout(){invalidate();const r=await fetchImpl(sessionPath+'/logout',{...options,method:'POST',headers:{'X-HC-Action':'1'}});if(!r.ok)throw Error('SIGNOUT_UNCONFIRMED')}
  function onSessionInvalidated(fn){if(typeof fn!=='function')throw TypeError('Invalid listener');if(!active){fn();return ()=>{}}listeners.add(fn);return ()=>listeners.delete(fn)}
- return Object.freeze({check,schedule,get,logout,invalidate,onSessionInvalidated,getStatus:()=>status});
+ // Typed same-origin mutation/receipt requests. Do not retry automatically or
+ // turn an unavailable outcome into a success. The browser supplies no actor.
+ async function mutationCall(path,body){
+  if(expired())invalidate();if(!active||identity===null)throw Error('SESSION_REQUIRED');
+  const e=epoch,r=await fetchImpl(prefix+path,{...options,...(body===undefined?{}:{method:'POST',headers:{'content-type':'application/json','X-HC-Action':'1'},body:JSON.stringify(body)})});
+  if([401,403].includes(r.status)){invalidate();throw Error('SESSION_REQUIRED')}
+  const result=await r.json();
+  if(!active||epoch!==e||expired()){invalidate();throw Error('SESSION_REQUIRED')}
+  return {status:r.status,body:result};
+ }
+ const writeId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+ function mutate(command){
+  const ops={products:['product.create','product.retail','product.name'],scanner:['product.create'],orders:['customer.create']};
+  if(!command||Object.keys(command).length!==3||!['operation','requestId','input'].every(k=>Object.hasOwn(command,k))||!ops[tool]?.includes(command.operation)||!writeId(command.requestId)||!command.input||typeof command.input!=='object'||JSON.stringify(command).length>4096)throw Error('INVALID_MUTATION');
+  return mutationCall('/api/hc/v1/mutations',command);
+ }
+ function mutationStatus(requestId){
+  if(!['products','scanner','orders'].includes(tool)||!writeId(requestId))throw Error('INVALID_MUTATION');
+  return mutationCall('/api/hc/v1/mutations/'+requestId);
+ }
+ return Object.freeze({check,schedule,get,mutate,mutationStatus,logout,invalidate,onSessionInvalidated,getStatus:()=>status});
 }
