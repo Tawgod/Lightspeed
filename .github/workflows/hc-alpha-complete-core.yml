@@ -1,0 +1,45 @@
+name: HC Alpha 2 complete workflow Core
+on:
+  push:
+    branches: [feature/hc-alpha2-complete-workflows-20261209]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: hc_alpha_disposable
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d hc_alpha_disposable"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      HC_TEST_LEDGER_DATABASE_URL: postgres://fixture:fixture-only@localhost:5432/hc_alpha_disposable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: node --check server.js && node --test tests/hc-alpha-catalog-live.test.mjs tests/hc-alpha-live-writes.test.mjs
+      - name: Confirm unchanged prior Core server after removing new route
+        run: |
+          node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          import assert from 'node:assert/strict';
+          const s=readFileSync('server.js','utf8');
+          const old=execFileSync('git',['show','52f83bbff2857b8905f116d1c201cb3e3861df34:server.js'],{encoding:'utf8'});
+          assert.equal(s.replace("\nimport {createAlphaWriteMount} from './services/lightspeed/hcAlphaWriteMount.mjs';",'').replace("\nconst hcAlphaWrites=createAlphaWriteMount({environment:process.env});\napp.use(hcAlphaWrites.handle);",'').replace('void hcAlphaWrites.initialize();',''),old);
+          console.log('HC_ALPHA_LEGACY_SERVER:EXACT')
+          NODE
