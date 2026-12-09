@@ -1,0 +1,41 @@
+name: Timeclock payroll administration
+on:
+  push:
+    branches: [feature/timeclock-payroll-admin-20261209]
+    paths: ['.github/workflows/hc-timeclock-payroll-admin.yml']
+permissions:
+  contents: read
+jobs:
+  payroll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 85918d7cd2ee998f6a084e5307b739ebbb2c7160
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify exact source
+        run: |
+          test "$(git rev-parse HEAD)" = 85918d7cd2ee998f6a084e5307b739ebbb2c7160
+          test "$(git hash-object timeclock/management/payroll-admin-reader.mjs)" = 3a98b3c58bad431b49ea5c781173d7efdfdfca3b
+          test "$(git hash-object timeclock/management/payroll-admin.html)" = e16854c1e94765ccc364fc91670d26fb704f4baf
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+        working-directory: timeclock
+      - name: Native existing payroll and exact read-only PG18 reporting
+        run: node --test timeclock/management/daily-attendance.test.mjs timeclock/management/payroll-preview.test.mjs timeclock/management/payroll-snapshot.test.mjs timeclock/management/payroll-finalization-stage.test.mjs timeclock/management/payroll-source-export.test.mjs timeclock/management/payroll-admin-reader.test.mjs
