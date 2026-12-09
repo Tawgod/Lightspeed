@@ -7,7 +7,7 @@ import {prepareAlphaLedger,verifyAlphaLedger} from '../services/lightspeed/hcAlp
 import {createAlphaLiveWrites,decodeAlphaWrite} from '../services/lightspeed/hcAlphaLiveWrites.mjs';
 import {createAlphaWriteMount} from '../services/lightspeed/hcAlphaWriteMount.mjs';
 const db=process.env.HC_TEST_LEDGER_DATABASE_URL;
-const P='10000000-0000-4000-8000-000000000001',F='20000000-0000-4000-8000-000000000001',C='30000000-0000-4000-8000-000000000001';
+const P='10000000-0000-4000-8000-000000000001',F='20000000-0000-4000-8000-000000000001',C='30000000-0000-4000-8000-000000000001',S='40000000-0000-4000-8000-000000000001',B='50000000-0000-4000-8000-000000000001',K='60000000-0000-4000-8000-000000000001';
 const json=x=>new Response(JSON.stringify(x),{status:200,headers:{'content-type':'application/json'}});
 const q=(operation,input,tool='products',requestId=randomUUID())=>({actor:'42',tool,operation,requestId,input});
 function vendor(){
@@ -19,13 +19,16 @@ function vendor(){
   if(method==='GET'&&path==='/api/2026-10/products')return json({data:p&&p.codes.some(x=>x.code===u.searchParams.get('sku'))?[p]:[]});
   if(method==='POST'&&path==='/api/2026-10/product_families'){
    assert.equal(b.classification,'STANDARD');assert.equal(b.products.length,1);assert.equal(b.products[0].codes[0].code,'0012');
-   f={id:F,classification:'STANDARD',name:b.name,products:[{id:P}]};p={id:P,family_id:F,variant_name:b.name,codes:b.products[0].codes,prices:b.products[0].prices};
+   f={id:F,classification:'STANDARD',name:b.name,description:b.description??null,brand_id:b.brand_id??null,category_id:b.category_id??null,track_inventory:b.track_inventory??true,products:[{id:P}]};p={id:P,family_id:F,variant_name:b.name,codes:b.products[0].codes,prices:b.products[0].prices,suppliers:b.products[0].suppliers??null};
    return json({data:{product_family_id:F,product_ids:[P]}});
   }
   if(method==='GET'&&path==='/api/2026-10/products/'+P)return json({data:p});
   if(method==='GET'&&path==='/api/2026-10/products/'+P+'/family')return json({data:f});
-  if(method==='PATCH'&&path==='/api/2026-10/products/'+P){p.prices={...p.prices,...b.prices};return json({data:{id:P}})}
-  if(method==='PATCH'&&path==='/api/2026-10/product_families/'+F){f.name=b.name;p.variant_name=b.name;return json({data:{id:F}})}
+  if(method==='PATCH'&&path==='/api/2026-10/products/'+P){if(b.prices)p.prices={...p.prices,...b.prices};if(b.codes)p.codes=b.codes;if(b.suppliers)p.suppliers=b.suppliers;return json({data:{id:P}})}
+  if(method==='PATCH'&&path==='/api/2026-10/product_families/'+F){Object.assign(f,b);if(b.name)p.variant_name=b.name;return json({data:{id:F}})}
+  if(method==='GET'&&path==='/api/2026-07/suppliers')return json({data:[{id:S,name:'Fixture supplier'}]});
+  if(method==='GET'&&path==='/api/2026-07/brands')return json({data:[{id:B,name:'Fixture brand'}]});
+  if(method==='GET'&&path==='/api/2026-10/product_categories')return json({data:[{id:K,name:'Fixture category',parent_id:null}]});
   if(method==='GET'&&path==='/api/2026-10/search')return json({data:c?[C]:[]});
   if(method==='POST'&&path==='/api/2026-10/customers'){assert.equal(b.do_not_email,true);assert.equal(b.enable_promotional_sms,false);c={id:C,version:1,...b};if(drop)throw Error('lost acknowledgement');return json({data:{id:C}})}
   if(method==='GET'&&path==='/api/2026-10/customers/'+C)return json({data:c});
@@ -35,6 +38,9 @@ function vendor(){
 }
 test('exact full-function operations reject arbitrary vendor paths, credit, payment, other tool or actor',()=>{
  assert.ok(decodeAlphaWrite(q('product.create',{name:'Kit',sku:'0012',retail:'12.50'},'scanner')));
+ assert.ok(decodeAlphaWrite(q('product.create',{name:'Kit',sku:'0012',retail:'12.50',description:'Native form',codes:[{kind:'CUSTOM',value:'0012'}]},'orders')));
+ assert.equal(decodeAlphaWrite(q('product.description',{productId:P,variantId:P,before:null,value:'Whole family'})),null);
+ assert.equal(decodeAlphaWrite(q('product.create',{name:'Kit',sku:'0012',retail:'12.50',codes:[{kind:'UPC',value:'0012'}]})),null);
  assert.equal(decodeAlphaWrite(q('product.create',{name:'Kit',sku:'0012',retail:'12.50',cost:'10.00'})),null);
  assert.equal(decodeAlphaWrite(q('customer.create',{first_name:'Fixture',last_name:'Customer',email:null,phone:null},'products')),null);
  assert.equal(decodeAlphaWrite(q('customer.create',{first_name:'Fixture',last_name:'Customer',email:null,phone:null,credit:100},'orders')),null);
@@ -48,9 +54,9 @@ test('disposable PG18 actual shared ledger, create/edit/readback, replay, stale 
  assert.equal(await prepareAlphaLedger({pool,install:true}),'READY');
  assert.equal(await prepareAlphaLedger({pool,install:false}),'READY');
  const f=vendor(),make=()=>createAlphaLiveWrites({pool,domain:'fixture',token:'fixture-only',fetchImpl:f.fetchImpl,isEnabled:()=>true});
- const w=make(),create=q('product.create',{name:'Kit',sku:'0012',retail:'12.50'},'scanner');
+ const w=make(),create=q('product.create',{name:'Kit',sku:'0012',retail:'12.50',description:'Initial description',brandId:B,categoryId:K,trackInventory:true,codes:[{kind:'CUSTOM',value:'0012'},{kind:'UPC',value:'000123456789'}],suppliers:[{supplierId:S,code:'V-001',price:'0.00'}]},'orders');
  const created=await w.execute(create);assert.equal(created.state,'verified',JSON.stringify(created));assert.equal(created.result.providerId,P);assert.equal(f.writes(),1);
- assert.deepEqual(await make().execute(create),created);assert.deepEqual(await make().status({actor:'42',tool:'scanner',requestId:create.requestId}),created);assert.equal(f.writes(),1);
+ assert.deepEqual(await make().execute(create),created);assert.deepEqual(await make().status({actor:'42',tool:'orders',requestId:create.requestId}),created);assert.equal(f.writes(),1);
  assert.equal((await w.execute({...create,input:{...create.input,name:'Changed'}})).state,'conflict');assert.equal(f.writes(),1);
  assert.equal((await w.execute(q('product.create',{name:'Duplicate',sku:'0012',retail:'12.50'}))).state,'conflict');assert.equal(f.writes(),1);
  const price=q('product.retail',{productId:P,variantId:null,before:'12.50',value:'14.00'});
@@ -58,11 +64,20 @@ test('disposable PG18 actual shared ledger, create/edit/readback, replay, stale 
  assert.equal((await w.execute(q('product.retail',{productId:P,variantId:null,before:'12.50',value:'15.00'}))).state,'conflict');assert.equal(f.writes(),2);
  const name=q('product.name',{productId:P,variantId:null,before:'Kit',value:'New Kit'});
  assert.equal((await w.execute(name)).state,'verified');assert.equal(f.writes(),3);
+
+ const sku=q('product.sku',{productId:P,variantId:null,before:'0012',value:'0013'},'scanner');
+ assert.equal((await w.execute(sku)).state,'verified');assert.equal(f.writes(),4);
+ const desc=q('product.description',{productId:P,variantId:null,before:'Initial description',value:'Updated description'},'orders');
+ assert.equal((await w.execute(desc)).state,'verified');assert.equal(f.writes(),5);
+ const cost=q('product.supplier',{productId:P,variantId:null,supplierId:S,before:{code:'V-001',price:'0.00'},value:{code:'V-001',price:'3.25'}},'products');
+ assert.equal((await w.execute(cost)).state,'verified');assert.equal(f.writes(),6);
+ const cat=q('product.category',{productId:P,variantId:null,before:K,value:null});
+ assert.equal((await w.execute(cat)).state,'verified');assert.equal(f.writes(),7);
  const customer=q('customer.create',{first_name:'Fixture',last_name:'Customer',email:null,phone:null},'orders');
- const createdC=await w.execute(customer);assert.equal(createdC.state,'verified');assert.equal(createdC.result.providerId,C);assert.deepEqual(await make().execute(customer),createdC);assert.equal(f.writes(),4);
- assert.equal((await make().status({actor:'43',tool:'orders',requestId:customer.requestId})).state,'unknown');assert.equal(f.writes(),4);
+ const createdC=await w.execute(customer);assert.equal(createdC.state,'verified');assert.equal(createdC.result.providerId,C);assert.deepEqual(await make().execute(customer),createdC);assert.equal(f.writes(),8);
+ assert.equal((await make().status({actor:'43',tool:'orders',requestId:customer.requestId})).state,'unknown');assert.equal(f.writes(),8);
  f.drop();const uncertain=q('customer.create',{first_name:'Second',last_name:'Fixture',email:null,phone:null},'orders');
- assert.equal((await w.execute(uncertain)).state,'unknown');assert.equal((await make().execute(uncertain)).state,'unknown');assert.equal(f.writes(),5);
+ assert.equal((await w.execute(uncertain)).state,'unknown');assert.equal((await make().execute(uncertain)).state,'unknown');assert.equal(f.writes(),9);
  const a=await pool.query('SELECT count(*)::int AS n FROM hc_shared_writer.audit');assert.ok(a.rows[0].n>=16);
  await assert.rejects(pool.query('UPDATE hc_shared_writer.audit SET record=record'));
  await assert.rejects(pool.query('DELETE FROM hc_shared_writer.catalog_originals'));
