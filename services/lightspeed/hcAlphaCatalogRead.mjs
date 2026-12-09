@@ -71,14 +71,24 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
   return envelope(data,false);
  }
  async function probe(){
-  const rows=requireLightspeedRows(await transport.request('/api/2026-10/products?page_size=1'));
-  if(!rows.length)return 'EMPTY';
-  need(rows.length===1&&id(rows[0].id));
-  const p=row(await products.get(rows[0].id));need(p?.id===rows[0].id);
-  const m=await member(p);
-  const d=await read({operation:'detail',input:{productId:m.d.productId,variantId:m.d.variantId}});
-  need(d.data.productId===p.id&&d.data.variantId===m.d.variantId);
-  return 'PASS';
+  let stage='LIST';
+  const failure=e=>{const http=e?.code==='LIGHTSPEED_HTTP'&&Number.isInteger(e.status)&&e.status>=400&&e.status<=599?'HTTP_'+e.status:['LIGHTSPEED_NETWORK','LIGHTSPEED_RESPONSE','LIGHTSPEED_RESPONSE_JSON','LIGHTSPEED_INCOMPLETE_READ'].includes(e?.code)?e.code:'INVALID_SHAPE';return stage+'_'+http};
+  try{
+   const body=await transport.request('/api/2026-10/products?page_size=1');
+   const rows=requireLightspeedRows(body);
+   if(!rows.length)return 'EMPTY';
+   if(rows.length!==1||!id(rows[0].id))return 'LIST_BOUNDS_OR_ID';
+   stage='DETAIL';const p=row(await products.get(rows[0].id));if(p?.id!==rows[0].id)return 'DETAIL_ID';
+   if(!id(p.family_id))return 'DETAIL_FAMILY_ID';
+   if(!literal(p.variant_name))return 'DETAIL_NAME';
+   stage='FAMILY';const f=row(await products.family(p.id));
+   if(!obj(f)||f.id!==p.family_id)return 'FAMILY_ID';
+   if(!['STANDARD','VARIANT','COMPOSITE'].includes(f.classification))return 'FAMILY_CLASSIFICATION';
+   if(!Array.isArray(f.products))return 'FAMILY_MEMBERS_ABSENT';
+   if(f.products.length>200||f.products.filter(x=>x?.id===p.id).length!==1||f.classification!=='VARIANT'&&f.products.length!==1)return 'FAMILY_MEMBERS';
+   stage='CODES';codes(p);
+   return 'PASS';
+  }catch(e){return failure(e)}
  }
  return Object.freeze({read,probe});
 }
