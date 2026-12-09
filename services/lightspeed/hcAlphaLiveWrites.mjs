@@ -8,6 +8,7 @@ import {createLightspeedProductsRead} from './products.js';
 import {createSharedWriter} from './sharedWriter.mjs';
 import {createPostgresRemoteWriterStore} from './postgresRemoteWriterStore.mjs';
 import {planModernCatalogVendorWrite} from './modernCatalogWritePlan.mjs';
+import {catalogEvidence,createLiveCatalogReferences,equalCollection,canonicalMoney} from './hcLiveCatalogEvidence.mjs';
 import {decodeAlphaWrite,alphaWriteOperations as ops} from '../security/hcAlphaWriteContract.mjs';
 export {decodeAlphaWrite} from '../security/hcAlphaWriteContract.mjs';
 const tenant='hobby-corner';
@@ -30,13 +31,15 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
  const read=createLightspeedTransport({domain,token,fetchImpl,timeoutMs:3000,readRetries:0,mutationsAllowed:false});
  const write=createLightspeedTransport({domain,token,fetchImpl,timeoutMs:4000,readRetries:0,mutationsAllowed:true});
  const products=createLightspeedProductsRead({transport:read,apiVersion:'2026-10'});
+ const refs=createLiveCatalogReferences({transport:read});
  // Only scoped scalar evidence; no raw customer/vendor records retained.
  async function observeMember(id,variant){
   const p=row(await products.get(id));requireThat(p?.id===id&&uuid(p.family_id));
   const f=row(await products.family(id));requireThat(f?.id===p.family_id&&['STANDARD','VARIANT','COMPOSITE'].includes(f.classification)&&Array.isArray(f.products)&&f.products.length<=200&&f.products.filter(m=>m?.id===id).length===1);
   requireThat((f.classification==='VARIANT'?id:null)===variant&&(f.classification==='VARIANT'||f.products.length===1));
-  const snapshot={productId:id,variantId:variant,familyId:f.id,classification:f.classification,name:f.name??null,retail:canon(p.prices?.price_excluding_tax),codes:Array.isArray(p.codes)?p.codes:null};
-  return {p,f,snapshot,revision:'alpha2-'+hash(snapshot)};
+  const legacy={productId:id,variantId:variant,familyId:f.id,classification:f.classification,name:f.name??null,retail:canon(p.prices?.price_excluding_tax),codes:Array.isArray(p.codes)?p.codes:null};
+  const snapshot=catalogEvidence(p,f,legacy);
+  return {p,f,snapshot,legacy,revision:'alpha2-'+hash(snapshot),legacyRevision:'alpha2-'+hash(legacy)};
  }
  async function findOriginal(key,actor){
   const r=(await pool.query('SELECT actor_id,execution_digest,original_digest,original FROM hc_shared_writer.catalog_originals WHERE tenant=$1 AND key=$2',[tenant,key])).rows[0];
@@ -46,6 +49,65 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
  }
  function binding(original){
   return {tenant,key:original.command.key,digest:hash(original.command),approvalDigest:hash({profile:original.profile,actor:original.actor,tool:original.tool,operation:original.operation,requestDigest:original.requestDigest})};
+ }
+ // A legacy receipt may become a verified predecessor once, without
+ // rewriting old immutable originals or weakening subsequent checks.
+ async function predecessorOf(seen){
+  const t=JSON.stringify(['target',seen.snapshot.productId,seen.snapshot.variantId]);
+  const r=(await pool.query("SELECT c.state,c.receipt FROM hc_shared_writer.reservations r JOIN hc_shared_writer.commands c ON c.tenant=r.tenant AND c.key=r.key WHERE r.tenant=$1 AND r.identity=$2",[tenant,t])).rows[0];
+  return r?.state==='verified'&&r.receipt?.revision===seen.legacyRevision?seen.legacyRevision:seen.revision;
+ }
+ const supplied=(s,k)=>Object.hasOwn(s.metadata,k);
+ const cleanSupplier=s=>({supplierId:s.supplierId,code:s.code,price:canonicalMoney(s.price)});
+ const cleanPair=s=>s===null?null:{code:s.code,price:canonicalMoney(s.price)};
+ const codeSet=v=>v.codes??[{kind:'CUSTOM',value:v.sku}];
+ async function validateRefs(v){
+  for(const [kind,id] of [['brands',v.brandId],['categories',v.categoryId]])if(id!=null)requireThat(await refs.verify(kind,id));
+  for(const id of new Set((v.suppliers??[]).map(x=>x.supplierId)))requireThat(await refs.verify('suppliers',id));
+ }
+ async function noCodeCollision(codes,productId=null){
+  const values=[...new Set(codes.map(x=>x.value))];
+  // Positive collisions are sufficient to deny. Do not assert completeness
+  // from the SKU filter; ledger reservations protect our own concurrent work.
+  for(let i=0;i<values.length;i+=4){
+   const matches=await Promise.all(values.slice(i,i+4).map(value=>products.lookupSkuCandidates(value,{allowPartialCandidates:true})));
+   requireThat(matches.every(m=>m.rows.every(p=>p.id===productId)));
+  }
+ }
+ function editValues(q,seen){
+  const v=q.input,s=seen.snapshot,md=s.metadata,op=q.operation;
+  if(op==='product.retail'){requireThat(canon(v.before)===s.retail);return {retail:v.value}}
+  if(op==='product.name'){requireThat(seen.f.classification==='STANDARD'&&v.before===s.name);return {name:v.value}}
+  if(op==='product.sku'){
+   requireThat(supplied(s,'identifiers')&&md.identifiers.length<=16&&md.identifiers.filter(c=>c.kind==='CUSTOM'&&c.value===v.before).length===1&&!md.identifiers.some(c=>c.kind==='CUSTOM'&&c.value===v.value));
+   return {codes:md.identifiers.map(c=>c.kind==='CUSTOM'&&c.value===v.before?{kind:'CUSTOM',value:v.value}:c)};
+  }
+  if(op==='product.codes'){requireThat(supplied(s,'identifiers')&&equalCollection(md.identifiers,v.before));return {codes:v.value}}
+  if(op==='product.supplier'){
+   requireThat(supplied(s,'suppliers')&&md.suppliers.length<=8);
+   const old=md.suppliers.find(c=>c.supplierId===v.supplierId);
+   requireThat(same(old?{code:old.code,price:old.price}:null,cleanPair(v.before)));
+   const next={supplierId:v.supplierId,...cleanPair(v.value)};
+   requireThat(!old||!same(old,next));
+   const suppliers=old?md.suppliers.map(c=>c.supplierId===v.supplierId?next:c):[...md.suppliers,next];
+   requireThat(suppliers.length<=8);return {suppliers};
+  }
+  const key={'product.description':'description','product.brand':'brandId','product.category':'categoryId'}[op];
+  requireThat(key&&seen.f.classification==='STANDARD'&&supplied(s,key)&&same(md[key],v.before));return {[key]:v.value};
+ }
+ function newCodes(values,before){
+  if(!Object.hasOwn(values,'codes')&&!Object.hasOwn(values,'sku'))return [];
+  const codes=codeSet(values),old=before?.metadata?.identifiers??[];
+  return codes.filter(c=>!old.some(x=>x.value===c.value));
+ }
+ function desiredMatches(seen,values){
+  const s=seen.snapshot,m=s.metadata;
+  for(const k of ['name','retail'])if(Object.hasOwn(values,k)&&s[k]!== (k==='retail'?canon(values[k]):values[k]))return false;
+  if(Object.hasOwn(values,'sku')&&!seen.p.codes?.some(c=>c.type==='CUSTOM'&&c.code===values.sku))return false;
+  for(const k of ['description','brandId','categoryId','trackInventory'])if(Object.hasOwn(values,k)&&(!Object.hasOwn(m,k)||!same(m[k],values[k])))return false;
+  if(Object.hasOwn(values,'codes')&&!equalCollection(m.identifiers,values.codes))return false;
+  if(Object.hasOwn(values,'suppliers')&&!equalCollection(m.suppliers,values.suppliers.map(cleanSupplier)))return false;
+  return true;
  }
  async function stage(q){
   const key=keyOf(q.requestId),requestDigest=hash(q);
@@ -59,21 +121,16 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
    values={customerInputDigest:hash(v)};
    target={productId:'customer-'+q.requestId,variantId:null};
   }else if(q.operation==='product.create'){
-   values={name:v.name,sku:v.sku,retail:v.retail};
-   target={productId:'new-'+q.requestId,variantId:null};
-   const result=await products.lookupSkuCandidates(v.sku,{allowPartialCandidates:true});
-   // Positive collision denies creation. Vendor SKU-filter absence is not
-   // claimed as global uniqueness; the ledger also reserves the requested SKU.
-   if(result.rows.length)return null;
+   values=structuredClone(v);target={productId:'new-'+q.requestId,variantId:null};
+   try{await noCodeCollision(codeSet(values));await validateRefs(values)}catch{return null}
   }else{
    const seen=await observeMember(v.productId,v.variantId);
-   before=seen.snapshot;predecessor=seen.revision;providerId=v.productId;familyId=seen.f.id;standalone=seen.f.classification==='STANDARD';
-   const k=q.operation==='product.retail'?'retail':'name';
-   if((k==='retail'?canon(v.before):v.before)!==before[k]||k==='name'&&!standalone)return null;
-   values={[k]:v.value};target={productId:v.productId,variantId:v.variantId};
+   before=seen.snapshot;predecessor=await predecessorOf(seen);providerId=v.productId;familyId=seen.f.id;standalone=seen.f.classification==='STANDARD';
+   try{values=editValues(q,seen);await noCodeCollision(newCodes(values,before),v.productId);await validateRefs(values)}catch{return null}
+   target={productId:v.productId,variantId:v.variantId};
   }
   const command={version:'core.remote.v7',tenant,environment:'test',key,actor:{id:q.actor,realm:'employee',tenant},target,predecessor,values};
-  const original={profile:'hc.alpha.live.write/1',actor:q.actor,tool:q.tool,operation:q.operation,requestDigest,command,before,providerId,familyId,standalone};
+  const original={profile:'hc.alpha.live.write/1',actor:q.actor,tool:q.tool,operation:q.operation,requestDigest,command,before,providerId,familyId,standalone,observationVersion:2};
   const digest=hash(command),c=await pool.connect();
   try{
    await c.query('BEGIN');
@@ -95,7 +152,7 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
    return {...outcome('verified'),result:{requestId:q.requestId,providerId:ack.providerId,revision:prior.receipt.revision}};
   };
   const existing=await store.lookup(m);if(existing)return replay(existing);
-  const keys=[['target',command.target.productId,command.target.variantId],...(command.predecessor?[['revision',command.target.productId,command.target.variantId,command.predecessor]]:[]),...(q.operation==='product.create'?[['sku',q.input.sku]]:[])];
+  const keys=[['target',command.target.productId,command.target.variantId],...(command.predecessor?[['revision',command.target.productId,command.target.variantId,command.predecessor]]:[]),...([...new Set(newCodes(command.values,original.before).map(c=>c.value))].map(value=>['sku',value]))];
   const reservation=await store.reserve({...m,keys});
   if(reservation?.state!=='claimed')return reservation?.state==='conflict'?outcome('conflict'):replay(reservation);
   let plan,started=false,eventId=randomUUID();
@@ -106,13 +163,17 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
     // No automatic promotional subscription or financial/account changes.
     // Caller explicitly supplies contact details; omit absent values.
     const {first_name,last_name,email,phone}=q.input;
-    if(email!==null||phone!==null){const param=email!==null?'email':'phone',value=email??phone;
+    for(const [param,value] of [['email',email],['phone',phone]])if(value!==null){
      const result=await read.request('/api/2026-10/search?'+new URLSearchParams({type:'customers',[param]:value,include_related:'false',page_size:'1'}));
-     requireThat(Array.isArray(result?.data)&&result.data.length===0);}
+     requireThat(Array.isArray(result?.data)&&result.data.length===0&&(result.total_count===undefined||result.total_count===0));}
     plan={method:'POST',path:'/api/2026-10/customers',body:{first_name,last_name,...(email===null?{}:{email}),...(phone===null?{}:{phone}),do_not_email:true,enable_promotional_sms:false}};
    }else{
-    if(command.predecessor!==null){const current=await observeMember(original.providerId,command.target.variantId);requireThat(current.revision===command.predecessor&&same(current.snapshot,original.before))}
-    else{const c=await products.lookupSkuCandidates(q.input.sku,{allowPartialCandidates:true});requireThat(c.rows.length===0)}
+    if(command.predecessor!==null){
+     const current=await observeMember(original.providerId,command.target.variantId);
+     requireThat(original.observationVersion===2?same(current.snapshot,original.before)&&(current.revision===command.predecessor||current.legacyRevision===command.predecessor):current.legacyRevision===command.predecessor&&same(current.legacy,original.before));
+    }
+    await noCodeCollision(newCodes(command.values,original.before),original.providerId);
+    await validateRefs(command.values);
     const target={verified:true,digest:m.digest,tenant,target:command.target,predecessor:command.predecessor,providerId:original.providerId,familyId:original.familyId,standalone:original.standalone,priceBasis:'excluding_tax'};
     plan=planModernCatalogVendorWrite({command,digest:m.digest,target});
    }
@@ -139,10 +200,9 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
     revision='alpha2-'+hash({providerId,inputDigest:hash(q.input),version:String(actual.version??'')});
    }else{
     const a=await observeMember(providerId,command.target.variantId);
-    if(q.operation==='product.create')requireThat(a.f.id===returnedFamily&&a.f.classification==='STANDARD'&&a.f.name===q.input.name&&a.snapshot.retail===canon(q.input.retail)&&Array.isArray(a.p.codes)&&a.p.codes.some(c=>c.type==='CUSTOM'&&c.code===q.input.sku));
-    if(q.operation==='product.retail')requireThat(a.snapshot.retail===canon(q.input.value));
-    if(q.operation==='product.name')requireThat(a.f.name===q.input.value);
-    revision=a.revision;
+    if(q.operation==='product.create')requireThat(a.f.id===returnedFamily&&a.f.classification==='STANDARD');
+    requireThat(desiredMatches(a,command.values));
+    revision=original.observationVersion===2?a.revision:a.legacyRevision;
    }
    requireThat(revision!==command.predecessor);
    await store.mark({...m,state:'verified',receipt:{eventId,revision}});
