@@ -1,0 +1,30 @@
+name: HC Alpha 2 additive Core release
+on:
+  push:
+    branches: [feature/hc-core-alpha2-live-20261209]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --check server.js && node --test tests/hc-alpha-catalog-live.test.mjs
+      - name: Confirm exact legacy server preservation
+        run: |
+          node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          import assert from 'node:assert/strict';
+          const s=readFileSync('server.js','utf8');
+          const old=execFileSync('git',['show','014a7a949fe570b756b48d8f59995c1b0a434859:server.js'],{encoding:'utf8'});
+          assert.equal(s.replace("\nimport {createAlphaCatalogMount} from './services/lightspeed/hcAlphaCatalogRead.mjs';",'').replace("\n// Exact additive service route before CORS/body parsing; legacy routes unchanged.\nconst hcAlphaCatalog=createAlphaCatalogMount({environment:process.env});\napp.use(hcAlphaCatalog.handle);",'').replace('app.listen(PORT, () => {console.log(`Server listening on port ${PORT}`);void hcAlphaCatalog.probe();});','app.listen(PORT, () => console.log(`Server listening on port ${PORT}`));'),old);
+          console.log('HC_ALPHA_LEGACY_SERVER:EXACT')
+          NODE
