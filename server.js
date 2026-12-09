@@ -21,10 +21,14 @@ import { initializeScannerProductReviewQueue } from './services/scannerProductRe
 import { initializeScannerTestCreation } from './services/scannerTestCreationRouter.js';
 import { createScannerIsolatedTestWriter } from './services/scannerIsolatedTestWriter.js';
 import { createStaffAuthGateway } from './services/staffAuthGateway.js';
+import {createAlphaCatalogMount} from './services/lightspeed/hcAlphaCatalogRead.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
+// Exact additive service route before CORS/body parsing; legacy routes unchanged.
+const hcAlphaCatalog=createAlphaCatalogMount({environment:process.env});
+app.use(hcAlphaCatalog.handle);
 
 app.use(cors());
 app.use(express.json());
@@ -939,7 +943,7 @@ async function startServer() {
     console.log('[scanner] authenticated read-only gateway enabled');
     }
   }
-  app.listen(PORT, () => console.log(`Server listening on port ${PORT}`));
+  app.listen(PORT, () => {console.log(`Server listening on port ${PORT}`);void hcAlphaCatalog.probe();});
 }
 
 startServer();
