@@ -5,13 +5,15 @@ import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {prepareAlphaLedger,verifyAlphaLedger} from '../services/lightspeed/hcAlphaLedger.mjs';
 import {createAlphaLiveWrites,decodeAlphaWrite} from '../services/lightspeed/hcAlphaLiveWrites.mjs';
+import {createPostgresRemoteWriterStore} from '../services/lightspeed/postgresRemoteWriterStore.mjs';
+import {fingerprintLightspeedPayload as hash} from '../services/lightspeed/idempotency.js';
 import {createAlphaWriteMount} from '../services/lightspeed/hcAlphaWriteMount.mjs';
 const db=process.env.HC_TEST_LEDGER_DATABASE_URL;
 const P='10000000-0000-4000-8000-000000000001',F='20000000-0000-4000-8000-000000000001',C='30000000-0000-4000-8000-000000000001',S='40000000-0000-4000-8000-000000000001',B='50000000-0000-4000-8000-000000000001',K='60000000-0000-4000-8000-000000000001';
 const json=x=>new Response(JSON.stringify(x),{status:200,headers:{'content-type':'application/json'}});
 const q=(operation,input,tool='products',requestId=randomUUID())=>({actor:'42',tool,operation,requestId,input});
 function vendor(){
- let p=null,f=null,c=null,drop=false;const calls=[];
+ let p=null,f=null,c=null,drop=false,failReadback=false,failNextRead=false;const calls=[];
  const fetchImpl=async(url,o)=>{
   const u=new URL(url),path=u.pathname,method=o.method,b=o.body?JSON.parse(o.body):null;
   calls.push({path,method});
@@ -22,9 +24,9 @@ function vendor(){
    f={id:F,classification:'STANDARD',name:b.name,description:b.description??null,brand_id:b.brand_id??null,category_id:b.category_id??null,track_inventory:b.track_inventory??true,products:[{id:P}]};p={id:P,family_id:F,variant_name:b.name,codes:b.products[0].codes,prices:b.products[0].prices,suppliers:b.products[0].suppliers??null};
    return json({data:{product_family_id:F,product_ids:[P]}});
   }
-  if(method==='GET'&&path==='/api/2026-10/products/'+P)return json({data:p});
+  if(method==='GET'&&path==='/api/2026-10/products/'+P){if(failNextRead){failNextRead=false;throw Error('interrupted readback')}return json({data:p})}
   if(method==='GET'&&path==='/api/2026-10/products/'+P+'/family')return json({data:f});
-  if(method==='PATCH'&&path==='/api/2026-10/products/'+P){if(b.prices)p.prices={...p.prices,...b.prices};if(b.codes)p.codes=b.codes;if(b.suppliers)p.suppliers=b.suppliers;return json({data:{id:P}})}
+  if(method==='PATCH'&&path==='/api/2026-10/products/'+P){if(failReadback){failReadback=false;failNextRead=true}if(b.prices)p.prices={...p.prices,...b.prices};if(b.codes)p.codes=b.codes;if(b.suppliers)p.suppliers=b.suppliers;return json({data:{id:P}})}
   if(method==='PATCH'&&path==='/api/2026-10/product_families/'+F){Object.assign(f,b);if(b.name)p.variant_name=b.name;return json({data:{id:F}})}
   if(method==='GET'&&path==='/api/2026-07/suppliers')return json({data:[{id:S,name:'Fixture supplier'}]});
   if(method==='GET'&&path==='/api/2026-07/brands')return json({data:[{id:B,name:'Fixture brand'}]});
@@ -34,7 +36,7 @@ function vendor(){
   if(method==='GET'&&path==='/api/2026-10/customers/'+C)return json({data:c});
   throw Error('unexpected vendor call');
  };
- return {fetchImpl,calls,drop:()=>drop=true,writes:()=>calls.filter(x=>x.method!=='GET').length};
+ return {fetchImpl,calls,drop:()=>drop=true,interruptReadback:()=>failReadback=true,writes:()=>calls.filter(x=>x.method!=='GET').length};
 }
 test('exact full-function operations reject arbitrary vendor paths, credit, payment, other tool or actor',()=>{
  assert.ok(decodeAlphaWrite(q('product.create',{name:'Kit',sku:'0012',retail:'12.50'},'scanner')));
@@ -73,11 +75,27 @@ test('disposable PG18 actual shared ledger, create/edit/readback, replay, stale 
  assert.equal((await w.execute(cost)).state,'verified');assert.equal(f.writes(),6);
  const cat=q('product.category',{productId:P,variantId:null,before:K,value:null});
  assert.equal((await w.execute(cat)).state,'verified');assert.equal(f.writes(),7);
+
+ // Readback interruption after an acknowledged effect: receipt-only recovery
+ // from a fresh writer instance, no second vendor mutation.
+ f.interruptReadback();const recovered=q('product.retail',{productId:P,variantId:null,before:'14.00',value:'15.00'});
+ assert.equal((await w.execute(recovered)).state,'unknown');assert.equal(f.writes(),8);
+ assert.equal((await make().status({actor:'42',tool:'products',requestId:recovered.requestId})).state,'verified');assert.equal(f.writes(),8);
+ // Verify the exact old receipt can be a successor and a proven
+ // undispatched cancellation restores the preceding target reservation.
+ const store=createPostgresRemoteWriterStore({pool}),tenant='hobby-corner';
+ const rec=await make().status({actor:'42',tool:'products',requestId:recovered.requestId});
+ const m={tenant,key:'cancel-fixture-'+randomUUID(),digest:hash('fixture-cancel'),approvalDigest:hash('fixture-approval')};
+ const keys=[['target',P,null],['revision',P,null,rec.result.revision],['sku','UNUSED-FIXTURE']];
+ assert.equal((await store.reserve({...m,keys})).state,'claimed');assert.equal(await store.cancelUndispatched(m),true);
+ assert.equal((await store.lookup(m)).state,'blocked');assert.equal(await store.cancelUndispatched(m),false);
+ const afterCancel=q('product.retail',{productId:P,variantId:null,before:'15.00',value:'16.00'});
+ assert.equal((await w.execute(afterCancel)).state,'verified');assert.equal(f.writes(),9);
  const customer=q('customer.create',{first_name:'Fixture',last_name:'Customer',email:null,phone:null},'orders');
- const createdC=await w.execute(customer);assert.equal(createdC.state,'verified');assert.equal(createdC.result.providerId,C);assert.deepEqual(await make().execute(customer),createdC);assert.equal(f.writes(),8);
- assert.equal((await make().status({actor:'43',tool:'orders',requestId:customer.requestId})).state,'unknown');assert.equal(f.writes(),8);
+ const createdC=await w.execute(customer);assert.equal(createdC.state,'verified');assert.equal(createdC.result.providerId,C);assert.deepEqual(await make().execute(customer),createdC);assert.equal(f.writes(),10);
+ assert.equal((await make().status({actor:'43',tool:'orders',requestId:customer.requestId})).state,'unknown');assert.equal(f.writes(),10);
  f.drop();const uncertain=q('customer.create',{first_name:'Second',last_name:'Fixture',email:null,phone:null},'orders');
- assert.equal((await w.execute(uncertain)).state,'unknown');assert.equal((await make().execute(uncertain)).state,'unknown');assert.equal(f.writes(),9);
+ assert.equal((await w.execute(uncertain)).state,'unknown');assert.equal((await make().execute(uncertain)).state,'unknown');assert.equal(f.writes(),11);
  const a=await pool.query('SELECT count(*)::int AS n FROM hc_shared_writer.audit');assert.ok(a.rows[0].n>=16);
  await assert.rejects(pool.query('UPDATE hc_shared_writer.audit SET record=record'));
  await assert.rejects(pool.query('DELETE FROM hc_shared_writer.catalog_originals'));
