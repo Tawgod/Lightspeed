@@ -55,6 +55,7 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
    if(e.HC_LAUNCH_ALPHA_CATALOG_ENABLED==='true')try{
     alphaCatalog={grant:createAlphaCatalogTestGrant({environment:e,now}),client:createAlphaCatalogClient({environment:e})};
     console.log('HC_ALPHA_CATALOG_LINK:CONFIGURED');
+    void alphaCatalog.client.check().then(ok=>console.log('HC_ALPHA_CATALOG_LINK:'+(ok?'PASS':'UNAVAILABLE')));
    }catch{console.error('HC_ALPHA_CATALOG_LINK:UNAVAILABLE')}
    const runtime=createHcOwnerLocalPinSession({tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,now,withIdentityRequest:requestIdentity.run,alphaCatalog,authenticatePin:async(pin,s)=>{
     const bucket=await admission.resolveLoginBucket(s);if(bucket!=='device:hc-launch-pin-only'||await links.verifyCaller()!==true)return {status:'UNAVAILABLE'};
