@@ -39,6 +39,23 @@ const files=Object.freeze({
 export const publicPagePaths=Object.freeze([...Object.keys(pageFiles),'/downloads/','/tools/split-recall/']);
 const policy=(script="'none'",style="'none'")=>"default-src 'none'; script-src "+script+"; style-src "+style+"; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'";
 const hashes=(html,tag)=>[...html.matchAll(new RegExp('<'+tag+'(?:\\s[^>]*)?>([\\s\\S]*?)</'+tag+'>','gi'))].filter(m=>!/^<script\b[^>]*\bsrc\s*=/i.test(m[0])&&m[1].length).map(m=>"'sha256-"+createHash('sha256').update(m[1]).digest('base64')+"'");
+// Preserve owner source pin; compose only its existing reviewed host seam.
+// This is a browser consumer, not the server grant. All GETs remain protected.
+function connectProductManager(html){
+ const old="return Object.freeze({mountProductManagerShell});";
+ const tail="const shell=mountProductManagerShell({root});\naddEventListener('pagehide',()=>shell.dispose(),{once:true});";
+ if(html.split(old).length!==2||html.split(tail).length!==2)throw Error('PRODUCT_MANAGER_HOST_SEAM_CHANGED');
+ const before=hashes(html,'script');if(before.length!==1)throw Error('PRODUCT_MANAGER_SCRIPT_CHANGED');
+ html=html.replace(old,"return Object.freeze({mountProductManagerShell,mountProductManager});").replace(tail,
+ "let current=mountProductManagerShell({root});\n"+
+ "const restore=()=>{current?.dispose();current=mountProductManagerShell({root});};\n"+
+ "addEventListener('hc:tool-session-ready',e=>{const session=e.detail;if(typeof session?.get!=='function'||typeof session?.onSessionInvalidated!=='function')return;current?.dispose();try{current=mount.mountProductManager({root,get:session.get,onSessionInvalidated:session.onSessionInvalidated});session.onSessionInvalidated(restore);}catch{restore();}});\n"+
+ "addEventListener('pagehide',()=>{current?.dispose();current=null;});\n"+
+ "addEventListener('pageshow',e=>{if(e.persisted&&!current)restore();});");
+ const after=hashes(html,'script');if(after.length!==1||before[0]===after[0]||!html.includes(before[0]))throw Error('PRODUCT_MANAGER_CSP_CHANGED');
+ return html.replace(before[0],after[0]);
+}
+
 export function createPublicMounts(){
  const data=Object.fromEntries(Object.entries(pins).map(([file,sha])=>{
   const b=readFileSync(new URL(file,assets));if(b.length>512*1024||createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex')!==sha)throw Error('PUBLIC_MOUNT_ASSET_MISMATCH '+file);
@@ -50,7 +67,7 @@ export function createPublicMounts(){
  const simpleNav='<p><a href="/HobbyCorner/">Hobby Corner Dashboard</a> · <a href="/HobbyCorner/employee/">Employee Home</a> · <a href="/HobbyCorner/downloads/">Downloads</a></p>';
  const page=(path,title,body,extra='')=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://timcorp-projects.com/HobbyCorner'+path+'"><title>'+title+' | Hobby Corner</title><link rel="stylesheet" href="/HobbyCorner/portal-assets/portal.css">'+extra+'</head><body>'+nav+'<main><h1>'+title+'</h1>'+body+'</main></body></html>';
  for(const [path,file] of Object.entries(pageFiles)){
-  let html=data[file];const scripts=hashes(html,'script'),styles=hashes(html,'style');
+  let html=file==='products.html'?connectProductManager(data[file]):data[file];const scripts=hashes(html,'script'),styles=hashes(html,'style');
   // Standalone files retain their exact owner script/style bytes and meta CSP.
   // Three owner pages omit navigation; add only fixed static links.
   if(['products.html','labels.html','settings.html'].includes(file))html=html.replace(/<body(?:\s[^>]*)?>/i,m=>m+simpleNav);
