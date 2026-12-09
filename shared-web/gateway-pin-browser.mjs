@@ -3,7 +3,7 @@
 export const pinBrowserScript=`(()=>{const form=document.querySelector('#employee-pin-form'),field=document.querySelector('#employee-pin'),message=document.querySelector('#employee-pin-message'),logout=document.querySelector('#employee-signout');if(!form||!field||!message||!logout)return;
 const base='/HobbyCorner/private/session';let busy=false,epoch=0,inflight=null;
 const text=s=>{message.textContent=s};
-const publish=(status,body=null)=>{const el=document.getElementById('hc-connection-state');if(el)el.textContent=[200,401,429].includes(status)?'Connected':'Unavailable';window.dispatchEvent(new CustomEvent('hc:header-session',{detail:{status,body}}))};
+const publish=(status,body=null)=>{const el=document.getElementById('hc-connection-state');if(el)el.textContent=[200,401,429].includes(status)?'Connected':'Unavailable';for(const card of document.querySelectorAll('[data-hc-dashboard-tool]')){card.textContent=status===200?(Array.isArray(body?.session?.tools)&&body.session.tools.includes(card.dataset.hcDashboardTool)?'Access assigned':'Access not assigned'):status===401?'Sign in to check access':'Access check unavailable'};window.dispatchEvent(new CustomEvent('hc:header-session',{detail:{status,body}}))};
 const state=(signedIn,mayEnter=false,envelope=null)=>{form.hidden=signedIn||!mayEnter;logout.hidden=!signedIn;field.value='';publish(signedIn?200:mayEnter?401:503,envelope)};
 const req=async(path,options={})=>fetch(base+path,{cache:'no-store',credentials:'same-origin',redirect:'error',...options});
 const authenticated=p=>p?.status==='AUTHENTICATED'&&p.session&&typeof p.session.employeeId==='string';
