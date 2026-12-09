@@ -99,7 +99,21 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
    return 'PASS';
   }catch(e){return failure(e)}
  }
- return Object.freeze({read,probe});
+ async function probeLookup(){
+  try{
+   const rows=requireLightspeedRows(await transport.request('/api/2026-10/products?page_size=10'));
+   if(rows.length>10)return 'BOUNDS';
+   for(const p of rows){
+    if(!id(p?.id))continue;
+    const candidates=codes(p)?.items??[];
+    const code=candidates.find(x=>x.kind==='CUSTOM')??candidates[0];if(!code)continue;
+    const result=await read({operation:'lookup',input:{kind:code.kind,value:code.value}});
+    return result.data.candidates.some(c=>c.productId===p.id)?'PASS':'SAMPLE_NOT_RETURNED';
+   }
+   return 'NO_VALID_SAMPLE';
+  }catch(e){return e?.code==='LIGHTSPEED_HTTP'&&Number.isInteger(e.status)&&e.status>=400&&e.status<=599?'HTTP_'+e.status:e?.code==='LIGHTSPEED_INCOMPLETE_READ'?'INCOMPLETE':'UNAVAILABLE'}
+ }
+ return Object.freeze({read,probe,probeLookup});
 }
 const keyOk=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 function matches(a,b){return keyOk(a)&&keyOk(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))}
@@ -129,7 +143,7 @@ export function createAlphaCatalogMount({environment:e,fetchImpl=globalThis.fetc
  }
  async function probe(){
   if(!reader||e.HC_CORE_ALPHA_PROBE!=='true')return;
-  try{log('HC_ALPHA_CORE_SOURCE:'+await reader.probe())}catch(e){const s=e?.code==='LIGHTSPEED_HTTP'&&[401,403,404,429].includes(e.status)?'HTTP_'+e.status:'UNAVAILABLE';log('HC_ALPHA_CORE_SOURCE:'+s)}
+  try{log('HC_ALPHA_CORE_SOURCE:'+await reader.probe());log('HC_ALPHA_CORE_LOOKUP:'+await reader.probeLookup())}catch(e){const s=e?.code==='LIGHTSPEED_HTTP'&&[401,403,404,429].includes(e.status)?'HTTP_'+e.status:'UNAVAILABLE';log('HC_ALPHA_CORE_SOURCE:'+s)}
  }
  return Object.freeze({handle,probe,ready:!!reader});
 }
