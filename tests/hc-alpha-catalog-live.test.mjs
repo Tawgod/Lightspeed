@@ -40,3 +40,26 @@ test('bounded SKU candidate accepts a direct product response and unrelated malf
  const r=createAlphaCatalogRead({domain:'fictional',token:'fixture',fetchImpl:async(u,o)=>{const x=new URL(u);return new Response(JSON.stringify({data:x.pathname.endsWith('/family')?family:p}))}});
  const v=await r.read({operation:'lookup',input:{kind:'SKU',value:'0012'}});assert.equal(v.data.status,'CANDIDATES');assert.equal(v.complete,false);assert.equal(v.data.candidates[0].productId,'P1');
 });
+
+test('reference and customer reads use exact scoped projections and supplier-specific costs, never a guessed wholesale',async()=>{
+ const supplier='10000000-0000-4000-8000-000000000001',brand='10000000-0000-4000-8000-000000000002',category='10000000-0000-4000-8000-000000000003';
+ const customer={id:'C1',first_name:'Fixture',last_name:'Customer',email:'fixture@example.invalid',phone:'1234567',private_note:'withheld'};
+ const p={...row,suppliers:[{supplier_id:supplier,code:'0007',price:'0.00'}]},f={...family,brand_id:brand,category_id:category};
+ const calls=[];
+ const reader=createAlphaCatalogRead({domain:'fictional',token:'fixture',currency:'USD',fetchImpl:async(u,o)=>{
+  const x=new URL(u);calls.push(x);assert.equal(o.method,'GET');
+  let data;
+  if(x.pathname.endsWith('/products/P1'))data=p;
+  else if(x.pathname.endsWith('/family'))data=f;
+  else if(x.pathname.endsWith('/suppliers'))data=[{id:supplier,name:'Fixture supplier',secret:'withheld'}];
+  else if(x.pathname.endsWith('/customers/C1'))data=customer;
+  else if(x.pathname.endsWith('/search')){assert.equal(x.searchParams.get('type'),'customers');data=[customer];}
+  else throw Error('UNEXPECTED_ENDPOINT');
+  return new Response(JSON.stringify({data}));
+ }});
+ const detail=await reader.read({operation:'detail',input:{productId:'P1',variantId:null}});assert.equal(detail.data.brandId,brand);assert.equal(detail.data.categoryId,category);assert.deepEqual(detail.data.supplierLinks,[{supplierId:supplier,supplierCode:'0007',cost:{amount:'0',currency:'USD',basis:'supplier_price'}}]);assert.equal(detail.complete,false);
+ const refs=await reader.read({operation:'references',input:{kind:'suppliers'}});assert.deepEqual(refs.data,[{id:supplier,name:'Fixture supplier'}]);assert.equal(refs.complete,true);
+ const search=await reader.read({operation:'customerSearch',input:{query:'Fixture Customer'}});assert.equal(search.complete,false);assert.deepEqual(search.data,[{customerId:'C1',first_name:'Fixture',last_name:'Customer',email:'fixture@example.invalid',phone:'1234567'}]);
+ assert.deepEqual((await reader.read({operation:'customerDetail',input:{customerId:'C1'}})).data,search.data[0]);assert.ok(!JSON.stringify(search).includes('withheld'));
+ await assert.rejects(()=>reader.read({operation:'references',input:{kind:'../customers'}}));await assert.rejects(()=>reader.read({operation:'customerSearch',input:{query:'x'}}));await assert.rejects(()=>reader.read({operation:'customerDetail',input:{customerId:'C2'}}));
+});
