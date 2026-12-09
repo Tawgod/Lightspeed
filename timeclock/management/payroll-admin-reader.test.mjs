@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import {createPayrollAdminReader} from './payroll-admin-reader.mjs';
 import {previewPayroll} from './payroll-preview.mjs';
+import {createPayrollFinalizationStage,payrollSnapshotFixtureSql} from './payroll-finalization-stage.mjs';
+import {createLockedPayrollInputReader} from './payroll-source-reader.mjs';
+import {createFinalizedPayrollExporter} from './payroll-finalized-export.mjs';
 const period={startDate:'2027-01-01',endDate:'2027-01-15',admittedContext:{fixture:true}};
 const date=(y,m,d)=>new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
 test('actual PG18 payroll reader, exact elapsed time, reconciled export and fail-closed authority',async t=>{
@@ -13,7 +16,7 @@ test('actual PG18 payroll reader, exact elapsed time, reconciled export and fail
  const whole=({sourceRevision,decision})=>({sourceRevision,coverage:['1','2'].flatMap(employeeId=>Array.from({length:21},(_,i)=>({employeeId,date:date(2026,11,27+i),approvedPtoMinutes:employeeId==='2'&&date(2026,11,27+i)==='2027-01-04'?120:0,reconciled:true})))});
  const reader=(overrides={})=>createPayrollAdminReader({pool,now,verifyAuthority:()=>true,...overrides});
  try{
-  await pool.query("CREATE TABLE employees(id bigint PRIMARY KEY,name text NOT NULL,active boolean NOT NULL); CREATE TABLE time_entries(id bigint PRIMARY KEY,employee_id bigint REFERENCES employees(id),clock_in timestamptz NOT NULL,clock_out timestamptz,break_minutes int NOT NULL,needs_review boolean NOT NULL,status text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE time_off_requests(id bigint PRIMARY KEY,employee_id bigint REFERENCES employees(id),start_date date,end_date date,use_pto boolean,pto_hours numeric(6,2),status text); CREATE TABLE pay_periods(id bigint PRIMARY KEY,start_date date,end_date date,locked_at timestamptz)");
+  await pool.query("CREATE TABLE employees(id bigint PRIMARY KEY,name text NOT NULL,active boolean NOT NULL); CREATE TABLE time_entries(id bigint PRIMARY KEY,employee_id bigint REFERENCES employees(id),clock_in timestamptz NOT NULL,clock_out timestamptz,break_minutes int NOT NULL,needs_review boolean NOT NULL,status text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE time_off_requests(id bigint PRIMARY KEY,employee_id bigint REFERENCES employees(id),start_date date,end_date date,use_pto boolean,pto_hours numeric(6,2),status text); CREATE TABLE pay_periods(id bigserial PRIMARY KEY,start_date date NOT NULL,end_date date NOT NULL,locked_at timestamptz,locked_by text,UNIQUE(start_date,end_date)); CREATE TABLE audit_log(id bigserial PRIMARY KEY,actor text NOT NULL,action text NOT NULL,object_type text NOT NULL,object_id text,before_json jsonb,after_json jsonb,timestamp_utc timestamptz DEFAULT now())");
   await pool.query("INSERT INTO employees VALUES (1,'Fixture Active',true),(2,'Fixture Former',false); INSERT INTO time_off_requests VALUES (1,2,'2027-01-04','2027-01-04',true,2,'APPROVED')");
   for(let i=0;i<6;i++){const d=date(2027,0,3+i);await pool.query("INSERT INTO time_entries(id,employee_id,clock_in,clock_out,break_minutes,needs_review,status) VALUES($1,1,$2::timestamptz,$3::timestamptz,0,false,'CLOSED')",[i+1,d+'T15:00:00Z',d+'T23:00:00Z'])}
   await t.test('whole pay period, former staff, weekly OT, PTO observed separately',async()=>{
@@ -53,8 +56,35 @@ test('actual PG18 payroll reader, exact elapsed time, reconciled export and fail
    await assert.rejects(reader({maxEntries:5}).read(period),/incomplete/);
    for(const phase of ['before-read','before-ledger-read','before-disclosure','after-read'])await assert.rejects(reader({verifyAuthority:q=>q.phase!==phase}).read(period),/authority/);
    const current=await reader({now:()=>Date.parse('2027-01-15T18:00:00Z'),readReconciledCoverage:whole}).read(period);assert.equal(current.preview,null);assert.ok(current.issues.some(i=>i.code==='WORKWEEK_NOT_COMPLETE'));
-   await pool.query("INSERT INTO pay_periods VALUES(1,'2027-01-01','2027-01-15',now())");
+   await pool.query("INSERT INTO pay_periods(start_date,end_date,locked_at,locked_by) VALUES('2027-01-01','2027-01-15',now(),'fixture')");
    const locked=await reader({readReconciledCoverage:whole}).read(period);assert.equal(locked.preview,null);assert.equal(locked.period.locked,true);
+  });
+  await t.test('existing finalization stage commits real immutable snapshot, lock and audit together; finalized export survives later ledger change',async()=>{
+   // This is a disposable schema and simulated transaction authority, NOT production DDL.
+   await pool.query('DELETE FROM pay_periods');await pool.query(payrollSnapshotFixtureSql);
+   const r=await reader({readReconciledCoverage:whole}).read(period);assert.equal(r.status,'reconciled-preview');
+   const input={startDate:period.startDate,endDate:period.endDate,sourceRevision:r.sourceRevision,expectedDigest:r.preview.digest,observedAt:'2027-01-17T18:00:00.000000Z',actorEmployeeId:'1',reason:'Fixture approved period',admittedContext:period.admittedContext};
+   const createStage=(deny='')=>{
+    const readLockedPayrollInput=createLockedPayrollInputReader({enabled:true,environment:'test',verifyLockedAuthority:()=>true,readReconciledCoverage:({decision})=>({sourceRevision:decision.sourceRevision,employeeIds:['1','2'],coverage:whole({sourceRevision:decision.sourceRevision}).coverage})});
+    return createPayrollFinalizationStage({enabled:true,environment:'test',verifyLockedAuthority:({phase})=>phase!==deny,readLockedPayrollInput});
+   };
+   async function transaction(stage){
+    const client=await pool.connect();try{await client.query('BEGIN');const result=await stage.stage(client,input);await client.query('COMMIT');return result}
+    catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
+   }
+   await assert.rejects(transaction(createStage('before-host-commit')),/authority/);
+   for(const table of ['pay_periods','timeclock_payroll_snapshots','audit_log'])assert.equal((await pool.query('SELECT count(*)::int AS n FROM '+table)).rows[0].n,0);
+   await pool.query("UPDATE time_entries SET clock_out=clock_out+interval '1 minute' WHERE id=6");
+   await assert.rejects(transaction(createStage()),/changed/);
+   await pool.query("UPDATE time_entries SET clock_out=clock_out-interval '1 minute' WHERE id=6");
+   const staged=await transaction(createStage());assert.equal(staged.status,'staged');assert.equal(staged.digest,r.preview.digest);
+   const proof=await pool.query('SELECT p.locked_at,s.digest,a.action FROM pay_periods p JOIN timeclock_payroll_snapshots s ON s.period_id=p.id JOIN audit_log a ON a.object_id=p.id::text');
+   assert.equal(proof.rowCount,1);assert.equal(proof.rows[0].digest,r.preview.digest);assert.equal(proof.rows[0].action,'FINALIZE_PAYROLL');
+   await assert.rejects(transaction(createStage()),/locked/);
+   await pool.query("UPDATE time_entries SET clock_out=clock_out+interval '1 minute' WHERE id=6");
+   const exp=createFinalizedPayrollExporter({enabled:true,environment:'test',verifyAuthority:()=>true});
+   const result=await exp.read(pool,{periodId:staged.periodId,expectedDigest:staged.digest,admittedContext:period.admittedContext});
+   assert.equal(result.status,'finalized');assert.equal(result.csv,r.preview.csv);
   });
  }finally{await pool.end()}
 });
