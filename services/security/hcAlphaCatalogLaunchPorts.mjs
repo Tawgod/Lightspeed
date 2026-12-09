@@ -1,0 +1,28 @@
+// Removable Alpha test authorization adapter, not an employee role issuer.
+// Only the already-designated Owner's actual employee identity, only when
+// explicitly configured and unexpired, only exact read-only catalog operations.
+// Existing nonempty durable policy is never overwritten or bypassed.
+const tools=['products','scanner','count'],ops=['lookup','selection','detail'];
+const employee=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
+export function createAlphaCatalogTestGrant({environment:e,now=Date.now}={}){
+ const current=()=>{const until=Date.parse(e.HC_LAUNCH_ALPHA_CATALOG_TEST_UNTIL??'');return e.HC_LAUNCH_PIN_ONLY==='true'&&e.HC_LAUNCH_ALPHA_CATALOG_ENABLED==='true'&&e.HC_LAUNCH_ALPHA_CATALOG_OWNER_TEST==='true'&&employee(e.HC_OWNER_TIMECLOCK_EMPLOYEE_ID)&&Number.isFinite(until)&&now()<until};
+ const empty=p=>Array.isArray(p?.tools)&&p.tools.length===0&&Array.isArray(p.operations)&&p.operations.length===0;
+ const visibleTools=(id,p)=>current()&&id===e.HC_OWNER_TIMECLOCK_EMPLOYEE_ID&&empty(p)?tools.slice():[];
+ const allow=({employeeId,permissions,tool,operation})=>visibleTools(employeeId,permissions).includes(tool)&&ops.includes(operation);
+ return Object.freeze({visibleTools,allow});
+}
+// One fixed HTTPS service destination; scoped read credential stays on the
+// service, no browser or vendor token access. No write method or arbitrary URL.
+export function createAlphaCatalogClient({environment:e,fetchImpl=globalThis.fetch}={}){
+ if(e?.RAILWAY_PROJECT_ID!=='120de974-f2e8-46be-9a00-8eb8b1be4cc4'||e.RAILWAY_ENVIRONMENT_ID!=='8c8cd3a9-079f-4fe8-b8f5-a76c79813f0c'||e.RAILWAY_SERVICE_ID!=='8ef9adc0-2a4d-46c0-92cf-ba54834e33b5'||!/^[a-f0-9]{64}$/.test(e.HC_CORE_ALPHA_READ_TOKEN??''))throw Error('ALPHA_CORE_UNAVAILABLE');
+ const uri='https://lightspeed-api-production-c087.up.railway.app/internal/hc/core/alpha-catalog/v1';
+ async function read({operation,input}){
+  if(!ops.includes(operation))throw Error('ALPHA_CORE_UNAVAILABLE');
+  const r=await fetchImpl(uri,{method:'POST',headers:{authorization:'Bearer '+e.HC_CORE_ALPHA_READ_TOKEN,'content-type':'application/json',accept:'application/json'},body:JSON.stringify({operation,input}),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4300)});
+  if(r.status!==200||r.headers.get('content-type')?.split(';')[0]!=='application/json'||!r.headers.get('cache-control')?.includes('no-store')||r.headers.has('set-cookie')){await r.body?.cancel();throw Error('ALPHA_CORE_UNAVAILABLE')}
+  const reader=r.body?.getReader();if(!reader)throw Error('ALPHA_CORE_UNAVAILABLE');
+  let size=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>262144){await reader.cancel();throw Error('ALPHA_CORE_UNAVAILABLE')}chunks.push(Buffer.from(value))}}finally{reader.releaseLock()}
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+ }
+ return Object.freeze({read});
+}
