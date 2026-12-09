@@ -1,7 +1,7 @@
 name: HC reusable shared tool browser client
 on:
   push:
-    branches: [feature/hc-shared-tool-session-20261207, feature/hc-shared-tool-ui-live-20261209, feature/hc-alpha2-catalog-web-20261209]
+    branches: [feature/hc-shared-tool-session-20261207, feature/hc-shared-tool-ui-live-20261209, feature/hc-alpha2-catalog-web-20261209, feature/hc-alpha2-complete-web-20261209]
     paths:
       - 'shared-web/**'
       - 'tests/hc-shared-tool-shell.test.mjs'
