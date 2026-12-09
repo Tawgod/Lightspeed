@@ -17,7 +17,7 @@ test('all mounted pages have one identical global sidebar, one header, one PIN l
   assert.match(header,/id="hc-connection-state"/);assert.match(nav,/>Admin<\/a>/);
   if(path==='/tools/special-orders/')assert.match(html,/id="hc-new-customer"/);
   if(path==='/tools/product-scanner/')assert.match(html,/Catalog connected · Exact identifier lookup/);
-  if(path==='/'){assert.doesNotMatch(html,/<h2>Administration<\/h2>|<h2>Operational status<\/h2>|connections pending/);assert.match(html,/Catalog and product changes connected/);}
+  if(path==='/'){assert.doesNotMatch(html,/<h2>Administration<\/h2>|<h2>Operational status<\/h2>|connections pending/);assert.match(html,/Catalog API connected · Native edits pending/);}
   if(path==='/admin/settings/')assert.match(html,/Employee sign-in does not grant Owner access/);
   if(path==='/tools/labels/')assert.match(html,/PIN is optional/);
   if(path==='/downloads/')assert.match(html,/No releases available/);
