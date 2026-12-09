@@ -81,9 +81,16 @@ function createPmLiveWriter({root,get,mutate,mutationStatus}){
   try{const alternative=field==='retail'?(Number(original)===0?'1':'0'):field==='description'?(original==='test'?'other':'test'):(original==='test'?'other':'test');sample=pmMutationIntent(d,field,alternative)}catch{return}
   if(!sample)return;
   const edit=button(cell,'Edit');
-  edit.onclick=()=>{if(!available()||!current())return;const input=doc.createElement(field==='description'?'textarea':'input');input.value=original??'';input.setAttribute('aria-label','New '+field);if(field==='retail')input.inputMode='decimal';cell.append(input);edit.disabled=true;
-   const save=button(cell,'Review & save'),cancel=button(cell,'Cancel');cancel.onclick=()=>{input.remove();save.remove();cancel.remove();edit.disabled=false};
-   save.onclick=async()=>{if(!current()||!available())return;try{const q=pmMutationIntent(d,field,field==='description'&&!input.value.trim()?null:input.value.trim());await submit(q,current,refresh)}catch(e){say(e.message)}};input.focus();
+  edit.onclick=()=>{if(!available()||!current())return;
+   const dialog=el('alphaEditDialog'),host=el('alphaEditDialogFields'),title=el('alphaEditDialogTitle');
+   if(!dialog||!host||!title||dialog.open||typeof dialog.showModal!=='function')return;
+   title.textContent='Edit '+d.name+' · '+field;host.replaceChildren();const row=doc.createElement('div');row.className='pm-dialog-field';host.append(row);
+   const saved=doc.createElement('p');saved.textContent='Observed original: '+(original??'(empty)');row.append(saved);
+   const input=doc.createElement(field==='description'?'textarea':'input');input.value=original??'';input.setAttribute('aria-label','New '+field);if(field==='retail')input.inputMode='decimal';row.append(input);
+   const message=doc.createElement('p');message.setAttribute('role','status');row.append(message);
+   const save=button(row,'Review & save'),cancel=button(row,'Cancel');cancel.onclick=()=>dialog.close();
+   save.onclick=async()=>{if(!dialog.open||!current()||!available())return;try{const q=pmMutationIntent(d,field,field==='description'&&!input.value.trim()?null:input.value.trim());save.disabled=true;await submit(q,current,refresh);if(dialog.open)dialog.close()}catch(e){message.textContent=e.message;save.disabled=false}};
+   dialog.showModal();input.focus();
   };
  }
  function addReference(cell,d,field,current,refresh){
