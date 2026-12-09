@@ -11,8 +11,8 @@ import {createHcExistingPinIdentity} from './hcExistingPinIdentity.mjs';
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const denied=()=>({status:'NOT_VERIFIED'}),unavailable=()=>({status:'UNAVAILABLE'});
-export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveLoginBucket,authenticatePin,now=Date.now}={}){
- if(!atom(tenant)||!atom(audience)||![resolveLoginBucket,authenticatePin,now,authority?.isCurrent,authority?.verifyCaller,authority?.legacyIdentity?.authorize,authority?.admitLogin].every(f=>typeof f==='function'))throw Error('PIN_OWNER_UNAVAILABLE');
+export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveLoginBucket,authenticatePin,now=Date.now,withIdentityRequest=fn=>fn()}={}){
+ if(!atom(tenant)||!atom(audience)||![resolveLoginBucket,authenticatePin,now,withIdentityRequest,authority?.isCurrent,authority?.verifyCaller,authority?.legacyIdentity?.authorize,authority?.admitLogin].every(f=>typeof f==='function'))throw Error('PIN_OWNER_UNAVAILABLE');
  const requests=new WeakMap();
  const context=async req=>{
   const x=requests.get(req);if(!x||now()>=x.deadline||await authority.isCurrent()!==true||!await resolveLoginBucket(x.scope)||now()>=x.deadline)return null;
@@ -30,7 +30,7 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
   try{
    if(!await context(req))return denied();
    const attempt={deadline,record:null};let result;
-   try{result=await attempts.run(attempt,()=>session[operation](req,operation==='login'?input:input.token))}catch{result=unavailable()}
+   try{result=await withIdentityRequest(()=>attempts.run(attempt,()=>session[operation](req,operation==='login'?input:input.token)))}catch{result=unavailable()}
    const deliverable=now()<deadline&&!!await context(req);
    // On failed/expired login, clean up the exact newly generated durable row,
    // including a possibly committed insert whose acknowledgement was lost.
