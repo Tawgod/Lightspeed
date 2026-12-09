@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "sourceRevision": "3e6e64b440b53adabeb026d4eb892e23587ca612",
-  "version": "0.3.23",
+  "sourceRevision": "9c9fccb8b9d08bda6590987ae29cabd4bba413b5",
+  "version": "0.4.0",
   "mode": "permanent-website-shell",
   "files": {
-    "manifest.json": "07e491b64218868941b7eb24c71d36af09f5386f",
+    "manifest.json": "a47a054d2c2145931ef112a3d33fb04900140094",
     "alpha-popup.html": "84259734cca9c312529c05f0116fc22bfde004f3",
-    "alpha-popup.mjs": "cb26c851d872a577c96a9b776a67c619b51a9c8b",
+    "alpha-popup.mjs": "50d69a53677e4aeca288e1bf0092d2d355143176",
     "alpha-context.js": "b9e2c51b413b125b910fe6a8405c9f23776b517f",
     "alpha-capture.mjs": "d6005ed02de15c9791f4fbeb2163a430abda7b30",
     "popup.css": "4f2050f636d365392a4f05a8ecfe85738a6a1fef",
@@ -57,5 +57,14 @@
   "releaseQueueRevision": null,
   "reviewRecord": null,
   "browserAcceptance": false,
-  "approvedForTestDownload": false
+  "approvedForTestDownload": false,
+  "ownerAcceptanceArtifact": {
+    "filename": "hobby-corner-toolkit-0.4.0-alpha1-owner-acceptance.zip",
+    "sha256": "fbf2d33ae67136ce380ccd6dfbe104a673627eb09f4e355f076ecc91f2995374",
+    "bytes": 14826,
+    "authorization": "Explicit Owner request in Chrome Addon conversation December 9 2026 to generate isolated ZIP before manual tests",
+    "distribution": "Direct Owner acceptance only; not employee release; no website publication",
+    "verification": "11 exact Git blob hashes, syntax checks on all JS/MJS, manifest/host and destination checks, import closure, ZIP CRC and exact byte readback, 7/7 focused Node regression; no loaded Chrome acceptance",
+    "assembly": "Local Python ZIP from exact recovered bytes because GitHub DNS unavailable; existing release builder not invoked or weakened"
+  }
 }
