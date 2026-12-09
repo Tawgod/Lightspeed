@@ -30,6 +30,13 @@ test('literal HTTP route requires separate service credential, denies browser/co
  assert.equal((await send({...headers,cookie:'x=y'})).status,403);
  assert.equal((await send({...headers,origin:'https://example.invalid'})).status,403);
  assert.equal((await send(headers,JSON.stringify({operation:'write',input:{}}))).status,400);assert.equal(f.calls.length,0);
+ const health=await send(headers,JSON.stringify({operation:'connection',input:{}}));assert.equal(health.status,200);assert.deepEqual(await health.json(),{status:'READY',profile:'hc-alpha-catalog-read/1'});assert.equal(f.calls.length,0);
  const result=await send(headers);assert.equal(result.status,200);assert.equal(result.headers.get('cache-control'),'no-store');assert.equal((await result.json()).data.productId,'P1');
  assert.equal(createAlphaCatalogMount({environment:{...env,HC_CORE_ALPHA_READ_ENABLED:'false'}}).ready,false);
+});
+
+test('bounded SKU candidate accepts a direct product response and unrelated malformed codes without claiming uniqueness',async()=>{
+ const p={...row,codes:[{type:'CUSTOM',code:'0012'},{type:'UPC',code:null}]};
+ const r=createAlphaCatalogRead({domain:'fictional',token:'fixture',fetchImpl:async(u,o)=>{const x=new URL(u);return new Response(JSON.stringify({data:x.pathname.endsWith('/family')?family:p}))}});
+ const v=await r.read({operation:'lookup',input:{kind:'SKU',value:'0012'}});assert.equal(v.data.status,'CANDIDATES');assert.equal(v.complete,false);assert.equal(v.data.candidates[0].productId,'P1');
 });
