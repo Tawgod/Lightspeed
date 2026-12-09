@@ -1,7 +1,7 @@
 name: HC launch authentication candidate
 on:
   push:
-    branches: [feature/hc-launch-pin-only-20261209, fix/hc-launch-pin-performance-20261209, feature/hc-launch-tool-api-20261209, feature/hc-alpha2-complete-secure-20261209]
+    branches: [feature/hc-launch-pin-only-20261209, fix/hc-launch-pin-performance-20261209, feature/hc-launch-tool-api-20261209, feature/hc-alpha2-complete-secure-20261209, feature/hc-live-secure-maintenance-20261209]
 permissions:
   contents: read
 jobs:
