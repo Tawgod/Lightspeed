@@ -1,0 +1,116 @@
+// Alpha 2 operational, read-only owner-local projection. Reuse existing
+// shared Core transport and modern product reader; never expose vendor rows.
+// No inferred namespace completeness, price currency, cost or write grants.
+import {createLightspeedTransport} from './client.js';
+import {createLightspeedProductsRead} from './products.js';
+import {requireLightspeedRows} from './readCollection.js';
+import {timingSafeEqual} from 'node:crypto';
+const path='/internal/hc/core/alpha-catalog/v1';
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+const literal=x=>typeof x==='string'&&x.length<=256&&x.trim()===x&&x.length>0&&!/[\x00-\x1f\x7f]/.test(x);
+const exact=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===k.length&&k.every(a=>Object.hasOwn(x,a));
+const obj=x=>x&&Object.getPrototypeOf(x)===Object.prototype;
+const row=x=>obj(x?.data)?x.data:obj(x)?x:null;
+const codeKinds=new Set(['CUSTOM','UPC','EAN','ISBN','ITF','JAN']);
+const money=x=>typeof x==='string'&&/^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(x);
+const unavailable=()=>Error('ALPHA_CATALOG_UNAVAILABLE');
+const need=x=>{if(!x)throw unavailable()};
+const revision='hc-live-catalog-2026-10-v1';
+export const hcAlphaCatalogPath=path;
+export function decodeAlphaCatalogRead(x){
+ if(!exact(x,['operation','input']))return null;
+ const q=x.input;
+ if(x.operation==='lookup'&&exact(q,['kind','value'])&&['SKU',...codeKinds].includes(q.kind)&&literal(q.value))return x;
+ if(['selection','detail'].includes(x.operation)&&exact(q,['productId','variantId'])&&id(q.productId)&&(q.variantId===null||q.variantId===q.productId))return x;
+ return null;
+}
+export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalThis.fetch,now=Date.now}={}){
+ const transport=createLightspeedTransport({domain,token,fetchImpl,timeoutMs:3500,readRetries:0,maxResponseBytes:2*1024*1024,mutationsAllowed:false});
+ const products=createLightspeedProductsRead({transport,apiVersion:'2026-10'});
+ const envelope=(data,complete=false)=>({version:'hc.alpha.read/1',readOnly:true,revision,complete,observedAt:new Date(now()).toISOString(),data});
+ function codes(p){
+  need(Array.isArray(p.codes)&&p.codes.length<=500&&p.codes.every(c=>obj(c)&&literal(c.type)&&literal(c.code)));
+  const a=p.codes.filter(c=>codeKinds.has(c.type)).map(c=>({kind:c.type,value:c.code}));
+  need(new Set(a.map(c=>JSON.stringify(c))).size===a.length);
+  return a;
+ }
+ async function member(p){
+  need(obj(p)&&id(p.id)&&id(p.family_id)&&literal(p.variant_name));
+  const f=row(await products.family(p.id));
+  need(obj(f)&&f.id===p.family_id&&['STANDARD','VARIANT','COMPOSITE'].includes(f.classification)&&Array.isArray(f.products)&&f.products.length<=200&&f.products.filter(x=>x?.id===p.id).length===1);
+  if(f.classification!=='VARIANT')need(f.products.length===1);
+  const variantId=f.classification==='VARIANT'?p.id:null;
+  const d={productId:p.id,variantId,name:p.variant_name};
+  if(typeof p.active?.in_store==='boolean')d.active=p.active.in_store;
+  const identifiers=codes(p);
+  return {p,f,d,identifiers};
+ }
+ async function read(x){
+  const decoded=decodeAlphaCatalogRead(x);if(!decoded)throw unavailable();
+  const {operation,input:q}=decoded;
+  if(operation==='lookup'){
+   const a=await products.lookupSkuCandidates(q.value);
+   need(a.rows.length<=8);
+   const kind=q.kind==='SKU'?'CUSTOM':q.kind;
+   const matches=a.rows.filter(p=>codes(p).some(c=>c.kind===kind&&c.value===q.value));
+   const candidates=await Promise.all(matches.map(async p=>(await member(p)).d));
+   // The SKU filter is not proof of complete catalog coverage. Incomplete
+   // absence is not NO_MATCH; positive candidates require explicit selection.
+   return envelope({status:candidates.length>1?'AMBIGUOUS':candidates.length?'CANDIDATES':'INCOMPLETE',complete:false,candidates});
+  }
+  const p=row(await products.get(q.productId));need(p?.id===q.productId);
+  const {f,d,identifiers}=await member(p);need(d.variantId===q.variantId);
+  if(operation==='selection')return envelope({status:'VERIFIED_SELECTION',complete:true,candidates:[d]},true);
+  const data={productId:d.productId,variantId:d.variantId,name:d.name,identifiers};
+  const custom=identifiers.filter(x=>x.kind==='CUSTOM');
+  if(custom.length===1)data.sku=custom[0].value;
+  if(typeof f.description==='string'&&f.description.length<=16384&&!f.description.includes('\0'))data.description=f.description;
+  if(/^[A-Z]{3}$/.test(currency??'')&&money(p.prices?.price_excluding_tax))data.retail={amount:p.prices.price_excluding_tax,currency,basis:'price_excluding_tax'};
+  // Unknown supplier-specific costs and unrelated references are intentionally
+  // absent; partial details can be inspected but never authorize mutations.
+  return envelope(data,false);
+ }
+ async function probe(){
+  const rows=requireLightspeedRows(await transport.request('/api/2026-10/products?page_size=1'));
+  if(!rows.length)return 'EMPTY';
+  need(rows.length===1&&id(rows[0].id));
+  const p=row(await products.get(rows[0].id));need(p?.id===rows[0].id);
+  const m=await member(p);
+  const d=await read({operation:'detail',input:{productId:m.d.productId,variantId:m.d.variantId}});
+  need(d.data.productId===p.id&&d.data.variantId===m.d.variantId);
+  return 'PASS';
+ }
+ return Object.freeze({read,probe});
+}
+const keyOk=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
+function matches(a,b){return keyOk(a)&&keyOk(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))}
+export function createAlphaCatalogMount({environment:e,fetchImpl=globalThis.fetch,log=console.info}={}){
+ const target=e?.RAILWAY_PROJECT_ID==='f7e91de7-43f6-472e-b4ca-46b0623f8e0e'&&e.RAILWAY_ENVIRONMENT_ID==='c562fbb2-8431-4beb-834d-6938b3a2ad10'&&e.RAILWAY_SERVICE_ID==='ed2adc5f-686b-4cc7-98d8-15e50b4efe95';
+ let reader=null,inflight=0;
+ if(target&&e.HC_CORE_ALPHA_READ_ENABLED==='true'&&keyOk(e.HC_CORE_ALPHA_READ_TOKEN))try{
+  reader=createAlphaCatalogRead({domain:e.LIGHTSPEED_DOMAIN,token:e.LIGHTSPEED_TOKEN,currency:e.HC_CORE_ALPHA_CURRENCY,fetchImpl});
+ }catch{log('HC_ALPHA_CORE_CONFIG:UNAVAILABLE')}
+ const send=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body))};
+ async function handle(req,res,next){
+  if(req.url!==path)return next();
+  if(req.method!=='POST')return send(res,405,{status:'METHOD_NOT_ALLOWED'});
+  const auth=req.headers.authorization;
+  if(typeof auth!=='string'||!auth.startsWith('Bearer ')||!matches(auth.slice(7),e?.HC_CORE_ALPHA_READ_TOKEN)||req.headers.cookie||req.headers.origin)return send(res,403,{status:'DENIED'});
+  if(!reader||inflight>=6)return send(res,503,{status:'UNAVAILABLE'});
+  if(req.headers['content-type']!=='application/json'||req.headers['transfer-encoding']||req.headers['content-encoding']||!/^[1-9][0-9]{0,3}$/.test(req.headers['content-length']??'')||Number(req.headers['content-length'])>2048)return send(res,400,{status:'INVALID_INPUT'});
+  inflight++;try{
+   let n=0;const chunks=[];for await(const b of req){n+=b.length;if(n>2048)throw unavailable();chunks.push(b)}
+   if(n!==Number(req.headers['content-length']))return send(res,400,{status:'INVALID_INPUT'});
+   let x;try{x=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{return send(res,400,{status:'INVALID_INPUT'})}
+   if(!decodeAlphaCatalogRead(x))return send(res,400,{status:'INVALID_INPUT'});
+   const result=await reader.read(x);
+   if(Buffer.byteLength(JSON.stringify(result))>262144)throw unavailable();
+   return send(res,200,result);
+  }catch{return send(res,503,{status:'UNAVAILABLE'})}finally{inflight--}
+ }
+ async function probe(){
+  if(!reader||e.HC_CORE_ALPHA_PROBE!=='true')return;
+  try{log('HC_ALPHA_CORE_SOURCE:'+await reader.probe())}catch(e){const s=e?.code==='LIGHTSPEED_HTTP'&&[401,403,404,429].includes(e.status)?'HTTP_'+e.status:'UNAVAILABLE';log('HC_ALPHA_CORE_SOURCE:'+s)}
+ }
+ return Object.freeze({handle,probe,ready:!!reader});
+}
