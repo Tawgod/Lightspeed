@@ -1,0 +1,53 @@
+name: Hobby Corner unified frame live acceptance
+on:
+  pull_request:
+    branches: [feature/hc-alpha2-catalog-web-20261209]
+    paths: ['.github/workflows/hc-unified-frame-live-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event.pull_request.head.ref == 'feature/hc-unified-page-frame-20261209' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify live static pages and guarded Downloads route
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {readFileSync} from 'node:fs';
+          const rows=JSON.parse(readFileSync('shared-web/public-mount-policy.json'));
+          const get=(o,p,method='GET')=>fetch(o+p,{method,redirect:'manual',signal:AbortSignal.timeout(15000)});
+          async function check(origin,label,gateway){
+            for(const row of rows){
+              const r=await get(origin,row.path);assert.equal(r.status,200,label+' '+row.path);
+              assert.equal(r.headers.get('content-security-policy'),row.csp,row.path);assert.equal(r.headers.get('set-cookie'),null,row.path);
+              assert.equal(createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex'),row.sha256,row.path);
+              assert.equal((await get(origin,row.path,'HEAD')).status,200,row.path);
+            }
+            for(const path of ['/HobbyCorner/','/HobbyCorner/employee/']){
+              const r=await get(origin,path);assert.equal(r.status,200,path);const html=await r.text();assert.match(html,/data-hc-shared-ui="2"/);assert.match(html,/id="hc-nav-toggle"/);assert.match(html,/id="hc-shared-sidebar"/);
+              if(gateway)assert.match(r.headers.get('content-security-policy'),/script-src 'sha256-/);
+            }
+            const missing=await get(origin,'/HobbyCorner/downloads/chrome-addon/not-a-release.zip');assert.equal(missing.status,503);
+            if(gateway){
+              const track=await get(origin,'/HobbyCorner/downloads?utm_source=chatgpt.com');assert.equal(track.status,308);assert.equal(track.headers.get('location'),'/HobbyCorner/downloads/');
+              for(const p of ['/','/health','/ResoluteFamily/','/ResoluteFamily/portal'])assert.equal((await get(origin,p)).status,200,p);
+            }
+            console.log('LIVE_UNIFIED_FRAME_PASS '+label+' 14 pages and six assets');
+          }
+          await check('https://hobby-corner-tools-web-development.up.railway.app','upstream',false);
+          await check('https://timcorp-gateway-git-preview-production.up.railway.app','gateway',true);
+          const apex=await get('https://timcorp-projects.com','/HobbyCorner/');
+          if(apex.status===200)await check('https://timcorp-projects.com','canonical',true);
+          else if(apex.status===403&&apex.headers.get('cf-mitigated')==='challenge')console.log('CANONICAL_CLOUDFLARE_CHALLENGE_NOT_VERIFIED');
+          else throw Error('Unexpected canonical HTTP '+apex.status);
+          NODE
