@@ -52,3 +52,13 @@ test('Alpha grant uses actual PIN session, denies revoked or unrelated operation
  assert.equal((await x.runtime.executeAlphaCatalog(args)).status,'AUTHORIZED');assert.equal(reads,1);assert.deepEqual(x.row().permissionSnapshot.tools,[]);
  await x.invoke('logout',{token:login.token});assert.notEqual((await x.runtime.executeAlphaCatalog(args)).status,'AUTHORIZED');assert.equal(reads,1);
 });
+
+test('live write execution derives employee from durable PIN session; denies revoked or unrelated effect',async()=>{
+ let calls=0;const alphaCatalog={grant:{visibleTools:()=>['products'],allowWrite:q=>q.employeeId===employeeId&&q.permissions.tools.length===0&&q.tool==='products'&&['product.create','status'].includes(q.operation)},writer:{execute:async q=>{calls++;assert.equal(q.actor,employeeId);assert.equal(q.requestId,'10000000-0000-4000-8000-000000000002');return {state:'verified',retryAllowed:false,result:{requestId:q.requestId,providerId:'10000000-0000-4000-8000-000000000003',revision:'alpha2-'+'a'.repeat(64)}}}}};
+ const x=rig(alphaCatalog),login=await x.invoke('login',{pin:'0123'});
+ const args={scope,deadline:7000,token:login.token,tool:'products',operation:'product.create',requestId:'10000000-0000-4000-8000-000000000002',input:{name:'Fixture',sku:'0012',retail:'12.50'}};
+ assert.equal((await x.runtime.executeAlphaWrite({...args,operation:'customer.create'})).status,'DENIED');assert.equal(calls,0);
+ assert.equal((await x.runtime.executeAlphaWrite({...args,actor:'forged'})).status,'AUTHORIZED');assert.equal(calls,1);
+ assert.equal((await x.runtime.executeAlphaWrite({...args,operation:'status',input:undefined})).status,'AUTHORIZED');assert.equal(calls,2);
+ await x.invoke('logout',{token:login.token});assert.notEqual((await x.runtime.executeAlphaWrite(args)).status,'AUTHORIZED');assert.equal(calls,2);
+});
