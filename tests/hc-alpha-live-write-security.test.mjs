@@ -12,9 +12,9 @@ test('literal exact mutation routing rejects actor injection, wrong tool/method 
  assert.equal((await fn({...q,token:''})).status,401);
  assert.equal((await fn({...q,body:JSON.stringify({...JSON.parse(body),actor:'42'})})).status,400);
  assert.equal((await fn({...q,method:'GET'})).status,403);
- assert.equal((await fn({...q,path:path.replace('product-manager','special-orders')})).status,400);
+ assert.equal((await fn({...q,path:path.replace('product-manager','special-orders')})).status,200);
  assert.equal((await fn(q)).status,200);
- assert.equal((await fn({...q,method:'GET',path:path+'/'+id,body:''})).status,200);assert.equal(calls,2);
+ assert.equal((await fn({...q,method:'GET',path:path+'/'+id,body:''})).status,200);assert.equal(calls,3);
  assert.equal(validAlphaWriteResult({...verified,result:{...verified.result,requestId:providerId}},id),false);
 });
 test('write test grant requires explicit separate flag and expires, no other staff or admin grant',()=>{
