@@ -3,7 +3,7 @@
 import {createHcPinLinkClient,createHcPinLinkMount,readHcPinLink} from './hcPinLinkProfiles.mjs';
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const fail=()=>Error('PIN_AUTHORITY_UNAVAILABLE');
-export function createHcSecurePinLinks({environment,admission,pinOnlyBrowserSession,launchToolRead}={}){
+export function createHcSecurePinLinks({environment,admission,pinOnlyBrowserSession,launchToolRead,launchToolWrite}={}){
  if(!['verifyLink','consumeReplay','readEnrollment','resolveLoginBucket','preflight'].every(k=>typeof admission?.[k]==='function'))throw fail();
  const orders=createHcPinLinkClient({environment,linkId:'hc-secure-orders'});
  const inbound=readHcPinLink(environment,'hc-secure-orders');
@@ -14,6 +14,7 @@ export function createHcSecurePinLinks({environment,admission,pinOnlyBrowserSess
   if(operation==='readEnrollment'&&exact(body,['fingerprint']))return admission.readEnrollment(body.fingerprint);
   if(operation==='pinOnlyBrowserSession'&&typeof pinOnlyBrowserSession==='function')return pinOnlyBrowserSession(body);
   if(operation==='launchToolRead'&&typeof launchToolRead==='function')return launchToolRead(body);
+  if(operation==='launchToolWrite'&&typeof launchToolWrite==='function')return launchToolWrite(body);
   throw fail();
  }});
  const control=createHcPinLinkMount({...common,linkId:'hc-orders-secure',async dispatch({operation,body}){
