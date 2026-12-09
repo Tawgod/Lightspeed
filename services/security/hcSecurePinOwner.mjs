@@ -8,6 +8,8 @@ import {createHcPinAuthorityEdge} from './hcPinAuthorityEdge.mjs';
 import {readHcPinLink} from './hcPinLinkProfiles.mjs';
 import {createHcOwnerLocalPinSession} from './hcOwnerLocalPinSession.mjs';
 import {createHcRequestIdentity} from './hcRequestIdentity.mjs';
+import {createLaunchToolRead} from './hcLaunchToolRead.mjs';
+import {createHcOperationalProductPorts} from './hcOperationalProductPorts.mjs';
 const fail=()=>Error('PIN_OWNER_UNAVAILABLE');
 export async function createHcSecurePinOwner({environment:e,deployment,sessionPool,admissionPool,review,verifySessionTransport,verifyAdmissionConnection,verifyControlPlane,now=Date.now}={}){
  if(e?.HC_PIN_SECURE_ENABLED!=='true')return null;
@@ -20,8 +22,8 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
  const activeLink=pinOnlyLaunch?gateway:web;
  const isCurrent=()=>admission.verifyLink(activeLink.linkId,activeLink.kid);
  const session=createHcOperationalSessionPgRuntime({enabled:true,environment:'test',deployment,tenant,pool:sessionPool,review,verifyTransport:verifySessionTransport,verifyControlPlane,isCurrent});
- let launchBrowser;
- const links=createHcSecurePinLinks({environment:e,admission,...(pinOnlyLaunch?{pinOnlyBrowserSession:async body=>{if(!launchBrowser)throw fail();return launchBrowser(body)}}:{})});
+ let launchBrowser,launchRead,productPorts;
+ const links=createHcSecurePinLinks({environment:e,admission,...(pinOnlyLaunch?{pinOnlyBrowserSession:async body=>{if(!launchBrowser)throw fail();return launchBrowser(body)},launchToolRead:async body=>{if(!launchRead)throw fail();return launchRead(body)}}:{})});
  const requestIdentity=createHcRequestIdentity(links.legacyIdentity.authorize);
  const authorize=pinOnlyLaunch?requestIdentity.authorize:links.legacyIdentity.authorize;
  const matches=async state=>{if(!state||state.status!=='ACTIVE')return state;const actual=await authorize(state.employeeId);if(actual?.id!==state.employeeId||actual.canLookup!==true||typeof actual.employmentGeneration!=='string'||!/^tc1-[a-f0-9]{64}$/.test(actual.employmentGeneration))throw fail();return actual.employmentGeneration===state.employmentGeneration?state:{...state,status:'INACTIVE'};};
@@ -53,11 +55,18 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
     const bucket=await admission.resolveLoginBucket(s);if(bucket!=='device:hc-launch-pin-only'||await links.verifyCaller()!==true)return {status:'UNAVAILABLE'};
     return links.legacyIdentity.reserveAndVerifyPin(pin,s,bucket);
    }});
+   // No default grants: read release is independently supplied and exact.
+   // Unconfigured business ports stay unavailable without disabling PIN login.
+   if(e.HC_LAUNCH_CORE_READ_ENABLED==='true')try{
+    const release=JSON.parse(e.HC_LAUNCH_PRODUCT_RELEASE_JSON);
+    productPorts=createHcOperationalProductPorts({environment:e,admission,release,readCurrentRelease:()=>JSON.parse(e.HC_LAUNCH_PRODUCT_RELEASE_JSON),readEmployees:async()=>null,now});
+   }catch{console.error('HC_LAUNCH_CORE_READ_UNAVAILABLE')}
+   launchRead=createLaunchToolRead({scope,now,...(productPorts?{domainConsumer:runtime.createDomainConsumer(productPorts.domainRoutes)}:{})});
    launchBrowser=async x=>{
     if(!x||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==4||!['method','path','body','cookie'].every(k=>Object.hasOwn(x,k)&&typeof x[k]==='string')||Buffer.byteLength(x.body)>512||x.cookie.length>128||await isCurrent()!==true)throw fail();
     return runtime.browser({...x,scope,deadline:now()+6500});
    };
   }else edge=createHcPinAuthorityEdge({enabled:true,deployment,tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,verifyLink:()=>isCurrent(),consumeReplay:admission.consumeReplay,kid:web.kid,requestKey:web.requestKey,responseKey:web.responseKey,now});
-  return Object.freeze({async handle(req,res){if(edge&&await edge.handle(req,res))return true;return links.handle(req,res)},close(){edge?.close();links.close()}});
- }catch{edge?.close();links.close();throw fail()}
+  return Object.freeze({async handle(req,res){if(edge&&await edge.handle(req,res))return true;return links.handle(req,res)},close(){productPorts?.close();edge?.close();links.close()}});
+ }catch{productPorts?.close();edge?.close();links.close();throw fail()}
 }
