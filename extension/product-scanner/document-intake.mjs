@@ -1,7 +1,7 @@
 // Pure document intake preview. No provider, persistence, network, OCR or reconciliation.
 // Scanner and Ordering may reuse this module; Purchasing owns authoritative evidence.
 const TYPES=['PRODUCT_LIST','INVOICE','ORDER_CONFIRMATION','SHIPPING_NOTICE','UNKNOWN'];
-const FIELDS=['supplierSku','sku','upc','ean','isbn','custom','description','quantity','unitCost','lineTotal','currency','poReference','invoiceReference','orderReference','tracking'];
+const FIELDS=['supplierSku','sku','upc','ean','isbn','custom','description','quantity','unitCost','lineTotal','currency','poReference','invoiceReference','orderReference','tracking','name','brand','category','msrp','mapPrice','retail','sourceUrl','imageUrl','weight','weightUnit','length','width','height','dimensionsUnit'];
 const MAX_ROWS=2000,MAX_COLUMNS=128,MAX_CELL=8192,MAX_TEXT=2000000;
 const literal=v=>typeof v==='string'&&v.length<=MAX_CELL;
 const nonblank=v=>literal(v)&&v.trim().length>0;
@@ -73,7 +73,7 @@ export function previewDocumentRows({rows,template}){
 // Header heuristics only. Suggestions never choose a column when multiple aliases match.
 export function suggestColumnMapping(headers){
  if(!Array.isArray(headers)||headers.length>MAX_COLUMNS||!headers.every(literal))throw Error('INVALID_HEADERS');
- const aliases={supplierSku:['supplier sku','vendor sku','item number','item no','supplier item number'],sku:['sku','product sku'],upc:['upc','barcode','upc code'],ean:['ean','ean code'],isbn:['isbn','isbn 13'],custom:['custom code','custom identifier'],description:['description','product description','item description','product name'],quantity:['quantity','qty','invoiced qty','ordered qty'],unitCost:['unit cost','unit price','cost each'],lineTotal:['line total','extended cost','extended price'],currency:['currency'],poReference:['po number','po reference','purchase order'],invoiceReference:['invoice number','invoice no'],orderReference:['order number','order reference'],tracking:['tracking number','tracking']};
+ const aliases={supplierSku:['supplier sku','vendor sku','item number','item no','supplier item number'],sku:['sku','product sku'],upc:['upc','barcode','upc code'],ean:['ean','ean code'],isbn:['isbn','isbn 13'],custom:['custom code','custom identifier'],description:['description','product description','item description','product name'],quantity:['quantity','qty','invoiced qty','ordered qty'],unitCost:['unit cost','unit price','cost each'],lineTotal:['line total','extended cost','extended price'],currency:['currency'],poReference:['po number','po reference','purchase order'],invoiceReference:['invoice number','invoice no'],orderReference:['order number','order reference'],tracking:['tracking number','tracking'],name:['name','item name'],brand:['brand','manufacturer','manufacturer name'],category:['category','product category'],msrp:['msrp','suggested retail price'],mapPrice:['map','map price'],retail:['retail','retail price'],sourceUrl:['source url','product url'],imageUrl:['image url'],weight:['weight'],weightUnit:['weight unit'],length:['length'],width:['width'],height:['height'],dimensionsUnit:['dimensions unit','dimension unit']};
  const normalized=headers.map(h=>h.toLowerCase().trim().replace(/[._-]+/g,' ').replace(/\s+/g,' '));
  const suggestions={},ambiguous=[];
  for(const [field,names] of Object.entries(aliases)){
