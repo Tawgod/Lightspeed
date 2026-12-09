@@ -6,13 +6,15 @@ const hex=(x,n)=>typeof x==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(x);
 const links=new Set(['hc-timcorp-web','hc-web-secure','hc-timcorp-secure','hc-secure-orders','hc-orders-secure','hc-gateway-proof']);
 const fail=()=>Error('PIN_ADMISSION_UNAVAILABLE');
 const number=x=>{const n=typeof x==='string'?Number(x):x;if(!Number.isSafeInteger(n)||n<0)throw fail();return n};
-export function createHcPinAdmissionPg({deployment,pool,verifyConnection,tenant='hobby-corner',audience='hc-tools',now=Date.now}={}){
+export function createHcPinAdmissionPg({deployment,pool,verifyConnection,tenant='hobby-corner',audience='hc-tools',now=Date.now,pinOnlyLaunch=false}={}){
  if(!Object.keys(target).every(k=>deployment?.[k]===target[k])||tenant!=='hobby-corner'||audience!=='hc-tools'||typeof pool?.connect!=='function'||typeof verifyConnection!=='function'||typeof now!=='function')throw fail();
  const withClient=async f=>{const c=await pool.connect();let bad=false;try{if(await verifyConnection(c)!==true){bad=true;throw fail()}return await f(c)}catch{throw fail()}finally{c.release(bad?fail():undefined)}};
  const get=async(sql,args)=>withClient(async c=>(await c.query(sql,args)).rows[0]??null);
  const project=r=>r&&r.active===true&&hex(r.fingerprint,64)&&[r.site,r.device,r.generation].every(labels)&&number(r.not_after)>now()?Object.freeze({fingerprint:r.fingerprint,active:true,site:r.site,device:r.device,generation:r.generation,notAfter:number(r.not_after)}):null;
  const readEnrollment=async fingerprint=>hex(fingerprint,64)?project(await get('SELECT fingerprint,site,device,generation,active,not_after FROM hc_pin_admission.devices WHERE tenant=$1 AND fingerprint=$2 AND active AND not_after>floor(extract(epoch FROM clock_timestamp())*1000)::bigint',[tenant,fingerprint])):null;
  const resolveLoginBucket=async s=>{if(!s||s.tenant!==tenant||s.audience!==audience||s.environment!=='test'||![s.site,s.device,s.generation].every(labels))return null;
+  // Fixed server-owned launch scope, never a browser claim or device row.
+  if(pinOnlyLaunch===true&&s.site==='store'&&s.device==='pin-only'&&s.generation==='launch-v1')return 'hc-launch-pin-only';
   const r=project(await get('SELECT fingerprint,site,device,generation,active,not_after FROM hc_pin_admission.devices WHERE tenant=$1 AND site=$2 AND device=$3 AND generation=$4 AND active AND not_after>floor(extract(epoch FROM clock_timestamp())*1000)::bigint',[tenant,s.site,s.device,s.generation]));
   // Independent admitted device, collision-free, stable across re-enrollment.
   return r?'device:'+Buffer.from(JSON.stringify([tenant,r.site,r.device])).toString('base64url'):null;
