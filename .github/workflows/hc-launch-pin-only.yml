@@ -1,7 +1,7 @@
 name: HC launch authentication candidate
 on:
   push:
-    branches: [feature/hc-launch-pin-only-20261209]
+    branches: [feature/hc-launch-pin-only-20261209, fix/hc-launch-pin-performance-20261209]
 permissions:
   contents: read
 jobs:
@@ -16,4 +16,4 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: node --check services/security/hcSecurePinOwner.mjs && node --check services/security/hcSecurePinLinks.mjs && node --check services/security/hcPinLinkProfiles.mjs
-      - run: node --test tests/hc-launch-pin-only-scope.test.mjs tests/hc-launch-owner-password.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs
+      - run: node --test tests/hc-request-identity.test.mjs tests/hc-launch-pin-only-scope.test.mjs tests/hc-launch-owner-password.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-permanent-pin-login.test.mjs tests/hc-continuous-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-service-envelope.test.mjs
