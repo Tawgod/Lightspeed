@@ -92,16 +92,16 @@ with sync_playwright() as p:
     expect(page.locator("#alphaDetails")).to_contain_text("Incomplete envelope")
     retail=page.locator("#alphaRows tr").locator("td").filter(has_text="USD 0.00")
     retail.get_by_role("button",name="Edit",exact=True).click()
-    retail.get_by_label("New retail").fill("1.25")
-    retail.get_by_role("button",name="Review & save").click()
+    page.locator("#alphaEditDialog").get_by_label("New retail").fill("1.25")
+    page.locator("#alphaEditDialog").get_by_role("button",name="Review & save").click()
     expect(page.locator("#alphaWriteStatus")).to_contain_text("Saved and independently verified")
     expect(page.locator("#alphaRows")).to_contain_text("USD 1.25")
     assert len(calls)==1
     unknown=True
     retail=page.locator("#alphaRows tr").locator("td").filter(has_text="USD 1.25")
     retail.get_by_role("button",name="Edit",exact=True).click()
-    retail.get_by_label("New retail").fill("2.50")
-    retail.get_by_role("button",name="Review & save").click()
+    page.locator("#alphaEditDialog").get_by_label("New retail").fill("2.50")
+    page.locator("#alphaEditDialog").get_by_role("button",name="Review & save").click()
     expect(page.locator("#alphaWriteStatus")).to_contain_text("Outcome unconfirmed")
     assert len(calls)==2
     page.reload()
