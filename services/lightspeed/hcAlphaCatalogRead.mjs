@@ -5,6 +5,8 @@ import {createLightspeedTransport} from './client.js';
 import {createLightspeedProductsRead} from './products.js';
 import {requireLightspeedRows} from './readCollection.js';
 import {timingSafeEqual} from 'node:crypto';
+import {catalogEvidence,createLiveCatalogReferences} from './hcLiveCatalogEvidence.mjs';
+import {createLightspeedCustomersRead} from './customers.js';
 const path='/internal/hc/core/alpha-catalog/v1';
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const literal=x=>typeof x==='string'&&x.length<=256&&x.trim()===x&&x.length>0&&!/[\x00-\x1f\x7f]/.test(x);
@@ -20,6 +22,9 @@ export const hcAlphaCatalogPath=path;
 export function decodeAlphaCatalogRead(x){
  if(!exact(x,['operation','input']))return null;
  const q=x.input;
+ if(x.operation==='references'&&exact(q,['kind'])&&['categories','suppliers','brands','tags'].includes(q.kind))return x;
+ if(x.operation==='customerSearch'&&exact(q,['query'])&&literal(q.query)&&q.query.length>=2)return x;
+ if(x.operation==='customerDetail'&&exact(q,['customerId'])&&id(q.customerId))return x;
  if(x.operation==='lookup'&&exact(q,['kind','value'])&&['SKU',...codeKinds].includes(q.kind)&&literal(q.value))return x;
  if(['selection','detail'].includes(x.operation)&&exact(q,['productId','variantId'])&&id(q.productId)&&(q.variantId===null||q.variantId===q.productId))return x;
  return null;
@@ -27,6 +32,7 @@ export function decodeAlphaCatalogRead(x){
 export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalThis.fetch,now=Date.now}={}){
  const transport=createLightspeedTransport({domain,token,fetchImpl,timeoutMs:3500,readRetries:0,maxResponseBytes:2*1024*1024,mutationsAllowed:false});
  const products=createLightspeedProductsRead({transport,apiVersion:'2026-10'});
+ const refs=createLiveCatalogReferences({transport}),customers=createLightspeedCustomersRead({transport,apiVersion:'2026-10'});
  const envelope=(data,complete=false)=>({version:'hc.alpha.read/1',readOnly:true,revision,complete,observedAt:new Date(now()).toISOString(),data});
  function codes(p){
   // Details may be useful even if the vendor omits codes or includes empty
@@ -55,6 +61,12 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
  async function read(x){
   const decoded=decodeAlphaCatalogRead(x);if(!decoded)throw unavailable();
   const {operation,input:q}=decoded;
+  if(operation==='references'){const r=await refs.list(q.kind);return envelope(r.items,r.complete);}
+  if(operation==='customerSearch'||operation==='customerDetail'){
+   const project=r=>{need(obj(r)&&id(r.id));const out={customerId:r.id};for(const k of ['first_name','last_name','email','phone','mobile'])if(typeof r[k]==='string'&&r[k].length<=256&&!/[\x00-\x1f\x7f]/.test(r[k]))out[k]=r[k];return out;};
+   if(operation==='customerDetail'){const r=row(await customers.get(q.customerId));need(r?.id===q.customerId);return envelope(project(r),true);}
+   const r=await customers.searchFirstPage(q.query);need(r.rows.length<=20);const items=r.rows.map(project);need(new Set(items.map(x=>x.customerId)).size===items.length);return envelope(items,false);
+  }
   if(operation==='lookup'){
    const a=await products.lookupSkuCandidates(q.value,{allowPartialCandidates:true});
    need(a.rows.length<=8);
@@ -74,8 +86,10 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
   if(identifiers?.complete){data.identifiers=identifiers.items;const custom=identifiers.items.filter(x=>x.kind==='CUSTOM');if(custom.length===1)data.sku=custom[0].value;}
   if(typeof f.description==='string'&&f.description.length<=16384&&!f.description.includes('\0'))data.description=f.description;
   if(/^[A-Z]{3}$/.test(currency??'')&&money(p.prices?.price_excluding_tax))data.retail={amount:p.prices.price_excluding_tax,currency,basis:'price_excluding_tax'};
-  // Unknown supplier-specific costs and unrelated references are intentionally
-  // absent; partial details can be inspected but never authorize mutations.
+  const metadata=catalogEvidence(p,f,{}).metadata;
+  for(const k of ['brandId','categoryId'])if(Object.hasOwn(metadata,k))data[k]=metadata[k];
+  if(Object.hasOwn(metadata,'suppliers')&&currency==='USD')data.supplierLinks=metadata.suppliers.map(s=>({supplierId:s.supplierId,...(s.code!==null?{supplierCode:s.code}:{}),cost:s.price===null?null:{amount:s.price,currency,basis:'supplier_price'}}));
+  // Never infer generic wholesale or absent fields; partial details remain partial.
   return envelope(data,false);
  }
  async function probe(){
