@@ -12,19 +12,23 @@ const target=Object.freeze({project:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',envir
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const head={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive, nosnippet','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
 const styles=sharedPortalStylesheet+'\n#employee-pin-form[hidden],#employee-signout[hidden]{display:none!important}.dashboard-links{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}.dashboard-links .card{display:flex;flex-direction:column;gap:8px}.dashboard-links .card button{width:100%;text-align:left}.status-pill{font-size:12px;color:#596c80}.dashboard-nav a[aria-current=page]{font-weight:bold}.dashboard-links h2{margin:0}.metric strong{font-size:20px}.dashboard-nav{display:block}.dashboard-nav a{display:block}';
-export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime=null}={}){
+export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime=null,gatewaySession=false}={}){
  if(pinRuntime!==null&&(basePath!==intendedBase||typeof pinRuntime.handle!=='function'||typeof pinRuntime.close!=='function'))throw TypeError('Reviewed PIN runtime required');
  if(!['','/HobbyCorner'].includes(basePath))throw TypeError('Exact dashboard base path required');
  const url=p=>basePath+p;
  const mounts=basePath===intendedBase?createPublicMounts():new Map();
- const pinEnabled=pinRuntime!==null;
+ if(gatewaySession===true&&basePath!==intendedBase)throw TypeError('Canonical gateway session required');
+ const pinEnabled=pinRuntime!==null||gatewaySession===true;
  const pageHead={...head,'Content-Security-Policy':head['Content-Security-Policy'].replace("style-src 'self'","style-src 'self' "+frameStyleHash)+"; script-src "+(pinEnabled?headerScriptHash:navScriptHash)+(pinEnabled?"; connect-src 'self'":"")};
  const canonical=p=>intendedOrigin+intendedBase+p;
- const groups=['Store tools','Orders & purchasing','Administration','Resources'];
- const cards=(ids)=>ids.map(r=>'<article class="card"><h2>'+esc(r.label)+'</h2>'+(mounts.has(r.path)?'<span class="status-pill">Page available · connections pending</span><a href="'+url(r.path)+'">Open '+esc(r.label)+'</a>':'<span class="status-pill">Connection not enabled</span><button disabled type="button">Unavailable</button>')+'</article>').join('');
- const notice='<p class="notice" role="status">Hobby Corner’s shared website is online. '+(pinEnabled?'Employee sign-in is available on authorized devices. Business connections are not enabled yet.':'Employee sign-in and business connections are not enabled yet.')+' No live data is displayed.</p>';
- const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"><style>'+sharedFrameStyle+'</style></head><body class="hc-framed">'+sharedFrameStart(active,{basePath,pinEnabled})+'<main><h1>'+title+'</h1>'+notice+body+'</main>'+sharedFrameEnd+'<script>'+(pinEnabled?sharedHeaderScript:sharedFrameScript)+'</script></body></html>';
- const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p><section class="dashboard-grid"><article class="panel"><h2>Operational status</h2><div class="panel-body"><p>Employee sign-in: '+(pinEnabled?'authorized devices only':'unavailable')+'</p><p>Catalog: check the assigned Product Manager, Scanner and Inventory tools for current access</p><p>Order and receiving connections: not yet enabled</p></div></article><article class="panel"><h2>Store activity</h2><div class="panel-body"><p>Order counts, inventory totals and employee activity will appear only after their authorized services are connected.</p></div></article></section>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g))+'</div></section>').join(''));
+ const groups=['Store tools','Orders & purchasing','Resources'];
+ // Deployed capabilities, not fabricated runtime health or a permission grant.
+ // Keep status aligned with actual released backend features; a session event
+ // independently updates the current user's tool access using the header check.
+ const capabilities=Object.freeze({inventory:['count','Catalog API connected · Count saving pending'],products:['products','Catalog and product changes connected'],scanner:['scanner','Catalog and product creation connected'],orders:['orders','Customer creation connected · Order workflow pending'],labels:['','Label page available · Data connection pending']});
+ const cards=ids=>ids.map(r=>{const cap=capabilities[r.id];return '<article class="card"><h2>'+esc(r.label)+'</h2>'+(mounts.has(r.path)?'<span class="status-pill">'+esc(cap?.[1]??(r.id==='downloads'?'Downloads available':'Workflow integration pending'))+'</span>'+(cap?.[0]?'<span class="status-pill" data-hc-dashboard-tool="'+cap[0]+'"></span>':'')+'<a href="'+url(r.path)+'">Open '+esc(r.label)+'</a>':'<span class="status-pill">Not available yet</span><button disabled type="button">Unavailable</button>')+'</article>'}).join('');
+ const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"><style>'+sharedFrameStyle+'</style></head><body class="hc-framed">'+sharedFrameStart(active,{basePath,pinEnabled})+'<main><h1>'+title+'</h1>'+body+'</main>'+sharedFrameEnd+'<script>'+(pinEnabled?sharedHeaderScript:sharedFrameScript)+'</script></body></html>';
+ const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g))+'</div></section>').join(''));
  const employee=page('/employee/','Employee Home','<p class="intro">Employee services and personal information.</p><div class="dashboard-links">'+cards(routes.filter(r=>r.group==='Employee'&&r.id!=='employee'))+'</div>');
  const publicHandler=(req,res)=>{
   const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...pageHead,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body)};
@@ -35,6 +39,7 @@ export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime
   if(path==='/readyz')return send(503,'{"status":"unavailable","businessOperations":false}','application/json');
   if(basePath&&path===basePath)return send(308,'','text/plain; charset=utf-8',{Location:url('/')});
   if(path===url('/'))return send(200,home,'text/html; charset=utf-8');
+  if(path===url('/admin')||path===url('/admin/'))return send(308,'','text/plain; charset=utf-8',{Location:url('/admin/settings/')});
   if(path===url('/employee'))return send(308,'','text/plain; charset=utf-8',{Location:url('/employee/')});
   if(path===url('/employee/'))return send(200,employee,'text/html; charset=utf-8');
   if(path===url('/portal-assets/portal.css'))return send(200,styles,'text/css; charset=utf-8');
