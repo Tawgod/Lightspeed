@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareAllocatedPoLabels as prepare} from '../Templates/label-allocated-po.mjs';
+const allocation={allocationId:'A1',customerId:'C1',customerName:'Example Customer',qty:1};
+const line={lineId:'L1',sku:'0000123',name:'Fictional paint',price:'$4.99',qty:4,associationsComplete:true,allocations:[allocation]};
+const run=(lines=[line])=>prepare({poId:'PO1',lines});
+test('four received, one allocated produces three floor and one named special',()=>{assert.deepEqual(run().items.map(({qty,soQty,customerName})=>({qty,soQty,customerName})),[{qty:3,soQty:0,customerName:''},{qty:1,soQty:1,customerName:'Example Customer'}]);assert.equal(run().items[0].sku,'0000123')});
+test('same-name customers remain distinct allocations',()=>{const r=run([{...line,allocations:[allocation,{...allocation,allocationId:'A2',customerId:'C2',qty:2}]}]);assert.deepEqual(r.items.map(x=>[x.qty,x.soQty]),[[1,0],[1,1],[2,2]])});
+test('complete empty association is ordinary; unknown blocks',()=>{assert.equal(run([{...line,allocations:[]}]).items[0].qty,4);assert.throws(()=>run([{...line,associationsComplete:false}]),TypeError)});
+test('reject excess, missing customer, repeated allocation across PO lines and duplicate lines',()=>{for(const lines of [[{...line,qty:0}],[{...line,allocations:[{...allocation,customerName:''}]}],[line,{...line,lineId:'L2'}],[line,line]])assert.throws(()=>run(lines),TypeError)});
