@@ -2,74 +2,74 @@
   {
     "path": "/HobbyCorner/tools/product-manager/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-bvFZcDNFU68RcdhycwP9FJ2Izo3+QrUN5ZMaKDCZA6c=' 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'sha256-TNtL2beXIuhu4Y/h0Bk6DRNRUKyQ0YXPsN0WBI2d8Oc=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout https://timcorp-projects.com/HobbyCorner/tools/product-manager/api/hc/v1/; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "b1c3fe870b221bac059ae1ed5f93f86c46565f18cb11027f73a1f2c754e2a317"
+    "csp": "default-src 'none'; script-src 'sha256-bvFZcDNFU68RcdhycwP9FJ2Izo3+QrUN5ZMaKDCZA6c=' 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'sha256-TNtL2beXIuhu4Y/h0Bk6DRNRUKyQ0YXPsN0WBI2d8Oc=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout https://timcorp-projects.com/HobbyCorner/tools/product-manager/api/hc/v1/; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "1cb143da4df3e0223c9d2cc54dfe8dbbf75a1309f5b6986a2faae14bba9d403d"
   },
   {
     "path": "/HobbyCorner/tools/inventory-counting/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-6z3RbYW5A5SrmaIA0rBXfJ8jp2GjaPft63ZjXGaGDmw=' 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'sha256-mcjSCJocQnbWdqSVxpVFO5bvVpW9KmJCOFXPNmWS0lI=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout https://timcorp-projects.com/HobbyCorner/tools/inventory-counting/api/hc/v1/; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "bc545c35ecce2ecaab0e8ddbdad13f22ac612775f45684a2b5ec7bbcdde22254"
+    "csp": "default-src 'none'; script-src 'sha256-6z3RbYW5A5SrmaIA0rBXfJ8jp2GjaPft63ZjXGaGDmw=' 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'sha256-mcjSCJocQnbWdqSVxpVFO5bvVpW9KmJCOFXPNmWS0lI=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout https://timcorp-projects.com/HobbyCorner/tools/inventory-counting/api/hc/v1/; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "b92eec6d11b64ec867b7686257bf66c21fb2f31812ba894b2422069c107c3245"
   },
   {
     "path": "/HobbyCorner/tools/product-scanner/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'sha256-x8V/+8zDr8K54sFaktYRWC36RPu6P7JW/7DjjwJaOlg=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout https://timcorp-projects.com/HobbyCorner/tools/product-scanner/api/hc/v1/; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "f0c12f36a13713ad9fd504ba92c64876c51007fd81b61523d7686a32c821cc52"
+    "csp": "default-src 'none'; script-src 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'sha256-x8V/+8zDr8K54sFaktYRWC36RPu6P7JW/7DjjwJaOlg=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout https://timcorp-projects.com/HobbyCorner/tools/product-scanner/api/hc/v1/; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "10ae4511dd83cd5a40fff2171a273b8d43750b637683a259365715737a168fb4"
   },
   {
     "path": "/HobbyCorner/tools/labels/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-JFmCMIdAaiE63IJFXrmTLnQSSAHhjMnIVAAUNjwr5RE=' 'sha256-tjUjqJ+d8JJu6KDuOgAUC/w7gFrO69hjy4yiC2h4Qzc='; style-src 'sha256-Cn5mi7WhEmuHJHstbIkbLUxGZ0N7qZPFUaEXbYEA3lY=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "127664dd8f8f696c2840722ff3a104bbb6a768f52fd6815169751846be0b6eb7"
+    "csp": "default-src 'none'; script-src 'sha256-JFmCMIdAaiE63IJFXrmTLnQSSAHhjMnIVAAUNjwr5RE=' 'sha256-tjUjqJ+d8JJu6KDuOgAUC/w7gFrO69hjy4yiC2h4Qzc='; style-src 'sha256-Cn5mi7WhEmuHJHstbIkbLUxGZ0N7qZPFUaEXbYEA3lY=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "418893331fad6097ba0f58f995eda44f4fbe0c6de97a0ba7420e3b05cb6bd580"
   },
   {
     "path": "/HobbyCorner/admin/settings/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-nVkl0rLGd/r7AT3RoYmoIpxMdBDc/4jDtiZaZRZiowU=' 'sha256-tjUjqJ+d8JJu6KDuOgAUC/w7gFrO69hjy4yiC2h4Qzc='; style-src 'sha256-wOMdJN4HzB51MW0MboM9Zlknx+PnaEA7D+065l3rDy8=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "3d8f689ab95b053f5591e0b56c94d59a97aae18d46b9e9a2c1462bd385aa7044"
+    "csp": "default-src 'none'; script-src 'sha256-nVkl0rLGd/r7AT3RoYmoIpxMdBDc/4jDtiZaZRZiowU=' 'sha256-tjUjqJ+d8JJu6KDuOgAUC/w7gFrO69hjy4yiC2h4Qzc='; style-src 'sha256-wOMdJN4HzB51MW0MboM9Zlknx+PnaEA7D+065l3rDy8=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "7eff3db8583ccb9e3eebd4204dc80ae2d11733edfc70088d4db4615c8259943a"
   },
   {
     "path": "/HobbyCorner/tools/special-orders/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w=' 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "220c0adbe2538dbd80368a181dd92774748bb51ef4f1d554de7ccf0551ec1f3e"
+    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w=' 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout https://timcorp-projects.com/HobbyCorner/tools/special-orders/api/hc/v1/; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "a68ab6076d997ff7b77a166dbb5ff7e70426d0a78cf07854e93b41619245f9d2"
   },
   {
     "path": "/HobbyCorner/tools/preorders/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w=' 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "1e936175482a68e7e238c85b38a8bff4eb7d31436562f5f52460f2683ee3a622"
+    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w=' 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "a931f89913ea5fdf90aea74fec1e485f054584922e8f329256465e78bafe2bf7"
   },
   {
     "path": "/HobbyCorner/tools/gw-preorders/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w=' 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "df79a6de2875af6d5505298d6bdf1693e71bcfddff6ce017cadb53f2e9e04aa1"
+    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w=' 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "355caddc9daca26f6a392129bb43959d91cd9790883bd6c080a691a0c994c3ef"
   },
   {
     "path": "/HobbyCorner/tools/receiving/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w=' 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU=' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "55eddf61371a6de63243f911b9cebbeb46f869c6c3414abb319af7adcd4cd3e5"
+    "csp": "default-src 'none'; script-src 'sha256-9mIrEYETsIIzJ/MFcsDeOAo81SUKfoXOo4k7m4JfO7w=' 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'sha256-pckUKpEFFKMsrnubQVeMA2jDt9q1c11GXpeeSLL39bU=' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "8b1a45bacc0f255f66d9c4d53a8cf0cd40da80624bea8d0a6c1a102caf7a4215"
   },
   {
     "path": "/HobbyCorner/tools/rewards/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'self' 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'self' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "30c99767c23f4f517e91534879a66eaa3b4816df904efa9242050ca18c58ecfe"
+    "csp": "default-src 'none'; script-src 'self' 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'self' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "29eb50ed82cdef6e46fbd59b1990d7b411352a0bf9d90ae9cf8ed2c8c8c815fd"
   },
   {
     "path": "/HobbyCorner/downloads/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'self' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "26911e5b2fafaa575820b734bcc6770aa0a19d1b4d3ca7bcfaf1e6b56644963e"
+    "csp": "default-src 'none'; script-src 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'self' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "e2583c3e4606a2f95eb291f32c5fe6f1b96136be46f162e98f50e8062edaa9e5"
   },
   {
     "path": "/HobbyCorner/tools/split-recall/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'self' 'sha256-g7O6T3sdujuW9LZ2PFsKbrHXZIzzF4/eZCTYGXU539Q='; style-src 'self' 'sha256-vNOL5sa5V5ad+DxJVqO1/78/wrILYscHD7Vd7wBQszE='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "22ef3a7d8d55babdc8b235b9a34a921a77f6568e22cbdbda08e3179cd7a74a1c"
+    "csp": "default-src 'none'; script-src 'self' 'sha256-a+MANXQwwxS2fOxj6BYcDzEF+YkGGNdMWXWNOJbWNpk='; style-src 'self' 'sha256-P6c8UvCBK8zFNTVWry2+2GjZkoMyDvgdthDJZIp8hkI='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "2cc55e1af077174d9c9681e524c7003901f1d73bd07870e444f87022a008c48d"
   },
   {
     "path": "/HobbyCorner/tools/rewards/assets/shell.css",
