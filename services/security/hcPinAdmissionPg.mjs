@@ -23,7 +23,7 @@ export function createHcPinAdmissionPg({deployment,pool,verifyConnection,tenant=
  const consumeReplay=async({linkId,requestId,expiresAt}={})=>{if(!links.has(linkId)||!hex(requestId,32)||!Number.isSafeInteger(expiresAt))return false;
   try{return await withClient(async c=>{const q=await c.query('INSERT INTO hc_pin_admission.nonces(tenant,namespace,request_id,expires_at) SELECT $1,$2,$3,$4::bigint WHERE $4::bigint>floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND $4::bigint<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint+12000 ON CONFLICT DO NOTHING',[tenant,linkId,requestId,expiresAt]);return q.rowCount===1})}catch{return false}
  };
- const preflight=async()=>{try{const r=await get('SELECT count(*)::int AS count FROM hc_pin_admission.devices WHERE tenant=$1 AND active AND not_after>floor(extract(epoch FROM clock_timestamp())*1000)::bigint',[tenant]);return Number.isInteger(r?.count)&&r.count>0}catch{return false}};
+ const preflight=async()=>{try{if(pinOnlyLaunch===true)return (await get('SELECT 1 AS ready FROM hc_pin_admission.links WHERE tenant=$1 AND link_id=$2 AND active',[tenant,'hc-timcorp-secure']))?.ready===1;const r=await get('SELECT count(*)::int AS count FROM hc_pin_admission.devices WHERE tenant=$1 AND active AND not_after>floor(extract(epoch FROM clock_timestamp())*1000)::bigint',[tenant]);return Number.isInteger(r?.count)&&r.count>0}catch{return false}};
  return Object.freeze({readEnrollment,resolveLoginBucket,verifyLink,consumeReplay,preflight,
   consumeNonce:(nonce,expiresAt)=>consumeReplay({linkId:'hc-gateway-proof',requestId:nonce,expiresAt})});
 }
