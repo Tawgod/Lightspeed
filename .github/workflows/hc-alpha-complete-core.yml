@@ -1,7 +1,7 @@
 name: HC Alpha 2 complete workflow Core
 on:
   push:
-    branches: [feature/hc-alpha2-complete-workflows-20261209]
+    branches: [feature/hc-alpha2-complete-workflows-20261209, feature/hc-live-core-maintenance-20261209]
 permissions:
   contents: read
 jobs:
