@@ -1,42 +1,58 @@
 {
   "schemaVersion": 1,
-  "sourceRevision": "0250910ab193594b23053489d752fa81ac69f516",
+  "sourceRevision": "3e6e64b440b53adabeb026d4eb892e23587ca612",
   "version": "0.3.23",
   "mode": "permanent-website-shell",
   "files": {
     "manifest.json": "07e491b64218868941b7eb24c71d36af09f5386f",
-    "alpha-popup.html": "e192009e9f041f5c1ece63775803a403d3384563",
-    "alpha-popup.mjs": "5bac611acd6b3cc851a8066e19f4a54843b490b7",
+    "alpha-popup.html": "84259734cca9c312529c05f0116fc22bfde004f3",
+    "alpha-popup.mjs": "cb26c851d872a577c96a9b776a67c619b51a9c8b",
     "alpha-context.js": "b9e2c51b413b125b910fe6a8405c9f23776b517f",
-    "alpha-capture.mjs": "66fe54191d9d31acf59e1a51f148a4128bb66dd9",
+    "alpha-capture.mjs": "d6005ed02de15c9791f4fbeb2163a430abda7b30",
     "popup.css": "4f2050f636d365392a4f05a8ecfe85738a6a1fef",
     "popup-beta.css": "9a5578e917b1dbe742bc7342067524ba5626d30f",
-    "shared-ui/portal-launchers.mjs": "dc64b7ea148022898d655d5621555c705ac61231",
-    "product-scanner/page-capture.js": "5ef56e63bbeb1a1fd141592242d25d95f400f314",
-    "product-scanner/hc-wordmark.webp": "cb38704d60ef46785d9a4a8feedca4dcb98b4f25"
+    "shared-ui/portal-launchers.mjs": "aa3c56c84d029fcab952a2a2fc2d05609120558b",
+    "product-scanner/page-capture.js": "14a0220e3cc83519a9f75e328babd6cd218d595c",
+    "product-scanner/hc-wordmark.webp": "cb38704d60ef46785d9a4a8feedca4dcb98b4f25",
+    "product-scanner/supplier-capture-review.mjs": "450343ef1ee9f11ddd281232274fe226d6dc435e"
   },
-  "reviewedBridgeFiles": [],
+  "reviewedBridgeFiles": [
+    "product-scanner/supplier-capture-review.mjs"
+  ],
   "integrations": [
     {
-      "routeId": "home",
-      "state": "permanent-public-navigation"
+      "routeIds": [
+        "home",
+        "employee",
+        "split",
+        "scanner",
+        "labels",
+        "orders",
+        "preorders",
+        "gw-preorders",
+        "receiving",
+        "products",
+        "inventory",
+        "rewards",
+        "settings",
+        "downloads"
+      ],
+      "state": "deployed-website-navigation-only",
+      "webRevision": "086111b85f276de86ce79479cd42b0e3ebed0e65"
     },
     {
-      "routeId": "employee",
-      "state": "permanent-public-navigation"
-    },
-    {
-      "routeId": "downloads",
-      "state": "disconnected-shell-awaiting-web-mount"
+      "routeId": "scanner",
+      "state": "local-capture-review-compiled-disabled-until-supplier-admission",
+      "sourceRevision": "9979b2c866f6a50dabbd1d4309b7f847f27da787"
     }
   ],
   "excluded": [
-    "Obsolete preview origins and legacy popup/content scripts with direct service destinations",
-    "Protected tool routes until Web and Security release current route admission",
-    "Split overlay and native Register effects until reciprocal completion and loaded Chrome acceptance",
-    "Supplier capture remains disabled until reviewed sites and Scanner bridge",
-    "Web Downloads HTML fragment is a separate Web mount, not extension package content",
-    "No direct provider connections, business data, credentials, notifications or transactions in launcher"
+    "Legacy direct-service popup/content and broad optional host permissions; daily-use 0.3.23 remains installed",
+    "Split iframe and native Register effects: live frame-ancestors none, no reciprocal authority yet",
+    "Avery native PO bridge/actual printing: no approved context transport or renderer integration",
+    "Timeclock, Ordering, PO Companion, Address helpers, Consignment: no admitted route or reviewed replacement bridge",
+    "Supplier capture not enabled until approved origins and loaded acceptance",
+    "Protected Downloads bytes not released; release gates unchanged"
   ],
   "releaseQueueRevision": null,
   "reviewRecord": null,
