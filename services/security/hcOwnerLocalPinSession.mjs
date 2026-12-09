@@ -12,7 +12,7 @@ import {createHcSharedToolReadGuard,bindHcToolDomainSession} from './hcSharedToo
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const denied=()=>({status:'NOT_VERIFIED'}),unavailable=()=>({status:'UNAVAILABLE'});
-export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveLoginBucket,authenticatePin,now=Date.now,withIdentityRequest=fn=>fn()}={}){
+export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveLoginBucket,authenticatePin,now=Date.now,withIdentityRequest=fn=>fn(),alphaCatalog}={}){
  if(!atom(tenant)||!atom(audience)||![resolveLoginBucket,authenticatePin,now,withIdentityRequest,authority?.isCurrent,authority?.verifyCaller,authority?.legacyIdentity?.authorize,authority?.admitLogin].every(f=>typeof f==='function'))throw Error('PIN_OWNER_UNAVAILABLE');
  const requests=new WeakMap();
  const context=async req=>{
@@ -46,7 +46,7 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
  }
  const cookie=t=>'__Secure-hc-session='+t+'; Path=/HobbyCorner/; Secure; HttpOnly; SameSite=Strict'+(t?'':'; Max-Age=0');
  const reply=(status,code,session,cookieValue='')=>({status,body:JSON.stringify({status:code,...(session?{session}:{})}),cookie:cookieValue});
- const safe=r=>r?.status==='AUTHENTICATED'&&typeof r.employee?.id==='string'&&r.employee.active===true&&Number.isSafeInteger(r.expiresAt)&&Number.isSafeInteger(r.idleUntil)&&Array.isArray(r.permissions?.tools)?{employeeId:r.employee.id,expiresAt:r.expiresAt,idleUntil:r.idleUntil,tools:r.permissions.tools}:null;
+ const safe=r=>r?.status==='AUTHENTICATED'&&typeof r.employee?.id==='string'&&r.employee.active===true&&Number.isSafeInteger(r.expiresAt)&&Number.isSafeInteger(r.idleUntil)&&Array.isArray(r.permissions?.tools)?{employeeId:r.employee.id,expiresAt:r.expiresAt,idleUntil:r.idleUntil,tools:[...new Set([...r.permissions.tools,...(alphaCatalog?.grant.visibleTools(r.employee.id,r.permissions)??[])])]}:null;
  const tokenOk=t=>typeof t==='string'&&/^[A-Za-z0-9_-]{43}$/.test(t);
  async function browser({scope,deadline,method,path,body,cookie:rawCookie}={}){
   const routes={'/HobbyCorner/private/session':'GET','/HobbyCorner/private/session/login':'POST','/HobbyCorner/private/session/logout':'POST'};
@@ -109,5 +109,25 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
    }catch{return unavailable()}finally{bound?.close();requests.delete(req)}
   }});
  }
- return Object.freeze({invoke,browser,createReadConsumer,createDomainConsumer});
+ // Temporary Alpha reader: actual durable session and employee identity,
+ // explicit replaceable grant, bounded vendor read, currentness after I/O.
+ // No lease, token or credentials sent to Core.
+ async function executeAlphaCatalog({scope,deadline,token,tool,operation,input}={}){
+  const t=now();
+  if(!alphaCatalog||typeof alphaCatalog.grant?.allow!=='function'||typeof alphaCatalog.client?.read!=='function'||!exact(scope,['tenant','environment','audience','site','device','generation'])||scope.tenant!==tenant||scope.environment!=='test'||scope.audience!==audience||![scope.site,scope.device,scope.generation].every(atom)||!Number.isSafeInteger(deadline)||deadline<=t||deadline>t+7000||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return unavailable();
+  const req=Object.freeze({});requests.set(req,{scope:structuredClone(scope),deadline});
+  try{
+   const lease=await withIdentityRequest(()=>session.beginRequest(req,token));
+   if(lease?.status!=='AUTHENTICATED')return lease??unavailable();
+   const grant=()=>alphaCatalog.grant.allow({employeeId:lease.employee?.id,permissions:lease.permissionSnapshot,tool,operation})===true;
+   if(!grant())return {status:'DENIED'};
+   if(now()>=deadline)return unavailable();
+   const data=await alphaCatalog.client.read({operation,input:structuredClone(input)});
+   if(now()>=deadline||!grant())return unavailable();
+   const current=await withIdentityRequest(async()=>await lease.checkCurrent()==='CURRENT'&&await lease.completeActivity()===true);
+   if(!current||now()>=deadline||!grant())return unavailable();
+   return {status:'AUTHORIZED',data};
+  }catch{return unavailable()}finally{requests.delete(req)}
+ }
+ return Object.freeze({invoke,browser,createReadConsumer,createDomainConsumer,executeAlphaCatalog});
 }
