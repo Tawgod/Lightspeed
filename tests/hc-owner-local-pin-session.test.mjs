@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHcOwnerLocalPinSession} from '../services/security/hcOwnerLocalPinSession.mjs';
 const employeeId='42',generation='tc1-'+'a'.repeat(64),scope={tenant:'hobby-corner',environment:'test',audience:'hc-tools',site:'store',device:'fixture',generation:'v1'};
-function rig(){
+function rig(alphaCatalog){
  let t=1000,live=true,device=true,active=true,revision='p1',row=null,late=false,limited=false;
  const calls={pin:0,insert:0,revoke:0};
  const state=()=>({employeeId,status:active?'ACTIVE':'INACTIVE',employmentGeneration:generation,permissionRevision:revision});
@@ -10,10 +10,10 @@ function rig(){
  const authority={isCurrent:async()=>live,verifyCaller:async()=>true,legacyIdentity:{authorize:async()=>employee},admitLogin:async()=>active,store:{
   insert:async r=>{calls.insert++;row=structuredClone(r);return true},
   get:async()=>structuredClone(row),readCurrent:async()=>({record:structuredClone(row),state:state(),idleMs:900000}),
-  touch:async()=>true,expireIfDue:async()=>true,revoke:async()=>{calls.revoke++;row.revoked=true;return true}},
+  touch:async(k,revision,last,idle)=>{row={...row,revision:revision+1,lastActivityAt:last,idleUntil:idle};return true},expireIfDue:async()=>true,revoke:async()=>{calls.revoke++;row.revoked=true;return true}},
   continuousSession:{readState:async()=>state(),loadPermissions:async()=>({revision,tools:[],operations:[],policy:{toolPolicies:{}}}),readIdleMs:async()=>900000}};
  let checkCount=0;
- const runtime=createHcOwnerLocalPinSession({tenant:scope.tenant,audience:scope.audience,authority,now:()=>t,resolveLoginBucket:async s=>{checkCount++;return device&&s.device===scope.device?'device:fixture':null},authenticatePin:async pin=>{calls.pin++;return limited?{status:'RATE_LIMITED'}:pin==='0123'?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}}});
+ const runtime=createHcOwnerLocalPinSession({tenant:scope.tenant,audience:scope.audience,authority,now:()=>t,alphaCatalog,resolveLoginBucket:async s=>{checkCount++;return device&&s.device===scope.device?'device:fixture':null},authenticatePin:async pin=>{calls.pin++;return limited?{status:'RATE_LIMITED'}:pin==='0123'?{status:'VERIFIED',employee}:{status:'NOT_VERIFIED'}}});
  return {calls,runtime,row:()=>row,withdraw:()=>device=false,offline:()=>live=false,change:()=>revision='p2',limit:()=>limited=true,advance:()=>t=12000,invoke:(op,input,s=scope,deadline=10000)=>runtime.invoke(op,s,deadline,input)};
 }
 test('owner-local engine login, verify, logout, no alternate identity or grant',async()=>{
@@ -42,4 +42,13 @@ test('complete composite browser operation keeps cookie and status contract',asy
  assert.equal((await x.runtime.browser({...req,path:base+'/logout',body:'',cookie})).status,200);
  assert.equal((await x.runtime.browser({...req,method:'GET',path:base,body:'',cookie})).status,401);
  assert.equal(x.calls.pin,1);
+});
+
+test('Alpha grant uses actual PIN session, denies revoked or unrelated operation and never changes stored roles',async()=>{
+ let reads=0;const alphaCatalog={grant:{visibleTools:(id,p)=>id===employeeId&&p.tools.length===0?['products']:[],allow:q=>q.employeeId===employeeId&&q.permissions.tools.length===0&&q.tool==='products'&&q.operation==='detail'},client:{read:async()=>{reads++;return {name:'fixture'}}}};
+ const x=rig(alphaCatalog),login=await x.invoke('login',{pin:'0123'});assert.equal(login.status,'AUTHENTICATED');assert.deepEqual(login.permissions.tools,[]);
+ const args={scope,deadline:7000,token:login.token,tool:'products',operation:'detail',input:{productId:'P1',variantId:null}};
+ assert.equal((await x.runtime.executeAlphaCatalog({...args,operation:'write'})).status,'DENIED');assert.equal(reads,0);
+ assert.equal((await x.runtime.executeAlphaCatalog(args)).status,'AUTHORIZED');assert.equal(reads,1);assert.deepEqual(x.row().permissionSnapshot.tools,[]);
+ await x.invoke('logout',{token:login.token});assert.notEqual((await x.runtime.executeAlphaCatalog(args)).status,'AUTHORIZED');assert.equal(reads,1);
 });
