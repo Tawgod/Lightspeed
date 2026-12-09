@@ -129,5 +129,24 @@ export function createHcOwnerLocalPinSession({tenant,audience,authority,resolveL
    return {status:'AUTHORIZED',data};
   }catch{return unavailable()}finally{requests.delete(req)}
  }
- return Object.freeze({invoke,browser,createReadConsumer,createDomainConsumer,executeAlphaCatalog});
+ // Same current durable employee lease; the actor is never supplied by a
+ // browser. The separate scoped Core writer records an uncertain effect even
+ // if the browser or its session expires before disclosure.
+ async function executeAlphaWrite({scope,deadline,token,tool,operation,requestId,input}={}){
+  const t=now();
+  if(!alphaCatalog||typeof alphaCatalog.grant?.allowWrite!=='function'||typeof alphaCatalog.writer?.execute!=='function'||!exact(scope,['tenant','environment','audience','site','device','generation'])||scope.tenant!==tenant||scope.environment!=='test'||scope.audience!==audience||![scope.site,scope.device,scope.generation].every(atom)||!Number.isSafeInteger(deadline)||deadline<=t||deadline>t+7000||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return unavailable();
+  const req=Object.freeze({});requests.set(req,{scope:structuredClone(scope),deadline});
+  try{
+   const lease=await withIdentityRequest(()=>session.beginRequest(req,token));if(lease?.status!=='AUTHENTICATED')return lease??unavailable();
+   const grant=()=>alphaCatalog.grant.allowWrite({employeeId:lease.employee?.id,permissions:lease.permissionSnapshot,tool,operation})===true;
+   if(!grant())return {status:'DENIED'};
+   if(now()>=deadline||!await withIdentityRequest(()=>lease.checkCurrent().then(x=>x==='CURRENT'))||!grant())return unavailable();
+   const data=await alphaCatalog.writer.execute({actor:lease.employee.id,tool,operation,requestId,input:structuredClone(input)});
+   if(now()>=deadline||!grant())return unavailable();
+   const current=await withIdentityRequest(async()=>await lease.checkCurrent()==='CURRENT'&&(operation==='status'||await lease.completeActivity()===true));
+   if(!current||now()>=deadline||!grant())return unavailable();
+   return {status:'AUTHORIZED',data};
+  }catch{return unavailable()}finally{requests.delete(req)}
+ }
+ return Object.freeze({invoke,browser,createReadConsumer,createDomainConsumer,executeAlphaCatalog,executeAlphaWrite});
 }
