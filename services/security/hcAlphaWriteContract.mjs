@@ -1,19 +1,42 @@
 // Exact browser-to-Secure-to-Core Alpha mutation vocabulary. Pure validation,
 // not an identity/authorization issuer; the trusted owner supplies actor.
 const roots=Object.freeze({'product-manager':'products','product-scanner':'scanner','special-orders':'orders'});
-export const alphaWriteOperations=Object.freeze({'product.create':Object.freeze(['products','scanner']),'product.retail':Object.freeze(['products']),'product.name':Object.freeze(['products']),'customer.create':Object.freeze(['orders'])});
+const catalogTools=Object.freeze(['products','scanner','orders']);
+export const alphaWriteOperations=Object.freeze({'product.create':catalogTools,'product.retail':catalogTools,'product.name':catalogTools,'product.sku':catalogTools,'product.codes':catalogTools,'product.description':catalogTools,'product.brand':catalogTools,'product.category':catalogTools,'product.supplier':catalogTools,'customer.create':Object.freeze(['orders'])});
 export const alphaWriteUuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 export const alphaEmployee=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
 const text=(x,n=256)=>typeof x==='string'&&x.length>0&&x.length<=n&&x.trim()===x&&!/[\x00-\x1f\x7f]/.test(x);
 const money=x=>typeof x==='string'&&/^(0|[1-9]\d{0,9})(\.\d{1,6})?$/.test(x);
 const canon=x=>money(x)?x.includes('.')?x.replace(/0+$/,'').replace(/\.$/,''):x:null;
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
+const optionalText=x=>x===null||text(x);
+const desc=x=>x===null||typeof x==='string'&&x.length>0&&x.length<=2000&&x.trim()===x&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(x);
+const reference=x=>x===null||alphaWriteUuid(x);
+const kinds=new Set(['CUSTOM','UPC','EAN','ISBN','ITF','JAN']);
+export const validCodes=x=>Array.isArray(x)&&x.length>0&&x.length<=16&&x.every(c=>exact(c,['kind','value'])&&kinds.has(c.kind)&&text(c.value))&&new Set(x.map(c=>JSON.stringify([c.kind,c.value]))).size===x.length;
+const supplierValue=x=>exact(x,['code','price'])&&optionalText(x.code)&&(x.price===null||money(x.price));
+const createSupplier=x=>exact(x,['supplierId','code','price'])&&alphaWriteUuid(x.supplierId)&&supplierValue({code:x.code,price:x.price});
+const createKeys=new Set(['name','sku','retail','description','brandId','categoryId','codes','suppliers','trackInventory']);
+const target=v=>alphaWriteUuid(v?.productId)&&(v.variantId===null||v.variantId===v.productId);
+const changed=(a,b)=>JSON.stringify(a)!==JSON.stringify(b);
 export function validAlphaIntent(tool,op,v){
  if(!Object.hasOwn(alphaWriteOperations,op)||!alphaWriteOperations[op].includes(tool))return false;
- if(op==='product.create')return exact(v,['name','sku','retail'])&&text(v.name)&&text(v.sku)&&money(v.retail);
- if(op==='product.retail'||op==='product.name'){
-  if(!exact(v,['productId','variantId','before','value'])||!alphaWriteUuid(v.productId)||!(v.variantId===null||v.variantId===v.productId))return false;
-  return op==='product.retail'?money(v.before)&&money(v.value)&&canon(v.before)!==canon(v.value):v.variantId===null&&text(v.before)&&text(v.value)&&v.before!==v.value;
+ if(op==='product.create'){
+  if(!v||Object.getPrototypeOf(v)!==Object.prototype||Object.keys(v).some(k=>!createKeys.has(k))||!text(v.name)||!text(v.sku)||!money(v.retail))return false;
+  if(Object.hasOwn(v,'description')&&!desc(v.description)||Object.hasOwn(v,'brandId')&&!reference(v.brandId)||Object.hasOwn(v,'categoryId')&&!reference(v.categoryId)||Object.hasOwn(v,'trackInventory')&&typeof v.trackInventory!=='boolean')return false;
+  if(Object.hasOwn(v,'codes')&&(!validCodes(v.codes)||v.codes.filter(c=>c.kind==='CUSTOM'&&c.value===v.sku).length!==1))return false;
+  if(Object.hasOwn(v,'suppliers')&&(!Array.isArray(v.suppliers)||v.suppliers.length>8||!v.suppliers.every(createSupplier)||new Set(v.suppliers.map(x=>x.supplierId)).size!==v.suppliers.length))return false;
+  return true;
+ }
+ if(op==='product.supplier')return exact(v,['productId','variantId','supplierId','before','value'])&&target(v)&&alphaWriteUuid(v.supplierId)&&(v.before===null||supplierValue(v.before))&&supplierValue(v.value)&&changed(v.before,v.value);
+ if(op.startsWith('product.')){
+  if(!exact(v,['productId','variantId','before','value'])||!target(v)||!changed(v.before,v.value))return false;
+  if(op==='product.retail')return money(v.before)&&money(v.value)&&canon(v.before)!==canon(v.value);
+  if(op==='product.name')return v.variantId===null&&text(v.before)&&text(v.value);
+  if(op==='product.sku')return text(v.before)&&text(v.value);
+  if(op==='product.codes')return validCodes(v.before)&&validCodes(v.value);
+  if(op==='product.description')return v.variantId===null&&desc(v.before)&&desc(v.value);
+  if(op==='product.brand'||op==='product.category')return v.variantId===null&&reference(v.before)&&reference(v.value);
  }
  if(op==='customer.create')return exact(v,['first_name','last_name','email','phone'])&&text(v.first_name,128)&&text(v.last_name,128)&&(v.email===null||text(v.email,256)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))&&(v.phone===null||text(v.phone,64));
  return false;
