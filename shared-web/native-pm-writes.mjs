@@ -66,7 +66,7 @@ function createPmLiveWriter({root,get,mutate,mutationStatus}){
   const id=win.crypto.randomUUID();
   if(!persist(id)){sync();return}
   busy=true;sync();say('Saving and verifying provider readback… Request ID: '+id);
-  try{const r=await mutate({...q,requestId:id});if(!closed){const ok=result(r,id);if(ok&&current())await refresh?.()}}
+  try{const r=await mutate({...q,requestId:id});if(!closed){const ok=result(r,id);if(ok&&current())try{await refresh?.()}catch{}}}
   catch{say('Outcome unconfirmed. Check original receipt: '+id)}
   finally{busy=false;sync()}
  }
@@ -78,7 +78,7 @@ function createPmLiveWriter({root,get,mutate,mutationStatus}){
   else original=d[field];
   // Eligibility is independent of global completeness. No missing-original
   // edits. Exact server validation still checks family/field/source and rights.
-  try{const alternative=field==='retail'?(original==='0'?'1':'0'):field==='description'?(original==='test'?'other':'test'):(original==='test'?'other':'test');sample=pmMutationIntent(d,field,alternative)}catch{return}
+  try{const alternative=field==='retail'?(Number(original)===0?'1':'0'):field==='description'?(original==='test'?'other':'test'):(original==='test'?'other':'test');sample=pmMutationIntent(d,field,alternative)}catch{return}
   if(!sample)return;
   const edit=button(cell,'Edit');
   edit.onclick=()=>{if(!available()||!current())return;const input=doc.createElement(field==='description'?'textarea':'input');input.value=original??'';input.setAttribute('aria-label','New '+field);if(field==='retail')input.inputMode='decimal';cell.append(input);edit.disabled=true;
@@ -109,7 +109,7 @@ function createPmLiveWriter({root,get,mutate,mutationStatus}){
   if(!Array.isArray(d.identifiers)||d.identifiers.length>16||!d.identifiers.length)return;
   try{pmMutationIntent(d,'identifiers',[...d.identifiers].reverse().concat([{kind:'CUSTOM',value:'test-new-code'}]).slice(0,16))}catch{return}
   const b=button(cell,'Edit identifier collection');b.onclick=()=>{if(!available()||!current())return;b.disabled=true;const entries=d.identifiers.map(x=>({...x})),box=doc.createElement('div');cell.append(box);
-   function render(){box.replaceChildren();const rows=entries.map((entry,i)=>{const line=doc.createElement('div'),kind=doc.createElement('select'),value=doc.createElement('input');kind.append(...['CUSTOM','UPC','EAN','ISBN','ITF','JAN'].map(x=>new win.Option(x,x)));kind.value=entry.kind;value.value=entry.value;value.setAttribute('aria-label','Identifier '+(i+1));line.append(kind,value);box.append(line);kind.onchange=()=>entry.kind=kind.value;value.oninput=()=>entry.value=value.value;button(line,'Remove').onclick=()=>{entries.splice(i,1);render()};return line});
+   function render(){box.replaceChildren();entries.forEach((entry,i)=>{const line=doc.createElement('div'),kind=doc.createElement('select'),value=doc.createElement('input');kind.append(...['CUSTOM','UPC','EAN','ISBN','ITF','JAN'].map(x=>new win.Option(x,x)));kind.value=entry.kind;value.value=entry.value;value.setAttribute('aria-label','Identifier '+(i+1));line.append(kind,value);box.append(line);kind.onchange=()=>entry.kind=kind.value;value.oninput=()=>entry.value=value.value;button(line,'Remove').onclick=()=>{entries.splice(i,1);render()};return line});
     const add=button(box,'Add identifier');add.disabled=entries.length>=16;add.onclick=()=>{entries.push({kind:'UPC',value:''});render()};button(box,'Cancel').onclick=()=>{box.remove();b.disabled=false};button(box,'Review & save').onclick=async()=>{if(!available()||!current())return;try{await submit(pmMutationIntent(d,'identifiers',entries.map(x=>({kind:x.kind,value:x.value.trim()}))),current,refresh)}catch(e){say(e.message)}};
    }render();
   };
