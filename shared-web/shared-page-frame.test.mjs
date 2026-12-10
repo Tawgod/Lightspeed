@@ -16,7 +16,7 @@ test('all mounted pages have one identical global sidebar, one header, one PIN l
   assert.doesNotMatch(html,/data-hc-alpha-(?:catalog|write)|Live Lightspeed changes — Alpha 2/);
   assert.match(header,/id="hc-connection-state"/);assert.match(nav,/>Admin<\/a>/);
   if(path==='/tools/special-orders/'){assert.match(html,/id="hc-new-customer"/);for(const child of moduleChildPaths)assert.ok(html.includes('/HobbyCorner'+child),child);}
-  if(path==='/employee/'){assert.match(html,/Enter your Timeclock PIN to open your employee page/);assert.match(html,/disabled>Unlock employee home/);assert.doesNotMatch(html,/href="\/HobbyCorner\/(?:employee\/(?:schedule|pto|pay-history)|timeclock)\//);}
+  if(path==='/employee/'){assert.match(html,/Enter your Timeclock PIN to open your employee page/);assert.match(html,/<button type="submit" disabled>Unlock employee home/);assert.doesNotMatch(html,/href="\/HobbyCorner\/(?:employee\/(?:schedule|pto|pay-history)|timeclock)\//);}
   if(path==='/')for(const child of moduleChildPaths)assert.ok(!html.includes('href="/HobbyCorner'+child+'"'),child);
   if(path==='/tools/product-scanner/')assert.match(html,/Catalog connected · Identifier or product name/);
   if(path==='/'){assert.match(html,/<h2>Administration<\/h2>/);assert.match(html,/href="\/HobbyCorner\/admin\/payroll\/"/);assert.doesNotMatch(html,/<h2>Operational status<\/h2>|connections pending/);assert.match(html,/Catalog API connected · Native edits pending/);}
