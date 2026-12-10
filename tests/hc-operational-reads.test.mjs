@@ -11,7 +11,7 @@ const r=createAlphaCatalogRead({domain:'fictional',token:'fixture',currency:'USD
  else if(x.pathname==='/api/2026-07/products'){assert.equal(x.searchParams.get('name'),'Fixture kit');body={data:[{id:'P1',name:'Fixture kit'}]}}
  else if(x.pathname==='/api/2026-10/products/P1')body={data:p};
  else if(x.pathname.endsWith('/family'))body={data:{id:'F1',classification:'STANDARD',products:[{id:'P1'}]}};
- else if(x.pathname==='/api/2026-07/inventory')body={data:[{product_id:'P1',outlet_id:'O1',current_amount:0,reorder_point:0,reorder_amount:4}]};
+ else if(x.pathname==='/api/2026-04/inventory/P1')body={data:[{product_id:'P1',outlet_id:'O1',current_amount:0,reorder_point:0,reorder_amount:4}]};
  else throw Error('fixture path '+x.pathname);
  return new Response(JSON.stringify(body));
 }});
