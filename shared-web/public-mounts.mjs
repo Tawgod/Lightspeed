@@ -1,6 +1,7 @@
 // Owner-reviewed public, disconnected pages ONLY. Literal routes, pinned blobs,
 // no protected-denial fallback, arbitrary file serving, archives or data.
 import {readFileSync} from 'node:fs';
+import {patchPmReviewInterface} from '../product-manager/operational/demo-review-interface.mjs';
 import {createHash} from 'node:crypto';
 import {connectOperationalReadPage} from './native-operational-reads.mjs';
 import {patchProductManagerWrites} from './native-pm-writes.mjs';
@@ -56,6 +57,7 @@ function connectProductManager(html){
  "addEventListener('pagehide',()=>{current?.dispose();current=null;});\n"+
  "addEventListener('pageshow',e=>{if(e.persisted&&!current)restore();});");
  html=patchProductManagerWrites(html,scannerProductIntent);
+ html=patchPmReviewInterface(html,{hashStyle:s=>"'sha256-"+createHash('sha256').update(s,'utf8').digest('base64')+"'"});
  const after=hashes(html,'script');if(after.length!==1||before[0]===after[0]||!html.includes(before[0]))throw Error('PRODUCT_MANAGER_CSP_CHANGED');
  return html.replace(before[0],after[0]);
 }
