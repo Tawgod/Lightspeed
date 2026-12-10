@@ -39,8 +39,9 @@ test('native HTTP mount admits the exact Employee Home PIN exchange',async()=>{
   assert.equal((await call(statusPath,{headers:{...sign('GET',statusPath,Buffer.alloc(0),both),cookie:both}})).status,200);
   const logoutPath='/HobbyCorner/private/employee/personal/logout',logout='{}';
   assert.equal((await call(logoutPath,{method:'POST',headers:{...sign('POST',logoutPath,Buffer.from(logout),both),cookie:both,'Content-Type':'application/json'},body:logout})).status,200);
-  assert.equal((await call(statusPath,{headers:{...sign('GET',statusPath,Buffer.alloc(0),personal),cookie:personal}})).status,403);
-  assert.equal((await call(statusPath,{headers:{...sign('GET',statusPath,Buffer.alloc(0),shared+'; '+personal+'; '+personal),cookie:shared+'; '+personal+'; '+personal}})).status,403);
+  const statusProof=sign('GET',statusPath,Buffer.alloc(0),both);
+  assert.equal((await call(statusPath,{headers:{...statusProof,cookie:personal}})).status,403);
+  assert.equal((await call(statusPath,{headers:{...statusProof,cookie:shared+'; '+personal+'; '+personal}})).status,403);
   assert.equal(calls,3);
  }finally{await new Promise(r=>server.close(r))}
 });
