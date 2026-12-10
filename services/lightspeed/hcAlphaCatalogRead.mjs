@@ -143,7 +143,22 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
    return 'NO_VALID_SAMPLE';
   }catch(e){return e?.code==='LIGHTSPEED_HTTP'&&Number.isInteger(e.status)&&e.status>=400&&e.status<=599?'HTTP_'+e.status:e?.code==='LIGHTSPEED_INCOMPLETE_READ'?'INCOMPLETE':'UNAVAILABLE'}
  }
- async function probeOperational(){const result={};for(const [key,fn] of [['poList',()=>operational.poList({after:null})],['customerList',async()=>{const rows=requireLightspeedRows(await transport.request('/api/2026-10/customers?page_size=1'));need(rows.length<=1);if(rows.length){const c=await read({operation:'customerDetail',input:{customerId:rows[0].id}});need(c.data.customerId===rows[0].id)}return {data:rows}}],['nameSearch',async()=>{const a=requireLightspeedRows(await transport.request('/api/2026-10/products?page_size=1'));need(a.length===1);return read({operation:'nameSearch',input:{query:a[0].variant_name}})}]])try{const v=await fn();result[key]='PASS';if(key==='poList'&&v.data.items.length){const po=await operational.poDetail({poId:v.data.items[0].poId});result.poDetail='PASS';if(po.data.lines.length){const batch=await operational.items({ids:[po.data.lines[0].productId]});result.itemBatch=batch.complete?'PASS':'PARTIAL'}}}catch(e){result[key]=e?.code==='LIGHTSPEED_HTTP'?'HTTP_'+e.status:'UNAVAILABLE'}return result;}
+ async function probeOperational(){
+  const result={};
+  const verify=async(key,fn)=>{try{const v=await fn();result[key]=v?'PASS':'EMPTY_OR_PARTIAL';return v}catch(e){result[key]=e?.code==='LIGHTSPEED_HTTP'?'HTTP_'+e.status:typeof e?.code==='string'&&/^LIGHTSPEED_[A-Z_]+$/.test(e.code)?e.code:'UNAVAILABLE';return null}};
+  let purchase;
+  await verify('poList',async()=>{const r=await operational.poList({after:null});purchase=r.data.items[0];return !!purchase});
+  if(purchase){let detail;await verify('poDetail',async()=>{detail=await operational.poDetail({poId:purchase.poId});return detail.data.poId===purchase.poId&&detail.data.lines.length>0});if(detail?.data.lines.length)await verify('poItemBatch',async()=> (await operational.items({ids:[detail.data.lines[0].productId]})).complete);}
+  let p;
+  await verify('productSample',async()=>{const rows=requireLightspeedRows(await transport.request('/api/2026-10/products?page_size=1'));need(rows.length===1&&id(rows[0].id));p=rows[0];return true});
+  if(p){
+   await verify('itemBatch',async()=> (await operational.items({ids:[p.id]})).complete);
+   await verify('inventory',async()=> (await operational.inventory({productId:p.id})).data.length>0);
+   await verify('nameSearch',async()=>{const legacy=row(await transport.request('/api/2.0/products/'+encodeURIComponent(p.id)));need(legacy.id===p.id&&literal(legacy.name));const r=await read({operation:'nameSearch',input:{query:legacy.name}});return r.data.candidates.some(x=>x.productId===p.id)});
+  }
+  await verify('customerList',async()=>{const rows=requireLightspeedRows(await transport.request('/api/2026-10/customers?page_size=5'));const c=rows.find(x=>literal(x.first_name)&&x.first_name.length>=2&&id(x.id));if(!c)return false;const detail=await read({operation:'customerDetail',input:{customerId:c.id}});need(detail.data.customerId===c.id);const search=await read({operation:'customerSearch',input:{query:[c.first_name,c.last_name].filter(Boolean).join(' ')}});result.customerSearch=search.data.some(x=>x.customerId===c.id)?'PASS':'PARTIAL';return true});
+  return result;
+ }
  return Object.freeze({read,probe,probeLookup,probeOperational});
 }
 const keyOk=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
