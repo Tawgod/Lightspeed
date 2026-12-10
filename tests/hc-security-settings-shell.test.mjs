@@ -57,9 +57,10 @@ test('Chromium Security page fails closed when Owner service is unavailable',asy
 });
 
 test('Chromium Owner login loads real role records and preserves the posted Alpha 2 scope',async t=>{
- let previews=0;const fixture=await fixturePage(t,route=>{
+ let previews=0,loggedIn=false;const fixture=await fixturePage(t,route=>{
   const path=new URL(route.request().url()).pathname.split('/private/security/')[1];
-  if(path==='owner/session'||path==='owner/login')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(session)});
+  if(path==='owner/session')return loggedIn?route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(session)}):route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({status:'SESSION_REQUIRED'})});
+  if(path==='owner/login'){loggedIn=true;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(session)})}
   if(path==='roles')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(doc)});
   if(path==='role/options')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(options)});
   if(path==='role/preview'){previews++;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({status:'PREVIEW',previewId:randomUUID(),expiresAt:4102444700000,intent:JSON.parse(route.request().postData()),affectedCount:1})})}
