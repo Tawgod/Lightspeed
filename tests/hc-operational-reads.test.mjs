@@ -1,11 +1,11 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createAlphaCatalogRead,decodeAlphaCatalogRead} from '../services/lightspeed/hcAlphaCatalogRead.mjs';
-const po={id:'PO1',number:123,status:'OPEN',supplier_id:'SUP1',supplier:{name:'Fixture supplier'},created_at:'2026-12-10'};
+const po={id:'PO1',type:'SUPPLIER',number:123,status:'OPEN',supplier_id:'SUP1',supplier:{name:'Fixture supplier'},created_at:'2026-12-10'};
 const p={id:'P1',family_id:'F1',variant_name:'Fixture kit',codes:[{type:'CUSTOM',code:'0001'}],active:{in_store:true}};
 const requests=[];
 const r=createAlphaCatalogRead({domain:'fictional',token:'fixture',currency:'USD',fetchImpl:async(u,o)=>{
  assert.equal(o.method,'GET');const x=new URL(u);requests.push(x);let body;
- if(x.pathname==='/api/2026-04/purchase_orders')body={data:[po],version:{max:123}};
- else if(x.pathname==='/api/2026-04/purchase_orders/PO1')body={data:po};
+ if(x.pathname==='/api/2026-07/consignments')body={data:[po,{id:'STOCK1',type:'STOCKTAKE'}],version:{max:123}};
+ else if(x.pathname==='/api/2.0/consignments/PO1')body={data:po};
  else if(x.pathname==='/api/2.0/consignments/PO1/products')body={data:[{id:'L1',product_id:'P1',count:4,received:0},{id:'L2',product_id:'P1',count:'2'}]};
  else if(x.pathname==='/api/2026-07/search'){assert.deepEqual(x.searchParams.getAll('_id'),['P1']);body={data:[{id:'P1',name:'Fixture kit',sku:'0001',price_including_tax:0,supply_price:12,secret:'hidden'}]}}
  else if(x.pathname==='/api/2026-07/products'){assert.equal(x.searchParams.get('name'),'Fixture kit');body={data:[{id:'P1',name:'Fixture kit'}]}}
