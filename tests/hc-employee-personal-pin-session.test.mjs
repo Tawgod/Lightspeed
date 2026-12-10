@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHcEmployeePersonalPinSession} from '../services/security/hcEmployeePersonalPinSession.mjs';
+import {createHcEmployeePersonalPinSession} from './hcEmployeePersonalPinSession.mjs';
 
 const bound={employeeId:'7',webSessionId:'w'.repeat(32)};
 const context=(overrides={})=>({
@@ -48,6 +48,7 @@ test('status expires at ten minutes and logout clears the browser cookie',async(
  assert.equal(expired.status,401);assert.equal(JSON.parse(expired.body).status,'LOCKED');
  const logout=await x.gate.handle({...context(),path:'/HobbyCorner/private/employee/personal/logout',body:'{}',cookie:'__Secure-hc-personal='+token});
  assert.equal(logout.status,200);assert.match(logout.cookie,/Max-Age=0/);
+ assert.equal([...x.sessions.values()][0].revoked,true);
 });
 
 test('page session cannot be reused by another shared website session',async()=>{
