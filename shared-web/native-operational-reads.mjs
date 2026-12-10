@@ -24,12 +24,12 @@ function bindPoReader({labels=false,fetchBatches}={}){
  const ref=$(labels?'sourceRef':'receivingPoId'),load=$(labels?'loadSource':'receivingLoad'),status=$(labels?'loading':'receivingNotice'),rows=$(labels?'itemsBody':'receiptRows'),selector=$('hc-po-options'),list=$('hc-po-list'),next=$('hc-po-next'),mode=$('sourceMode');
  if(!ref||!load||!status||!rows||!selector||!list||!next)return;
  const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x),fmt=x=>x===null||x===undefined?'Unknown':String(x);
- let session=null,epoch=0,listEpoch=0,cursor=null,options=new Map();
+ let session=null,epoch=0,listEpoch=0,cursor=null,options=new Map(),printRows=[],printPort=null;
  const valid=r=>r?.status===200&&r.body?.version==='hc.alpha.read/1'&&r.body.readOnly===true;
- const reset=()=>{epoch++;rows.replaceChildren();status.textContent='No records loaded.'};
+ const reset=()=>{epoch++;printRows=[];rows.replaceChildren();if(labels)$('generateBtn').disabled=true;status.textContent='No records loaded.'};
  const update=()=>{const po=!labels||mode.value==='po';for(const el of [selector,list])el.disabled=!session||!po;next.disabled=!session||!po||!cursor;ref.disabled=!session;load.disabled=!session;};
  function clearList(){listEpoch++;options.clear();cursor=null;selector.replaceChildren(new Option('Select a purchase order',''));}
- function stop(){session=null;clearList();reset();ref.value='';status.textContent='Use the shared employee sign-in to retrieve protected store records. No separate label login.';update();}
+ function stop(){session=null;printPort=null;clearList();reset();ref.value='';status.textContent='Use the shared employee sign-in to retrieve protected store records. No separate label login.';update();}
  async function getList(append=false){
   if(!session||append&&!cursor||labels&&mode.value!=='po')return;
   const s=session,n=++listEpoch;if(!append){options.clear();cursor=null;selector.replaceChildren(new Option('Select a purchase order',''));}
@@ -49,7 +49,7 @@ function bindPoReader({labels=false,fetchBatches}={}){
    for(const value of [name,sku])tr.insertCell().textContent=value;
    // Review label quantities explicitly; received zero must not silently become ordered.
    const cell=tr.insertCell(),input=document.createElement('input');input.type='number';input.min='0';input.max='10000';input.step='1';input.setAttribute('aria-label','Label quantity for '+name);
-   input.value=l.received!==null&&l.received!==undefined&&Number.isSafeInteger(Number(l.received))?String(l.received):'';cell.append(input);const hint=document.createElement('div');hint.textContent='Ordered '+fmt(l.ordered)+' · Received '+fmt(l.received);cell.append(hint);
+   input.value=l.received!==null&&l.received!==undefined&&Number.isSafeInteger(Number(l.received))?String(l.received):'';cell.append(input);printRows.push({lineId:l.lineId??null,productId:l.productId,input});const hint=document.createElement('div');hint.textContent='Ordered '+fmt(l.ordered)+' · Received '+fmt(l.received);cell.append(hint);
    tr.insertCell().textContent='Not verified';tr.insertCell().textContent='Not retrieved';
    const action=tr.insertCell(),skip=document.createElement('button');skip.type='button';skip.textContent='Skip';skip.onclick=()=>{input.value='0'};action.append(skip);
    if(p?.retailIncludingTax!==undefined){const price=document.createElement('div');price.textContent='Retail $'+p.retailIncludingTax;tr.cells[1].append(price);}
@@ -75,14 +75,30 @@ function bindPoReader({labels=false,fetchBatches}={}){
    const byId=await fetchBatches({ids,get:path=>s.get(path),isCurrent:()=>session===s&&n===epoch,isValid:valid});
    if(!byId||session!==s||n!==epoch)return;
    for(const l of p.lines)addLine(l,byId.get(l.productId));
-   status.textContent='PO '+(p.number??p.name??p.poId)+' · '+p.lines.length+' lines · '+byId.size+' of '+ids.length+' unique item details retrieved. Quantities are source observations; no stock or allocation was changed.'+(labels?' PDF and special-order allocation remain unavailable.':' Delivery-level and allocation review remain unavailable.');
+   status.textContent='PO '+(p.number??p.name??p.poId)+' · '+p.lines.length+' lines · '+byId.size+' of '+ids.length+' unique item details retrieved. Quantities are source observations; no stock or allocation was changed.'+(labels?(printPort?' Review quantities; the print service verifies special-order allocations.':' PDF and special-order allocation remain unavailable.'):' Delivery-level and allocation review remain unavailable.');
   }catch(e){if(session===s&&n===epoch){rows.replaceChildren();status.textContent=e.message&&e.message.startsWith('Choose')?e.message:'Records unavailable. Confirm the PO or product ID and try again.'}}
-  finally{if(session===s&&n===epoch)update()}
+  finally{if(session===s&&n===epoch){update();if(labels)$('generateBtn').disabled=!printPort||!printRows.length}}
  }
  load.onclick=retrieve;ref.addEventListener('input',reset);ref.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();void retrieve()}});
  if(mode)mode.addEventListener('change',()=>{ref.value='';clearList();reset();update();ref.placeholder=mode.value==='po'?'Exact purchase order ID':'Comma-separated exact product IDs';if(mode.value==='po'&&session)void getList(false)});
  if(!labels)$('receivingClear')?.addEventListener('click',()=>{ref.value='';selector.value='';reset()});
- window.addEventListener('hc:tool-session-ready',e=>{if(e.detail.tool!=='receiving')return;session=e.detail;update();session.onSessionInvalidated(stop);if(!labels||mode.value==='po')void getList(false)});
+ if(labels){
+  $('generateBtn').onclick=async()=>{
+   if(!session||!printPort)return;const source=ref.value.trim(),current=session,n=epoch;
+   const row=Number($('startRow').value),col=Number($('startCol').value),template=$('templateSelect').value,text=$('customText').value;
+   if(!id(source)||mode.value!=='po'||$('startRow').value===''||$('startCol').value===''||!Number.isInteger(row)||row<1||row>10||!Number.isInteger(col)||col<1||col>3||template!=='Avery_5960'||typeof text!=='string'||text.length>256){status.textContent='Select a purchase order and valid sheet settings.';return}
+   let total=0;const selections=[];
+   for(const p of printRows){const raw=p.input.value,quantity=raw===''?NaN:Number(raw);if(!Number.isSafeInteger(quantity)||quantity<0||quantity>1000){status.textContent='Enter a whole label quantity from 0 to 1,000 for each line.';return}if(!quantity)continue;
+    if(!id(p.productId)||!id(p.lineId)){status.textContent='A selected line lacks a verified purchase order line ID. Review it before printing.';return}total+=quantity;if(total>1000){status.textContent='Choose no more than 1,000 labels.';return}selections.push({lineId:p.lineId,productId:p.productId,quantity});
+   }
+   if(!selections.length){status.textContent='Choose at least one label.';return}
+   const popup=window.open('about:blank','_blank');if(!popup){status.textContent='Allow pop-ups for this site to open the PDF.';return}popup.opener=null;$('generateBtn').disabled=true;status.textContent='Preparing verified labels…';
+   try{const pdf=await printPort.preparePdf({poId:source,selections,templateId:template,startRow:row,startCol:col,customText:text});if(session!==current||n!==epoch){popup.close();return}if(!(pdf instanceof Blob)||pdf.type!=='application/pdf'||pdf.size===0||pdf.size>50000000)throw Error();const url=URL.createObjectURL(pdf);popup.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),60000);status.textContent='PDF ready. Check the labels before printing.'}
+   catch{popup.close();if(session===current&&n===epoch)status.textContent='Labels unavailable. Confirm PO, product prices, and special-order allocations, then try again.'}
+   finally{if(session===current&&n===epoch)$('generateBtn').disabled=!printPort||!printRows.length}
+  };
+ }
+ window.addEventListener('hc:tool-session-ready',e=>{if(e.detail.tool!=='receiving')return;session=e.detail;printPort=labels&&typeof e.detail.labels?.preparePdf==='function'?e.detail.labels:null;update();session.onSessionInvalidated(stop);if(!labels||mode.value==='po')void getList(false)});
  stop();
 }
 function bindCountCatalog(){
