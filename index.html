@@ -84,6 +84,7 @@
           <div class="hc-panel-body hc-stack">
             <p class="hc-muted hc-small">Labels are generated as a PDF for review. Opening a PDF does not change Lightspeed records.</p>
             <button class="hc-button" type="button" id="generateBtn">Open PDF Labels</button>
+            <div id="printError" class="hc-alert hc-alert--error" role="alert" hidden></div>
           </div>
         </section>
       </div>
@@ -107,6 +108,24 @@
     }
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function showPrintError(message) {
+      const error = document.getElementById('printError');
+      error.textContent = message;
+      error.hidden = false;
+    }
+    function clearPrintError() {
+      const error = document.getElementById('printError');
+      error.textContent = '';
+      error.hidden = true;
+    }
+    function readWholeNumber(input, label, min, max) {
+      const value = input?.value;
+      const number = value === '' || value == null ? NaN : Number(value);
+      if (!Number.isSafeInteger(number) || number < min || number > max) {
+        throw new Error(`${label} must be a whole number from ${min} to ${max}.`);
+      }
+      return number;
     }
 
     // 1. Auto-load available templates into the dropdown
@@ -135,8 +154,7 @@
     
    // 2. Fetch PO Data
     if (!poId) {
-      loadingDiv.innerHTML = '<span style="color: red;">No PO ID provided in the URL.</span>';
-      loadingDiv.style.display = 'block';
+      showReadError('No purchase order was selected. Return to the purchase order and open labels again.');
     } else {
       loadingDiv.style.display = 'block';
 
@@ -190,56 +208,58 @@
 
     // 3. Handle PDF Generation
   generateBtn.onclick = async () => {
-      const startRow = parseInt(document.getElementById('startRow').value, 10) || 1;
-      const startCol = parseInt(document.getElementById('startCol').value, 10) || 1;
+      clearPrintError();
+      let startRow, startCol, itemsToPrint;
       const templateId = document.getElementById('templateSelect').value;
       const customText = document.getElementById('customText').value;
-
-      const itemsToPrint = poItems.map((item, index) => {
-        const qtyInput = document.getElementById(`qty-${index}`);
-        const soQtyInput = document.getElementById(`soQty-${index}`);
-        const custNameInput = document.getElementById(`custName-${index}`);
-        return {
-          ...item,
-          qty: parseInt(qtyInput ? qtyInput.value : item.qty, 10) || 0,
-          soQty: parseInt(soQtyInput ? soQtyInput.value : 0, 10) || 0,
-          customerName: custNameInput ? custNameInput.value : ''
-        };
-      }).filter(item => item.qty > 0);
-
-      if (itemsToPrint.length === 0) {
-        alert('Please select at least one item with a quantity greater than 0.');
+      try {
+        startRow = readWholeNumber(document.getElementById('startRow'), 'Start row', 1, 10);
+        startCol = readWholeNumber(document.getElementById('startCol'), 'Start column', 1, 3);
+        if (!templateId) throw new Error('Choose a label template before generating labels.');
+        if (customText.length > 200) throw new Error('Custom text must be 200 characters or fewer.');
+        let totalCount = 0;
+        itemsToPrint = poItems.map((item, index) => {
+          const qty = readWholeNumber(document.getElementById(`qty-${index}`), `Quantity for ${item.name || item.sku}`, 0, 1000);
+          const soQty = readWholeNumber(document.getElementById(`soQty-${index}`), `Special-order quantity for ${item.name || item.sku}`, 0, qty);
+          const customerName = document.getElementById(`custName-${index}`)?.value ?? '';
+          if (customerName.length > 256) throw new Error(`Customer name for ${item.name || item.sku} must be 256 characters or fewer.`);
+          if (soQty > 0 && !customerName.trim()) throw new Error(`Enter a customer name for the special-order labels for ${item.name || item.sku}.`);
+          totalCount += qty;
+          if (totalCount > 1000) throw new Error('A print request can contain at most 1,000 labels. Reduce the quantities and try again.');
+          return { ...item, qty, soQty, customerName };
+        }).filter(item => item.qty > 0);
+        if (itemsToPrint.length === 0) throw new Error('Set at least one item quantity above zero.');
+      } catch (error) {
+        showPrintError(error.message);
         return;
       }
 
       generateBtn.disabled = true;
       generateBtn.textContent = 'Generating PDF...';
+      const pdfWindow = window.open('about:blank', '_blank');
+      if (pdfWindow) pdfWindow.opener = null;
 
       try {
+        if (!pdfWindow) throw new Error('The browser blocked the PDF tab. Allow pop-ups for this site, then try again.');
         const res = await fetch('/api/labels/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ poId, startRow, startCol, templateId, customText, items: itemsToPrint })
         });
 
-        if (!res.ok) throw new Error('PDF Generation failed');
+        if (!res.ok) throw new Error('PDF generation failed. Check the label service and try again.');
 
         const blob = await res.blob();
         const pdfUrl = window.URL.createObjectURL(blob);
-        const pdfWindow = window.open(pdfUrl, '_blank', 'noopener');
-
-        if (!pdfWindow) {
-          alert('The PDF was generated, but the browser blocked the new tab. Please allow pop-ups for this site and try again.');
-          window.URL.revokeObjectURL(pdfUrl);
-          return;
-        }
+        pdfWindow.location.href = pdfUrl;
 
         // Keep the object URL alive long enough for the browser PDF viewer to load it.
         setTimeout(() => window.URL.revokeObjectURL(pdfUrl), 60000);
       } catch (err) {
-        alert(`Error: ${err.message}`);
+        if (pdfWindow && !pdfWindow.closed) pdfWindow.close();
+        showPrintError(err.message);
       } finally {
-        generateBtn.disabled = false;
+        generateBtn.disabled = poItems.length === 0;
         generateBtn.textContent = 'Open PDF Labels';
       }
     };
