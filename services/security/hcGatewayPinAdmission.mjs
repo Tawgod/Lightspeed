@@ -14,7 +14,8 @@ const cookieOk=(path,cookie)=>{
  if(path.startsWith(personalBase))return /^__Secure-hc-session=[A-Za-z0-9_-]{43}(; __Secure-hc-personal=[A-Za-z0-9_-]{43})?$/.test(cookie);
  return cookie===''||/^__Secure-hc-session=[A-Za-z0-9_-]{43}$/.test(cookie);
 };
-const headersOk=(method,path,body,cookie)=>Object.hasOwn(routes,path)&&routes[path]===method&&Buffer.isBuffer(body)&&body.length<=(path===personalBase+'unlock'?1024:512)&&(path.endsWith('/login')||path===personalBase+'unlock'?body.length>0:path.endsWith('/logout')?body.length<=2:body.length===0)&&cookieOk(path,cookie)&&(!path.startsWith(personalBase)||cookie.startsWith('__Secure-hc-session='));
+const bodyOk=(path,body)=>path===personalBase+'unlock'?body.length>0&&body.length<=1024:path===personalBase+'logout'?body.equals(Buffer.from('{}')):path.endsWith('/login')?body.length>0&&body.length<=512:body.length===0;
+const headersOk=(method,path,body,cookie)=>Object.hasOwn(routes,path)&&routes[path]===method&&Buffer.isBuffer(body)&&bodyOk(path,body)&&cookieOk(path,cookie)&&(!path.startsWith(personalBase)||cookie.startsWith('__Secure-hc-session='));
 // Bind body and cookie directly inside the MAC: never expose an unkeyed PIN digest.
 const mac=(key,proof,body,cookie)=>createHmac('sha256',key).update('hc.gateway.pin/1\n'+proof+'\n'+body.length+'\n').update(body).update('\n'+cookie).digest('hex');
 const scopeOk=e=>exact(e,['fingerprint','active','site','device','generation','notAfter'])&&hex(e.fingerprint)&&e.active===true&&[e.site,e.device,e.generation].every(atom)&&timeOk(e.notAfter);
