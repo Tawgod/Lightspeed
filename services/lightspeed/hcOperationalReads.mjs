@@ -55,7 +55,6 @@ export function createOperationalReads({transport}){
   const data=rows.map(p=>{
    const d={productId:p.id};copy(d,'name',p.name??p.variant_name);copy(d,'sku',p.sku);
    const price=decimal(p.price_including_tax);if(price!==null)d.retailIncludingTax=price;
-   const cost=decimal(p.supply_price);if(cost!==null)d.cost=cost;
    return d;
   });return {data,complete:data.length===ids.length};
  }
