@@ -4,7 +4,7 @@
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
-import {sharedFrameStart,sharedFrameEnd,sharedFrameStyle,sharedFrameScript,sharedHeaderScript,frameStyleHash,headerScriptHash,navScriptHash} from './shared-page-frame.mjs';
+import {moduleChildPaths,sharedFrameStart,sharedFrameEnd,sharedFrameStyle,sharedFrameScript,sharedHeaderScript,frameStyleHash,headerScriptHash,navScriptHash} from './shared-page-frame.mjs';
 import {createPublicMounts,publicPagePaths} from './public-mounts.mjs';
 import {routes,sharedPortalStylesheet} from './portal.mjs';
 import {intendedOrigin,intendedBase} from './route-directory.mjs';
@@ -21,15 +21,15 @@ export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime
  const pinEnabled=pinRuntime!==null||gatewaySession===true;
  const pageHead={...head,'Content-Security-Policy':head['Content-Security-Policy'].replace("style-src 'self'","style-src 'self' "+frameStyleHash)+"; script-src "+(pinEnabled?headerScriptHash:navScriptHash)+(pinEnabled?"; connect-src 'self'":"")};
  const canonical=p=>intendedOrigin+intendedBase+p;
- const groups=['Store tools','Orders & purchasing','Resources'];
+ const groups=['Store tools','Orders & purchasing','Administration','Resources'];
  // Deployed capabilities, not fabricated runtime health or a permission grant.
  // Keep status aligned with actual released backend features; a session event
  // independently updates the current user's tool access using the header check.
  const capabilities=Object.freeze({inventory:['count','Catalog API connected · Count workflow pending'],products:['products','Catalog API connected · Native edits pending'],scanner:['scanner','Exact lookup connected · Creation workflow pending'],orders:['orders','Customer creation connected · Order workflow pending'],labels:['','Label page available · Data connection pending']});
  const cards=ids=>ids.map(r=>{const cap=capabilities[r.id];return '<article class="card"><h2>'+esc(r.label)+'</h2>'+(mounts.has(r.path)?'<span class="status-pill">'+esc(cap?.[1]??(r.id==='downloads'?'Downloads available':'Workflow integration pending'))+'</span>'+(cap?.[0]?'<span class="status-pill" data-hc-dashboard-tool="'+cap[0]+'"></span>':'')+'<a href="'+url(r.path)+'">Open '+esc(r.label)+'</a>':'<span class="status-pill">Not available yet</span><button disabled type="button">Unavailable</button>')+'</article>'}).join('');
  const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"><style>'+sharedFrameStyle+'</style></head><body class="hc-framed">'+sharedFrameStart(active,{basePath,pinEnabled})+'<main><h1>'+title+'</h1>'+body+'</main>'+sharedFrameEnd+'<script>'+(pinEnabled?sharedHeaderScript:sharedFrameScript)+'</script></body></html>';
- const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g))+'</div></section>').join(''));
- const employee=page('/employee/','Employee Home','<p class="intro">Employee services and personal information.</p><div class="dashboard-links">'+cards(routes.filter(r=>r.group==='Employee'&&r.id!=='employee'))+'</div>');
+ const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g&&(g!=='Administration'||mounts.has(r.path))&&!moduleChildPaths.includes(r.path)))+'</div></section>').join(''));
+ const employee=page('/employee/','Employee Home','<section class="panel"><div class="panel-body"><h2>Personal employee access</h2><p>Locked. Your workstation sign-in does not unlock personal employee information.</p><p>Separate personal PIN verification is not connected yet.</p><button type="button" disabled>Unlock employee home</button></div></section>');
  const publicHandler=(req,res)=>{
   const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...pageHead,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body)};
   const path=req.url;

@@ -7,14 +7,14 @@ import {chromium} from 'playwright';
 const origin='https://timcorp-projects.com',base='/HobbyCorner',mounts=createPublicMounts();
 test('data-free exact mount, scoped CSP and navigation',()=>{
  for(const kind of ['schedule','pto']){
-  const path='/employee/'+kind+'/',m=mounts.get(path);assert.equal(m.type,'text/html');assert.match(m.body,new RegExp('data-hc-tool-session="'+kind+'"'));assert.match(m.body,new RegExp('href="'+base+path+'" aria-current="page"'));assert.ok(m.csp.includes(origin+base+path+'api/hc/v1/'));assert.match(m.csp,/frame-ancestors 'none'/);assert.doesNotMatch(m.body,/secret role|other private|pin_hash|x-timeclock-admin-secret/);
+  const path='/employee/'+kind+'/',m=mounts.get(path);assert.equal(m.type,'text/html');assert.match(m.body,new RegExp('data-hc-tool-session="'+kind+'"'));const nav=m.body.match(/<nav class="hc-global-sidebar"[\s\S]*?<\/nav>/)?.[0];assert.ok(nav);assert.match(nav,/href="\/HobbyCorner\/employee\/" aria-current="page"/);assert.doesNotMatch(nav,/employee\/(?:schedule|pto|pay-history)/);assert.ok(m.csp.includes(origin+base+path+'api/hc/v1/'));assert.match(m.csp,/frame-ancestors 'none'/);assert.doesNotMatch(m.body,/secret role|other private|pin_hash|x-timeclock-admin-secret/);
   for(const x of m.body.matchAll(/<(script|style)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi))if(x[2])assert.ok(m.csp.includes("'sha256-"+createHash('sha256').update(x[2]).digest('base64')+"'"));
  }
 });
 test('native HTTP and desktop/mobile Chromium privacy and shared session',async t=>{
  const server=createCommissioningDashboard({gatewaySession:true});await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));const local='http://127.0.0.1:'+server.address().port;let browser;
  try{
-  const home=await(await fetch(local+base+'/employee/')).text();for(const kind of ['schedule','pto']){const path=base+'/employee/'+kind+'/';assert.ok(home.includes('href="'+path+'"'));assert.equal((await fetch(local+path)).status,200);assert.equal((await fetch(local+path.slice(0,-1),{redirect:'manual'})).status,308);assert.equal((await fetch(local+path+'api/hc/v1/self')).status,503)}
+  const home=await(await fetch(local+base+'/employee/')).text();for(const kind of ['schedule','pto']){const path=base+'/employee/'+kind+'/';assert.doesNotMatch(home,new RegExp('href="'+path.replaceAll('/','\\/')+'"'));assert.equal((await fetch(local+path)).status,200);assert.equal((await fetch(local+path.slice(0,-1),{redirect:'manual'})).status,308);assert.equal((await fetch(local+path+'api/hc/v1/self')).status,503)}
   browser=await chromium.launch({headless:true});
   for(const viewport of [{width:1280,height:800},{width:390,height:844}])await t.test('Chromium '+viewport.width,async()=>{
    const c=await browser.newContext({viewport});const p=await c.newPage();let signed=false,allowed=true,reads=0,errors=[];p.on('pageerror',e=>errors.push(String(e)));
