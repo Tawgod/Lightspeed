@@ -21,6 +21,6 @@ test('all exact reviewed mounts build and native scripts parse without adding se
   for(const m of body.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);
  }
  assert.match(pm.body,/function pmMutationIntent/);assert.match(pm.body,/Review & create in Lightspeed/);assert.match(pm.body,/mutate:session.mutate/);
- assert.match(orders.body,/hc-order-new-product/);assert.match(orders.body,/function connectOrdersSelection/);assert.match(orders.body,/Order save is not yet connected/);
+ assert.match(orders.body,/hc-order-new-product/);assert.match(orders.body,/function connectOrdersSelection/);assert.match(orders.body,/Order (?:records and order saving are|saving is) not yet connected/i);
  assert.match(orders.body,/hc:customer-created/);assert.match(orders.body,/hc:product-created/);
 });
