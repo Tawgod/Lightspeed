@@ -22,3 +22,10 @@ test('existing unresolved request blocks a new stage',async()=>{
  mountCompactOrderSave({root,getDraft:draft,clearDraft:()=>{},newRequestId:()=> 'request-0001',subscribeInvalidation:()=>()=>{},assertNoUnresolved:async()=>false,dispatch:async()=>{calls++}});
  const [review,,status]=save.nodes;review.onclick();await tick();assert.equal(calls,0);assert.match(status.textContent,/previous order/);
 });
+test('a saved order whose draft cannot be cleared blocks a duplicate',async()=>{
+ const save=new Element(),root={ownerDocument:{createElement:()=>new Element()},querySelector:()=>save};let calls=0;
+ mountCompactOrderSave({root,getDraft:draft,clearDraft:()=>{throw Error('clear failed')},newRequestId:()=> 'request-0001',subscribeInvalidation:()=>()=>{},assertNoUnresolved:async()=>true,dispatch:async x=>{calls++;return x.mode==='stage'?{state:'staged',requestId:x.input.requestId,operation:'orderCreate',digest:'a'.repeat(64),summary:'2 items'}:{state:'verified',retryAllowed:false,result:{id:'42'}}}});
+ const [review,,status]=save.nodes;review.onclick();await tick();save.onclick();await tick();
+ assert.equal(review.disabled,true);assert.match(status.textContent,/saved.*draft could not be cleared/i);
+ review.onclick();await tick();assert.equal(calls,2);
+});
