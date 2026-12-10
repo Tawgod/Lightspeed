@@ -1,0 +1,47 @@
+name: HC launch Owner role control regression
+on:
+  push:
+    branches: [feature/hc-launch-owner-role-control-20261210]
+  pull_request:
+    branches: [feature/hc-operational-data-secure-20261210]
+permissions:
+  contents: read
+jobs:
+  pg18:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_owner_stage_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hc_test -d hc_owner_stage_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_PIN_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_owner_stage_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: node --test tests/hc-launch-owner-role-control-pg18.test.mjs
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          persist-credentials: false
+      - run: node --check services/security/hcLaunchOwnerRoleControl.mjs
+      - run: node --check services/security/hcEmployeePersonalPinSession.mjs
+      - run: node --check services/security/hcTimeclockPinVerifier.mjs
+      - run: node --test tests/hc-launch-role-policy.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-launch-owner-browser.test.mjs tests/hc-employee-personal-pin-session.test.mjs tests/hc-gateway-pin-admission.test.mjs tests/hc-gateway-pin-handler.test.mjs tests/hc-employee-personal-pin-store.test.mjs tests/hc-timeclock-pin-verifier.test.mjs
