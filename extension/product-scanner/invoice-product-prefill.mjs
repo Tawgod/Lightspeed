@@ -6,6 +6,8 @@ const literal=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&x.trim().leng
 const money=x=>typeof x==='string'&&/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/.test(x);
 const fields=Object.freeze(['name','sku','supplierSku','upc','ean','isbn','custom','description','unitCost','msrp','mapPrice','retail','brand','category','sourceUrl','imageUrl','weight','weightUnit','length','width','height','dimensionsUnit']);
 const prices=new Set(['unitCost','msrp','mapPrice','retail']);
+// Compare decimal values exactly without floating point, while retaining source text.
+const decimalKey=value=>{const [whole,fraction='']=value.split('.');return whole+'.'+fraction.replace(/0+$/,'')};
 const codes=new Set(['sku','supplierSku','upc','ean','isbn','custom']);
 const exactText=(x,n)=>literal(x,n)&&x.trim()===x&&!/[\r\n\t]/.test(x);
 const valid=(field,value)=>prices.has(field)?money(value):codes.has(field)?exactText(value,256):literal(value,field==='description'?8192:2048);
@@ -32,7 +34,7 @@ export function buildInvoiceProductPrefill({draft,line,invoiceValues,additionalS
  // The reviewed purchasing line is authoritative for the invoice cost, not
  // supplier/catalog cost or freight-adjusted landed cost.
  add('unitCost',line.unitCost,'INVOICE',line.evidenceId);
- if(invoiceValues.unitCost!=null&&invoiceValues.unitCost!==''&&invoiceValues.unitCost!==line.unitCost)warnings.push({code:'SOURCE_COST_DIFFERS_FROM_REVIEWED_LINE',field:'unitCost'});
+ if(invoiceValues.unitCost!=null&&invoiceValues.unitCost!==''&&(!money(invoiceValues.unitCost)||decimalKey(invoiceValues.unitCost)!==decimalKey(line.unitCost)))warnings.push({code:'SOURCE_COST_DIFFERS_FROM_REVIEWED_LINE',field:'unitCost'});
  for(const e of supplierEvidence){
   if(!e||e.supplierId!==draft.supplierId||e.lineId!==line.lineId||!id(e.evidenceId)||!e.values||Object.getPrototypeOf(e.values)!==Object.prototype)throw Error('SUPPLIER_EVIDENCE_SCOPE');
   for(const field of fields)if(field!=='unitCost'&&field!=='retail')add(field,e.values[field],'SUPPLIER',e.evidenceId);
@@ -56,7 +58,7 @@ export function buildInvoiceProductPrefill({draft,line,invoiceValues,additionalS
  const suggestions={};
  for(const field of fields){
   const values=options[field]??[];
-  const distinct=[...new Set(values.map(x=>x.value))];
+  const distinct=[...new Set(values.map(x=>prices.has(field)?decimalKey(x.value):x.value))];
   const current=values.find(x=>x.source==='CATALOG')??null;
   const proposed=values.find(x=>x.source==='INVOICE')??values.find(x=>x.source==='SUPPLIER')??values.find(x=>x.source==='DESCRIPTION_SUGGESTION')??values.find(x=>x.source==='PRICING_RULE')??current;
   // For current retail prefer the selected catalog price, never MSRP/MAP.

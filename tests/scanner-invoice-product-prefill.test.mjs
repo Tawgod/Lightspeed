@@ -25,3 +25,11 @@ test('additional field scope, duplicate occurrences and bounds fail closed',()=>
  assert.throws(()=>build({...args,line:{...line,sourceRow:3},additionalSourceFields:[f]}),/ADDITIONAL_SOURCE_SCOPE/);
  assert.throws(()=>build({...args,additionalSourceFields:Array(129).fill(f)}),/INVALID_ADDITIONAL_SOURCE_FIELDS/);
 });
+
+test('equivalent monetary decimals do not produce false conflicts; literal evidence stays intact',()=>{
+ const r=build({...args,invoiceValues:{...args.invoiceValues,unitCost:'3.250000',retail:'5.00'},catalog:{productId:'P1',variantId:null,revision:'C',evidenceId:'CE',values:{unitCost:'3.250',retail:'5'}}});
+ assert.equal(r.suggestions.unitCost.conflict,false);
+ assert.equal(r.suggestions.retail.conflict,false);
+ assert.equal(r.suggestions.retail.candidates.find(c=>c.source==='INVOICE').value,'5.00');
+ assert.ok(!r.warnings.some(w=>w.code==='SOURCE_COST_DIFFERS_FROM_REVIEWED_LINE'));
+});
