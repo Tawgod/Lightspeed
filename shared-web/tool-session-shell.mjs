@@ -34,7 +34,7 @@ export const sharedToolSessionHash=hash(sharedToolSessionScript);
 export const sharedToolUiStyle=sharedFrameStyle;
 export const sharedToolUiStyleHash=hash(sharedToolUiStyle);
 const sessionConnect="https://timcorp-projects.com/HobbyCorner/private/session";
-const alphaTools=new Set(['products','scanner','count']);
+const alphaTools=new Set(['products','scanner','count','schedule','pto']);
 const writeTools=new Set(['products','scanner','orders']);
 const alphaConnect=tool=>'https://timcorp-projects.com/HobbyCorner'+sharedToolPaths[tool]+'/api/hc/v1/';
 const tools=new Map(Object.entries(sharedToolPaths).map(([id,p])=>[p+'/',id]));

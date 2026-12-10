@@ -7,6 +7,8 @@ import {connectNativeWorkflow,scannerProductIntent} from './native-tool-connecti
 import {decorateSharedToolShell} from './tool-session-shell.mjs';
 const assets=new URL('./public-mount-assets/',import.meta.url);
 const pins={
+ 'employee-schedule.html':'998e77c7ce97b2c05db16dd5e96ea7118cab095d',
+ 'employee-pto.html':'3ece456e92118baf4fe4b6954c6158a387b6cda1',
  'downloads.html':'8dcb05e52e57c28c28c6029c6286eb3f4445a32d',
  'products.html':'d8f0e8878891cda7b5fad8833e35c0a5a2063e4e',
  'inventory.html':'dd4c01c224b068784ebfd50cb3b106a84ed7ce62',
@@ -26,6 +28,7 @@ const pins={
  'split/shell.css':'f54a1c144c23c4c20ab419713cbe08a61e0838ac'
 };
 const pageFiles={
+ '/employee/schedule/':'employee-schedule.html','/employee/pto/':'employee-pto.html',
  '/tools/product-manager/':'products.html','/tools/inventory-counting/':'inventory.html','/tools/product-scanner/':'scanner.html',
  '/tools/labels/':'labels.html','/admin/settings/':'settings.html','/tools/special-orders/':'orders.html',
  '/tools/preorders/':'preorders.html','/tools/gw-preorders/':'gw-preorders.html','/tools/receiving/':'receiving.html',
