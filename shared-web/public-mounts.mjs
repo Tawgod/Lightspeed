@@ -6,7 +6,7 @@ import {connectNativeWorkflow} from './native-tool-connections.mjs';
 import {decorateSharedToolShell} from './tool-session-shell.mjs';
 const assets=new URL('./public-mount-assets/',import.meta.url);
 const pins={
- 'payroll.html':'e16854c1e94765ccc364fc91670d26fb704f4baf',
+ 'payroll.html':'992bdf812209b56c5ae6b63158e21f3c4f84dba8',
  'downloads.html':'8dcb05e52e57c28c28c6029c6286eb3f4445a32d',
  'products.html':'d8f0e8878891cda7b5fad8833e35c0a5a2063e4e',
  'inventory.html':'dd4c01c224b068784ebfd50cb3b106a84ed7ce62',
