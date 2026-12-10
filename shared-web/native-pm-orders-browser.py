@@ -25,10 +25,19 @@ def dispatch(route):
     path=u.path
     if path=="/HobbyCorner/private/session":
         now=int(time.time()*1000)
-        return route.fulfill(status=200,json={"status":"AUTHENTICATED","session":{"employeeId":"42","tools":["products","orders","scanner"],"idleUntil":now+600000,"expiresAt":now+900000}})
+        return route.fulfill(status=200,json={"status":"AUTHENTICATED","session":{"employeeId":"42","tools":["products","orders","scanner","count","receiving"],"idleUntil":now+600000,"expiresAt":now+900000}})
     if "/api/hc/v1/" in path:
         api=path.split("/api/hc/v1/")[1]
-        if api=="catalog/lookup":
+        if api=="purchase-orders":
+            return route.fulfill(status=200,json=envelope({"items":[{"poId":"PO1","number":"123","supplierName":"Fixture supplier","date":"2026-12-10","status":"OPEN"}],"next":None},True))
+        if api=="purchase-orders/PO1":
+            return route.fulfill(status=200,json=envelope({"poId":"PO1","number":"123","lines":[{"lineId":"L1","productId":pid,"ordered":"4","received":"0"},{"lineId":"L2","productId":pid,"ordered":"2","received":None}]}))
+        if api=="catalog/items":
+            assert parse_qs(u.query)["ids"]==[pid]
+            return route.fulfill(status=200,json=envelope([{"productId":pid,"name":"Fixture product","sku":"0007","retailIncludingTax":"0"}],True))
+        if api=="inventory/"+pid:
+            return route.fulfill(status=200,json=envelope([{"outletId":"FixtureOutlet","onHand":"0"}]))
+        if api in ("catalog/lookup","catalog/search"):
             return route.fulfill(status=200,json=envelope({"status":"CANDIDATES","complete":False,"candidates":[member(d)]}))
         if api=="catalog/selection":
             q=parse_qs(u.query,keep_blank_values=True)
@@ -128,6 +137,33 @@ with sync_playwright() as p:
     form.get_by_role("button",name="Review and create in Lightspeed").click()
     expect(page.locator("#selectedProduct")).to_contain_text(created)
     expect(page.locator("#alphaSaveOrder")).to_be_disabled()
+    assert len(calls)==3
+    page.on("console",lambda m: print("BROWSER",m.type,m.text) if m.type=="error" else None)
+    page.goto(base+"/HobbyCorner/tools/labels/")
+    try:
+        expect(page.locator("#hc-po-options")).to_contain_text("123")
+    except Exception:
+        print("LABEL_DIAGNOSTIC",errors,page.locator("[data-hc-tool-session]").all_text_contents(),page.locator("#loading").all_text_contents(),page.locator("#employee-pin-message").all_text_contents())
+        raise
+    page.locator("#hc-po-options").select_option("PO1")
+    expect(page.locator("#loading")).to_contain_text("2 lines")
+    expect(page.locator("#itemsBody tr")).to_have_count(2)
+    expect(page.locator("#itemsBody tr").first).to_contain_text("Fixture product")
+    expect(page.locator("#itemsBody tr").first.locator("input")).to_have_value("0")
+    expect(page.locator("#itemsBody tr").nth(1).locator("input")).to_have_value("")
+    expect(page.locator("#generateBtn")).to_be_disabled()
+    page.goto(base+"/HobbyCorner/tools/receiving/")
+    expect(page.locator("#hc-po-options")).to_contain_text("123")
+    page.locator("#hc-po-options").select_option("PO1")
+    expect(page.locator("#receiptRows")).to_contain_text("Fixture product")
+    expect(page.locator("#receiptRows tr")).to_have_count(2)
+    page.goto(base+"/HobbyCorner/tools/inventory-counting/")
+    expect(page.locator("#hc-count-name")).to_be_enabled()
+    page.locator("#name").fill("Fixture")
+    page.locator("#hc-count-name").click()
+    page.locator("#matches").get_by_role("button",name="Review stock").click()
+    expect(page.locator("#scan-status")).to_contain_text("FixtureOutlet: 0")
+    expect(page.locator("#count")).to_be_disabled()
     assert len(calls)==3
     assert not errors,errors
     ctx.close()

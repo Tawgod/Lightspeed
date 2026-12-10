@@ -2,20 +2,23 @@
 // no protected-denial fallback, arbitrary file serving, archives or data.
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {connectOperationalReadPage} from './native-operational-reads.mjs';
 import {patchProductManagerWrites} from './native-pm-writes.mjs';
 import {connectNativeWorkflow,scannerProductIntent} from './native-tool-connections.mjs';
 import {decorateSharedToolShell} from './tool-session-shell.mjs';
+import {decorateSecuritySettingsShell} from './security-settings-shell.mjs';
 const assets=new URL('./public-mount-assets/',import.meta.url);
 const pins={
  'employee-schedule.html':'998e77c7ce97b2c05db16dd5e96ea7118cab095d',
  'employee-pto.html':'3ece456e92118baf4fe4b6954c6158a387b6cda1',
+ 'payroll.html':'992bdf812209b56c5ae6b63158e21f3c4f84dba8',
  'downloads.html':'8dcb05e52e57c28c28c6029c6286eb3f4445a32d',
  'products.html':'d8f0e8878891cda7b5fad8833e35c0a5a2063e4e',
  'inventory.html':'dd4c01c224b068784ebfd50cb3b106a84ed7ce62',
  'scanner.html':'bc8d2a13e2084a7c1f0e8be58c2757ed9f9c5997',
  'labels.html':'388a443dc7f58632637d983b8f07031ff7c5d9fb',
- 'settings.html':'a925b982e99360e77a4b0af5aac3d730a2db4337',
- 'orders.html':'c127d0b673161c6b6ed707c4ceba3c1f6b948b11',
+ 'settings.html':'6524dc7c011938e8003832d831a926642d0ba827',
+ 'orders.html':'20798883ddd9d2afbb8acb58d4bd0c0ba37a77f4',
  'preorders.html':'6aaac23aa61343b1358c8b28e1ddf2506d450d0a',
  'gw-preorders.html':'77732a7cd24b08415c78c5d88e81ffd966bea161',
  'receiving.html':'d38d418dddada361794e019c15e965986fda8db7',
@@ -30,7 +33,7 @@ const pins={
 const pageFiles={
  '/employee/schedule/':'employee-schedule.html','/employee/pto/':'employee-pto.html',
  '/tools/product-manager/':'products.html','/tools/inventory-counting/':'inventory.html','/tools/product-scanner/':'scanner.html',
- '/tools/labels/':'labels.html','/admin/settings/':'settings.html','/tools/special-orders/':'orders.html',
+ '/tools/labels/':'labels.html','/admin/payroll/':'payroll.html','/admin/settings/':'settings.html','/tools/special-orders/':'orders.html',
  '/tools/preorders/':'preorders.html','/tools/gw-preorders/':'gw-preorders.html','/tools/receiving/':'receiving.html',
  '/tools/rewards/':'rewards/shell.html'
 };
@@ -68,10 +71,10 @@ export function createPublicMounts(){
   return [file,b.toString('utf8')];
  }));
  const result=new Map();
- const add=(path,body,type,csp)=>{if(type==='text/html'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp}result.set(path,Object.freeze({body,type,csp}))};
+ const add=(path,body,type,csp)=>{if(type==='text/html'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp;if(path==='/admin/settings/'){const admin=decorateSecuritySettingsShell(body,csp);body=admin.html;csp=admin.csp}}result.set(path,Object.freeze({body,type,csp}))};
  const page=(path,title,body,extra='')=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://timcorp-projects.com/HobbyCorner'+path+'"><title>'+title+' | Hobby Corner</title><link rel="stylesheet" href="/HobbyCorner/portal-assets/portal.css">'+extra+'</head><body><main><h1>'+title+'</h1>'+body+'</main></body></html>';
  for(const [path,file] of Object.entries(pageFiles)){
-  let html=file==='products.html'?connectProductManager(data[file]):connectNativeWorkflow(file,data[file]);const scripts=hashes(html,'script'),styles=hashes(html,'style');
+  let html=file==='products.html'?connectProductManager(data[file]):connectOperationalReadPage(file,connectNativeWorkflow(file,data[file]));const scripts=hashes(html,'script'),styles=hashes(html,'style');
   if(file==='scanner.html')html=html.replace("script-src 'none'; style-src","script-src "+scripts.join(' ')+"; style-src");
   // Standalone owner workflow content is retained; shared frame supplies global navigation.
   const sameOrigin=file==='rewards/shell.html';

@@ -1,25 +1,27 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';import {createCommissioningDashboard} from './commissioning-dashboard.mjs';import {createPublicMounts,publicPagePaths} from './public-mounts.mjs';import {mountedFramePaths,sharedFrameStyle,sharedFrameScript,sharedHeaderScript,frameHash} from './shared-page-frame.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';import {createCommissioningDashboard} from './commissioning-dashboard.mjs';import {createPublicMounts,publicPagePaths} from './public-mounts.mjs';import {moduleChildPaths,mountedFramePaths,sharedFrameStyle,sharedFrameScript,sharedHeaderScript,frameHash} from './shared-page-frame.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 test('all mounted pages have one identical global sidebar, one header, one PIN location, and exact CSP',async t=>{
  const server=createCommissioningDashboard({pinRuntime:{handle:async()=>false,close:()=>{}}});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
- const base='http://127.0.0.1:'+server.address().port+'/HobbyCorner',mounts=createPublicMounts();assert.equal(mounts.size,18);assert.deepEqual([...mountedFramePaths].sort(),['/','/employee/',...publicPagePaths].sort());
+ const base='http://127.0.0.1:'+server.address().port+'/HobbyCorner',mounts=createPublicMounts();assert.equal(mounts.size,21);assert.deepEqual([...mountedFramePaths].sort(),['/','/employee/',...publicPagePaths].sort());
  let hrefs=null;
  const rows=[];
  for(const path of mountedFramePaths){
   const r=await fetch(base+path);assert.equal(r.status,200,path);const html=await r.text(),csp=r.headers.get('content-security-policy');
   assert.equal((html.match(/data-hc-shared-ui="2"/g)||[]).length,1,path);assert.equal((html.match(/id="hc-shared-sidebar"/g)||[]).length,1,path);
   const nav=html.match(/<nav class="hc-global-sidebar"[\s\S]*?<\/nav>/)?.[0];assert.ok(nav,path);
-  const links=[...nav.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);assert.equal(links.length,14,path);if(hrefs===null)hrefs=links;assert.deepEqual(links,hrefs,path);assert.equal((nav.match(/aria-current="page"/g)||[]).length,1,path);assert.ok(nav.includes('href="/HobbyCorner'+path+'" aria-current="page"'));
+  const links=[...nav.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);assert.equal(links.length,12,path);assert.equal(links.at(-1),'/HobbyCorner/employee/',path);for(const child of moduleChildPaths)assert.ok(!links.includes('/HobbyCorner'+child),path);for(const personal of ['/employee/schedule/','/employee/pto/','/employee/pay-history/'])assert.ok(!links.includes('/HobbyCorner'+personal),path);if(hrefs===null)hrefs=links;assert.deepEqual(links,hrefs,path);assert.equal((nav.match(/aria-current="page"/g)||[]).length,1,path);const active=moduleChildPaths.includes(path)?'/tools/special-orders/':['/employee/schedule/','/employee/pto/','/employee/pay-history/'].includes(path)?'/employee/':path;assert.ok(nav.includes('href="/HobbyCorner'+active+'" aria-current="page"'));
   const header=html.match(/<header class="hc-global-header"[\s\S]*?<\/header>/)?.[0];assert.ok(header.includes('id="employee-pin-form"'),path);assert.ok(header.includes('id="employee-signout"'),path);assert.equal((html.match(/id="employee-pin-form"/g)||[]).length,1,path);
   assert.equal(r.headers.get('set-cookie'),null);assert.doesNotMatch(csp,/unsafe-inline|unsafe-eval/);
   for(const tag of ['script','style'])for(const m of html.matchAll(new RegExp('<'+tag+'(?:\\s[^>]*)?>([\\s\\S]*?)</'+tag+'>','gi'))){if(m[1]&&!/^<script\b[^>]*\bsrc=/i.test(m[0]))assert.ok(csp.includes(frameHash(m[1])),path+' '+tag)}
   assert.doesNotMatch(html,/data-hc-alpha-(?:catalog|write)|Live Lightspeed changes — Alpha 2/);
   assert.match(header,/id="hc-connection-state"/);assert.match(nav,/>Admin<\/a>/);
-  if(path==='/tools/special-orders/')assert.match(html,/id="hc-new-customer"/);
-  if(path==='/tools/product-scanner/')assert.match(html,/Catalog connected · Exact identifier lookup/);
-  if(path==='/'){assert.doesNotMatch(html,/<h2>Administration<\/h2>|<h2>Operational status<\/h2>|connections pending/);assert.match(html,/Catalog API connected · Native edits pending/);}
+  if(path==='/tools/special-orders/'){assert.match(html,/id="hc-new-customer"/);for(const child of moduleChildPaths)assert.ok(html.includes('/HobbyCorner'+child),child);}
+  if(path==='/employee/'){assert.match(html,/Enter your Timeclock PIN to open your employee page/);assert.match(html,/<button type="submit" disabled>Unlock employee home/);assert.doesNotMatch(html,/href="\/HobbyCorner\/(?:employee\/(?:schedule|pto|pay-history)|timeclock)\//);}
+  if(path==='/')for(const child of moduleChildPaths)assert.ok(!html.includes('href="/HobbyCorner'+child+'"'),child);
+  if(path==='/tools/product-scanner/')assert.match(html,/Catalog connected · Identifier or product name/);
+  if(path==='/'){assert.match(html,/<h2>Administration<\/h2>/);assert.match(html,/href="\/HobbyCorner\/admin\/payroll\/"/);assert.doesNotMatch(html,/<h2>Operational status<\/h2>|connections pending/);assert.match(html,/Catalog API connected · Native edits pending/);}
   if(path==='/admin/settings/')assert.match(html,/Employee sign-in does not grant Owner access/);
-  if(path==='/tools/labels/')assert.match(html,/PIN is optional/);
+  if(path==='/tools/labels/')assert.match(html,/No separate label login/);
   if(path==='/downloads/')assert.match(html,/No releases available/);
   if(path==='/'||path==='/employee/')rows.push({path:'/HobbyCorner'+path,csp});
  }

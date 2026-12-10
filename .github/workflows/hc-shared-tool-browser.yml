@@ -1,7 +1,7 @@
 name: HC reusable shared tool browser client
 on:
   push:
-    branches: [feature/hc-shared-tool-session-20261207, feature/hc-shared-tool-ui-live-20261209, feature/hc-alpha2-catalog-web-20261209, feature/hc-alpha2-write-unified-frame-20261209, fix/hc-dashboard-workflow-cleanup-20261209, feature/hc-live-native-scanner-create-20261209, feature/hc-live-native-pm-orders-20261209]
+    branches: [feature/hc-shared-tool-session-20261207, feature/hc-shared-tool-ui-live-20261209, feature/hc-alpha2-catalog-web-20261209, feature/hc-alpha2-write-unified-frame-20261209, fix/hc-dashboard-workflow-cleanup-20261209, feature/hc-live-native-scanner-create-20261209, feature/hc-live-native-pm-orders-20261209, feature/hc-operational-data-web-20261210]
     paths:
       - 'shared-web/**'
       - 'tests/hc-shared-tool-shell.test.mjs'
@@ -20,12 +20,12 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: node --test shared-web/tool-session-client.test.mjs shared-web/shared-page-frame.test.mjs
-      - run: node --test shared-web/native-tool-connections.test.mjs
-        if: github.ref_name == 'feature/hc-live-native-scanner-create-20261209' || github.ref_name == 'feature/hc-live-native-pm-orders-20261209'
+      - run: node --test shared-web/native-tool-connections.test.mjs shared-web/orders-name-search.test.mjs
+        if: github.ref_name == 'feature/hc-live-native-scanner-create-20261209' || github.ref_name == 'feature/hc-live-native-pm-orders-20261209' || github.ref_name == 'feature/hc-operational-data-web-20261210'
       - run: node --test shared-web/native-pm-writes.test.mjs
-        if: github.ref_name == 'feature/hc-live-native-pm-orders-20261209'
+        if: github.ref_name == 'feature/hc-live-native-pm-orders-20261209' || github.ref_name == 'feature/hc-operational-data-web-20261210'
       - name: Native browser workflow fixtures
-        if: github.ref_name == 'feature/hc-live-native-pm-orders-20261209'
+        if: github.ref_name == 'feature/hc-live-native-pm-orders-20261209' || github.ref_name == 'feature/hc-operational-data-web-20261210'
         run: |
           python3 -m venv /tmp/hc-native-browser
           /tmp/hc-native-browser/bin/pip install playwright==1.51.0

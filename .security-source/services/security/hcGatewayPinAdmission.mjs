@@ -2,13 +2,20 @@
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {Readable} from 'node:stream';
 const origin='https://timcorp-projects.com',host='timcorp-projects.com';
-const routes=Object.freeze({'/HobbyCorner/private/session/login':'POST','/HobbyCorner/private/session':'GET','/HobbyCorner/private/session/logout':'POST'});
+const routes=Object.freeze({'/HobbyCorner/private/session/login':'POST','/HobbyCorner/private/session':'GET','/HobbyCorner/private/session/logout':'POST','/HobbyCorner/private/employee/personal/unlock':'POST','/HobbyCorner/private/employee/personal/session':'GET','/HobbyCorner/private/employee/personal/logout':'POST'});
+const personalBase='/HobbyCorner/private/employee/personal/';
 const atom=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const exact=(x,ks)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const timeOk=x=>Number.isSafeInteger(x)&&x>=0;
 const keyOk=k=>Buffer.isBuffer(k)&&k.length===32;
-const headersOk=(method,path,body,cookie)=>Object.hasOwn(routes,path)&&routes[path]===method&&Buffer.isBuffer(body)&&body.length<=512&&(path.endsWith('/login')?body.length>0:body.length===0)&&typeof cookie==='string'&&(cookie===''||/^__Secure-hc-session=[A-Za-z0-9_-]{43}$/.test(cookie));
+const cookieOk=(path,cookie)=>{
+ if(typeof cookie!=='string'||cookie.length>256)return false;
+ if(path.startsWith(personalBase))return /^__Secure-hc-session=[A-Za-z0-9_-]{43}(; __Secure-hc-personal=[A-Za-z0-9_-]{43})?$/.test(cookie);
+ return cookie===''||/^__Secure-hc-session=[A-Za-z0-9_-]{43}$/.test(cookie);
+};
+const bodyOk=(path,body)=>path===personalBase+'unlock'?body.length>0&&body.length<=1024:path===personalBase+'logout'?body.equals(Buffer.from('{}')):path.endsWith('/login')?body.length>0&&body.length<=512:body.length===0;
+const headersOk=(method,path,body,cookie)=>Object.hasOwn(routes,path)&&routes[path]===method&&Buffer.isBuffer(body)&&bodyOk(path,body)&&cookieOk(path,cookie)&&(!path.startsWith(personalBase)||cookie.startsWith('__Secure-hc-session='));
 // Bind body and cookie directly inside the MAC: never expose an unkeyed PIN digest.
 const mac=(key,proof,body,cookie)=>createHmac('sha256',key).update('hc.gateway.pin/1\n'+proof+'\n'+body.length+'\n').update(body).update('\n'+cookie).digest('hex');
 const scopeOk=e=>exact(e,['fingerprint','active','site','device','generation','notAfter'])&&hex(e.fingerprint)&&e.active===true&&[e.site,e.device,e.generation].every(atom)&&timeOk(e.notAfter);
