@@ -1,4 +1,4 @@
-# PO label print host interface
+# Label print host interface
 
 The existing shared `receiving` session may expose `detail.labels.preparePdf`
 only after the host has connected and authorized the existing label renderer
@@ -19,7 +19,12 @@ quantities and unapproved template values. Use the existing renderer and
 template, and enforce bounds server-side. Never default unknown price or
 allocation to zero, infer receipt, change stock or send notifications.
 
-This PO-only consumer does not connect the selected-product printing workflow.
-The host must add it through the same verified renderer and current catalog
-evidence before treating the entire label tool as complete. Both workflows
-require browser, real-data and physical printer acceptance.
+For selected products, `prepareProductsPdf({selections,templateId,startRow,
+startCol,customText})` returns a nonempty PDF Blob. Each selection is exactly
+`{productId,quantity}`. It is independently optional; the corresponding
+button remains disabled if this function is absent, even if PO printing exists.
+The server must independently verify each exact active product identity, SKU,
+current retail price, permissions, uniqueness and bounded quantities using the
+same renderer. Reject missing or ambiguous evidence. Never trust a browser
+price, infer a special-order allocation or create one. Both workflows require
+browser, real-data and physical printer acceptance.
