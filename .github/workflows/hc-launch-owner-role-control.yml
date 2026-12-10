@@ -42,4 +42,6 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: node --check services/security/hcLaunchOwnerRoleControl.mjs
-      - run: node --test tests/hc-launch-role-policy.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-launch-owner-browser.test.mjs
+      - run: node --check services/security/hcEmployeePersonalPinSession.mjs
+      - run: node --check services/security/hcTimeclockPinVerifier.mjs
+      - run: node --test tests/hc-launch-role-policy.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-launch-owner-browser.test.mjs tests/hc-employee-personal-pin-session.test.mjs tests/hc-timeclock-pin-verifier.test.mjs
