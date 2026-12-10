@@ -44,7 +44,8 @@ export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmploy
    if(route==='unlock'){
     let payload;try{payload=JSON.parse(body)}catch{return reply(400,'INVALID')}
     if(!exact(payload,['pin'])||typeof payload.pin!=='string'||!/^[0-9]{4}$/.test(payload.pin))return reply(400,'INVALID');
-    if(await attempts.reserve({employeeId:bound.employeeId,webSessionId:bound.webSessionId})!==true)return reply(429,'RATE_LIMITED');
+    const deviceKey=context.verifiedGateway.proof?.fingerprint??[context.verifiedGateway.device.site,context.verifiedGateway.device.device,context.verifiedGateway.device.generation].join(':');
+    if(await attempts.reserve({pin:payload.pin,deviceKey})!==true)return reply(429,'RATE_LIMITED');
     const check=await verifyPin(payload.pin);
     if(!exact(check,['employeeId','name'])||!employeeId(check.employeeId)||check.employeeId!==bound.employeeId||!cleanName(check.name))return reply(401,'NOT_VERIFIED');
     const t=now(),token=randomToken();if(!Number.isSafeInteger(t)||t<0||!tokenOk(token))return reply(503,'UNAVAILABLE');
@@ -88,4 +89,15 @@ export function createHcEmployeePersonalPinStore({pool,verifyConnection}={}){
   },
   async revoke(key){if(!/^([a-f0-9]{64})$/.test(key))return false;return (await query('UPDATE hc_pin_admin.employee_personal_sessions SET revoked=true WHERE tenant=$1 AND token_digest=$2 AND revoked=false',['hobby-corner',key])).rowCount===1;}
  });
+}
+
+
+// Adapts the existing shared PostgreSQL scannerLoginLimiter. The PIN is
+// HMACed before persistence there; deviceKey is already a signed admission value.
+export function createHcEmployeePersonalPinAttempts({reserveLogin}={}){
+ if(typeof reserveLogin!=='function')throw Error('PERSONAL_PIN_LIMITER_REQUIRED');
+ return Object.freeze({async reserve({pin,deviceKey}={}){
+  if(typeof pin!=='string'||!/^[0-9]{4}$/.test(pin)||typeof deviceKey!=='string'||deviceKey.length<1||deviceKey.length>256)return false;
+  return await reserveLogin({pin,ip:'hc-device:'+deviceKey})===true;
+ }});
 }
