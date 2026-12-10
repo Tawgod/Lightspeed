@@ -44,7 +44,7 @@ function bindPoReader({labels=false}={}){
   try{
    if(labels&&mode.value==='products'){
     const ids=value.split(',').map(v=>v.trim()).filter(Boolean);
-    if(!ids.length||ids.length>40||!ids.every(id)||new Set(ids).size!==ids.length)throw Error('Enter up to 40 unique exact product IDs.');
+    if(!ids.length||ids.length>20||!ids.every(id)||new Set(ids).size!==ids.length)throw Error('Enter up to 20 unique exact product IDs.');
     const r=await s.get('/api/hc/v1/catalog/items?'+new URLSearchParams({ids:ids.join(',')}));if(session!==s||n!==epoch)return;if(!valid(r)||!Array.isArray(r.body.data))throw Error();
     for(const p of r.body.data)addLine({productId:p.productId,ordered:null,received:null},p);
     status.textContent=r.body.data.length+' selected product records retrieved. Enter label quantities. PDF and automatic special-order labels are not connected.';
