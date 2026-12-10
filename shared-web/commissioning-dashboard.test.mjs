@@ -13,7 +13,7 @@ for(const basePath of ['/HobbyCorner',''])test('actual data-free dashboard and e
  assert.equal((await get(basePath+'/',{method:'HEAD'})).status,200);
  assert.equal(await (await get(basePath+'/',{method:'HEAD'})).text(),'');
  assert.match(home.headers.get('content-security-policy'),/default-src 'none'/);assert.equal(home.headers.get('cache-control'),'no-store');assert.equal(home.headers.get('set-cookie'),null);
- const employee=await(await get(basePath+'/employee/')).text();assert.match(employee,/Employee Home/);assert.match(employee,/Timeclock/);assert.match(employee,/<link rel="canonical" href="https:\/\/timcorp-projects\.com\/HobbyCorner\/employee\/">/);assert.equal((await get(basePath+'/employee')).headers.get('location'),basePath+'/employee/');assert.ok(employee.includes('href="/HobbyCorner/tools/product-manager/'));
+ const employee=await(await get(basePath+'/employee/')).text();assert.match(employee,/Employee Home/);assert.match(employee,/Timeclock/);assert.match(employee,/<link rel="canonical" href="https:\/\/timcorp-projects\.com\/HobbyCorner\/employee\/">/);assert.equal((await get(basePath+'/employee')).headers.get('location'),basePath+'/employee/');assert.ok(employee.includes('href="'+basePath+'/tools/product-manager/'));
  assert.equal((await get(basePath+'/portal-assets/portal.css')).status,200);
  assert.equal((await get('/healthz')).status,200);assert.equal((await get('/readyz')).status,503);
  for(const p of ['/private/session','/private/session/roster','/api/hc/v1/products/P','/tools/product-manager/api/hc/v1/products/P','/admin/settings/api/secret','/downloads/chrome-addon/a.zip'])assert.equal((await get(basePath+p)).status,503,p);
