@@ -44,8 +44,8 @@ test('native HTTP mount, denial and actual Chromium desktop/mobile shared sessio
     if(u.pathname===base+path+'api/hc/v1/report'){
      requests++;assert.ok(signedIn&&allowed);
      const startDate=u.searchParams.get('startDate'),endDate=u.searchParams.get('endDate');
-     const worked={workedMicros:'172800000000',regularMicros:'144000000000',overtimeMicros:'28800000000'};
-     const r={schema:'hc.timeclock.payroll-report/1',status:'review',startDate,endDate,coverageStart:'2026-12-27',coverageEnd:'2027-01-16',sourceRevision:'fixture-only',period:null,observedTotals:worked,employees:[{employeeId:'1',name:'Fixture <not html>',active:true,worked,days:[],entries:[],pto:[]}],issues:[{employeeId:'1',code:'ROUNDING_POLICY_REQUIRED'}],preview:null};
+     const worked={workedMicros:'172800000000',regularMicros:'144000000000',overtimeMicros:'28800000000',workedMinutes:2880,regularMinutes:2400,overtimeMinutes:480};
+     const r={schema:'hc.timeclock.payroll-report/1',roundingPolicy:'weekly-cumulative-nearest-minute-v1',status:'review',startDate,endDate,coverageStart:'2026-12-27',coverageEnd:'2027-01-16',sourceRevision:'fixture-only',period:null,observedTotals:worked,employees:[{employeeId:'1',name:'Fixture <not html>',active:true,worked,days:[],weeks:[{startDate:'2027-01-03',endDate:'2027-01-09',elapsed:true,workedMinutes:2880,regularMinutes:2400,overtimeMinutes:480}],entries:[],pto:[]}],issues:[{employeeId:'1',code:'PTO_PENDING'}],preview:null};
      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(r)});
     }
     const response=await fetch(local+u.pathname+u.search,{method:route.request().method(),redirect:'manual'});return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
@@ -56,8 +56,9 @@ test('native HTTP mount, denial and actual Chromium desktop/mobile shared sessio
     await p.locator('#employee-pin').fill('0123');await p.locator('#employee-pin-form button').click();await p.waitForFunction(()=>!document.querySelector('#pr-load').disabled);
     await p.locator('#pr-month').fill('2027-01');await p.locator('#pr-half').selectOption('first');await p.locator('#pr-load').click();
     await p.waitForFunction(()=>document.querySelector('#pr-summary-rows').textContent.includes('Fixture <not html>'));
-    assert.equal(await p.locator('#pr-worked').textContent(),'48.00');assert.equal(await p.locator('#pr-ot').textContent(),'8.00');assert.equal(requests,1);
-    await p.locator('[data-pr-tab="issues"]').click();assert.match(await p.locator('#pr-issues-rows').textContent(),/rounding policy required/i);
+    assert.equal(await p.locator('#pr-worked').textContent(),'48:00');assert.equal(await p.locator('#pr-ot').textContent(),'8:00');assert.equal(requests,1);
+    await p.locator('[data-pr-tab="weekly"]').click();assert.match(await p.locator('#pr-weekly-rows').textContent(),/2027-01-032027-01-0948:0040:008:00/);
+    await p.locator('[data-pr-tab="issues"]').click();assert.match(await p.locator('#pr-issues-rows').textContent(),/PTO approval pending/i);
     await p.locator('[data-pr-tab="export"]').click();assert.equal(await p.locator('#pr-export-button').isDisabled(),true);assert.equal(await p.locator('#pr-finalize').isDisabled(),true);
     await p.locator('#employee-signout').click();await p.waitForFunction(()=>document.querySelector('#pr-load').disabled);
     assert.equal(await p.locator('#pr-summary-rows').textContent(),'');assert.equal(await p.locator('#pr-worked').textContent(),'—');
