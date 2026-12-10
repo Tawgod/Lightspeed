@@ -6,7 +6,7 @@ const bound={employeeId:'7',webSessionId:'w'.repeat(32)};
 const context=(overrides={})=>({
  method:'POST',path:'/HobbyCorner/private/employee/personal/unlock',query:'',
  body:JSON.stringify({pin:'0123'}),cookie:'',
- requestOrigin:'https://timcorp-projects.com',contentType:'application/json',...overrides
+ requestOrigin:'https://timcorp-projects.com',contentType:'application/json',verifiedGateway:{device:{site:'store',device:'pc',generation:'g1'},deadline:9000,proof:null},...overrides
 });
 function rig({pinEmployeeId='7',allow=true}={}){
  let time=1000;
