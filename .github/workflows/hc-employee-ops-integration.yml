@@ -1,7 +1,7 @@
 name: Hobby Corner employee and admin web integration
 on:
   push:
-    branches: [feature/hc-employee-ops-integration-20261210]
+    branches: [feature/hc-employee-ops-integration-20261210, feature/hc-security-settings-role-admin-20261210]
     paths:
       - '.github/workflows/hc-employee-ops-integration.yml'
       - 'shared-web/**'
@@ -11,7 +11,7 @@ on:
       - 'tests/hc-security-settings-shell.test.mjs'
       - 'tests/hc-shared-tool-shell.test.mjs'
   pull_request:
-    branches: [feature/hc-employee-schedule-pto-web-20261210]
+    branches: [feature/hc-employee-schedule-pto-web-20261210, feature/hc-employee-ops-integration-20261210]
     paths:
       - '.github/workflows/hc-employee-ops-integration.yml'
       - 'shared-web/**'
