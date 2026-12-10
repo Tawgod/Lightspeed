@@ -50,7 +50,7 @@ export function connectNativeWorkflow(file,html){
   function savePending(value){try{if(value===null)sessionStorage.removeItem(key);else sessionStorage.setItem(key,value);pending=value;return true}catch{storageOk=false;status.textContent='Receipt storage unavailable. Do not submit again; retain the request ID.';return false}}
   function result(r,requestId){const b=r.body;
    if(r.status===200&&b?.retryAllowed===false&&b.state==='verified'&&b.result?.requestId===requestId&&uuid(b.result.providerId)&&/^alpha2-[a-f0-9]{64}$/.test(b.result.revision??'')){
-    status.textContent='Created and independently verified. Product ID: '+b.result.providerId+' · Request ID: '+requestId;f.reset();savePending(null);window.dispatchEvent(new CustomEvent('hc:product-created',{detail:{tool,productId:b.result.providerId}}));
+    status.textContent=tool==='orders'?'Product created and independently verified.':'Created and independently verified. Product ID: '+b.result.providerId+' · Request ID: '+requestId;f.reset();savePending(null);window.dispatchEvent(new CustomEvent('hc:product-created',{detail:{tool,productId:b.result.providerId}}));
    }else if(r.status===200&&b?.retryAllowed===false&&['conflict','revision_conflict'].includes(b.state)){
     status.textContent='Not applied. Review the exact product and existing matches before another attempt. Request ID: '+requestId;savePending(null);
    }else status.textContent='Outcome unconfirmed. Do not resubmit. Check original receipt: '+requestId;
@@ -110,7 +110,7 @@ function connectOrdersSelection(){
  const button=(parent,label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;parent.append(b)};
  const cell=(tr,value)=>{const td=tr.insertCell();td.textContent=value;return td};
  function table(parent,headers){const wrap=document.createElement('div');wrap.className='table-wrap';const t=document.createElement('table'),tr=t.createTHead().insertRow();for(const h of headers){const th=document.createElement('th');th.scope='col';th.textContent=h;tr.append(th)}wrap.append(t);parent.append(wrap);return t.createTBody()}
- function update(){for(const x of [customerSearch,findCustomer])x.disabled=!c||lines.length>0;for(const x of [quick,quickAdd,nameInput,codeInput,findProduct,newProduct,openEditor,qty,type,notes])x.disabled=!c||!customerId||busy;orderNotes.disabled=!c||!customerId}
+ function update(){for(const x of [customerSearch,findCustomer,el('hc-new-customer')])x.disabled=!c||lines.length>0;for(const x of [quick,quickAdd,nameInput,codeInput,findProduct,newProduct,openEditor,qty,type,notes])x.disabled=!c||!customerId||busy;orderNotes.disabled=!c||!customerId}
  function closeMatches(){if(dialog.open)dialog.close();results.replaceChildren()}
  function clearCustomer(){ce++;customerId=null;customerResults.replaceChildren();customerLabel.textContent='No customer selected';summary.replaceChildren();profile.hidden=true;update()}
  function clearProduct(){pe++;busy=false;closeMatches();label.textContent='No product selected';lastQuery=null;update()}
@@ -163,8 +163,8 @@ function connectOrdersSelection(){
  openEditor.onclick=()=>{editor.hidden=!editor.hidden;if(!editor.hidden)nameInput.focus()};
  function openCreate(){if(!c||!customerId||busy)return;closeMatches();createBox.hidden=false;const f=el('scanner-create-form');if(lastQuery?.name&&!f.elements.namedItem('name').value)f.elements.namedItem('name').value=lastQuery.name;f.elements.namedItem('name').focus()}
  newProduct.onclick=openCreate;el('hc-order-create-from-match').onclick=openCreate;el('hc-order-close-matches').onclick=closeMatches;el('hc-order-close-create').onclick=()=>{createBox.hidden=true;quick.focus()};
- el('alphaClearOrder').addEventListener('click',clear);
+ el('alphaClearOrder').addEventListener('click',clear);for(const tab of root.querySelectorAll('[data-tab]'))tab.addEventListener('click',()=>{if(tab.dataset.tab!=='specialOrderEntry')clearProduct()});
  window.addEventListener('hc:customer-created',e=>{if(!c||lines.length||!id(e.detail?.customerId))return;clearCustomer();void chooseCustomer(e.detail.customerId,c,ce)});
- window.addEventListener('hc:product-created',e=>{if(!c||e.detail?.tool!=='orders'||!id(e.detail.productId)||!customerId)return;clearProduct();void chooseProduct({productId:e.detail.productId,variantId:null,name:'Created product'},c,pe)});
+ window.addEventListener('hc:product-created',e=>{if(!c||e.detail?.tool!=='orders'||!id(e.detail.productId)||!customerId)return;clearProduct();createBox.hidden=true;const active=c,n=pe;label.textContent='Product creation verified. Select it to add to this order.';results.textContent='Use the newly created item only if it belongs on this order.';button(results,'Use created item',()=>chooseProduct({productId:e.detail.productId,variantId:null,name:'Created product'},active,n));dialog.showModal()});
  window.addEventListener('hc:tool-session-ready',e=>{if(e.detail.tool!=='orders')return;c=e.detail;update();c.onSessionInvalidated(stop)});stop();
 }
