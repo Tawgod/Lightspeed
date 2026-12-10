@@ -33,35 +33,41 @@ export function createOperationalReads({transport}){
   return {data:{items,next},complete:rows.length===0||rows.length<100&&!next&&items.length===rows.length};
  }
  async function poDetail({poId}){
-  // Modern metadata is independently checked before disclosing legacy lines.
-  const p=row(await transport.request('/api/2.0/consignments/'+encodeURIComponent(poId)));
-  need(p?.id===poId&&p.type==='SUPPLIER'&&!p.deleted_at);
+  // Exact supplier consignment metadata is checked before line disclosure.
+  // Accept an exact singleton collection as well as a detail object; do not
+  // depend on an unrelated record or a browser assertion of PO type.
+  const rawMeta=await transport.request('/api/2026-07/consignments/'+encodeURIComponent(poId));
+  const meta=row(rawMeta),p=Array.isArray(meta?.data)&&meta.data.length===1?meta.data[0]:Array.isArray(meta)&&meta.length===1?meta[0]:meta;
+  if(p?.id!==poId||p.type!=='SUPPLIER'||p.deleted_at){const e=Error('PO_METADATA_UNVERIFIED');e.code='LIGHTSPEED_PO_METADATA_UNVERIFIED';throw e}
   const raw=await transport.request('/api/2.0/consignments/'+encodeURIComponent(poId)+'/products');
   const lines=requireLightspeedRows(raw);need(lines.length<=1000);
-  const result=lines.map(l=>{
-   const productId=l.product_id??l.product?.id;need(id(l?.id)&&id(productId));const d={lineId:l.id,productId,ordered:decimal(l.count??l.quantity_ordered??l.quantity),received:decimal(l.received??l.quantity_received)};
-   copy(d,'name',l.product?.name??l.name);copy(d,'sku',l.product?.sku??l.sku);
-   return d;
-  });need(new Set(result.map(l=>l.lineId)).size===result.length);
-  // No assumption that legacy collection is exhaustive. Positive rows may
-  // be used for review, not an automatic receipt or allocation.
+  const result=[];
+  for(const l of lines){
+   const productId=l.product_id??l.product?.id;if(!id(productId))continue;
+   // Legacy rows can lack a line ID. Preserve the observation for display,
+   // but never invent a line ID or treat it as an executable receipt target.
+   const d={lineId:id(l.id)?l.id:null,productId,ordered:decimal(l.count??l.quantity_ordered??l.quantity),received:decimal(l.received??l.quantity_received)};
+   copy(d,'name',l.product?.name??l.name);copy(d,'sku',l.product?.sku??l.sku);result.push(d);
+  }
+  const known=result.filter(l=>l.lineId!==null);if(new Set(known.map(l=>l.lineId)).size!==known.length){const e=Error('PO_LINE_DUPLICATE');e.code='LIGHTSPEED_PO_LINE_DUPLICATE';throw e}
   return {data:{...po(p),lines:result},complete:false};
  }
  async function items({ids}){
-  // Existing versioned search accepts repeat _id filters. Only disclose exact
-  // requested products. This is a display projection, not variant/write proof.
-  const q=new URLSearchParams({type:'products',page_size:String(ids.length)});
-  for(const i of ids)q.append('_id',i);
-  const rows=requireLightspeedRows(await transport.request('/api/2026-07/search?'+q));
-  need(rows.length<=ids.length&&new Set(rows.map(x=>x.id)).size===rows.length&&rows.every(x=>ids.includes(x.id)));
-  const data=rows.map(p=>{
-   const d={productId:p.id};copy(d,'name',p.name??p.variant_name);copy(d,'sku',p.sku);
-   const price=decimal(p.price_including_tax);if(price!==null)d.retailIncludingTax=price;
-   return d;
-  });return {data,complete:data.length===ids.length};
+  // Restore the original exact product detail method. Parallel bounded
+  // reads avoid serial N+1 delays; unknown products are explicitly omitted.
+  const results=[];
+  for(let offset=0;offset<ids.length;offset+=8){
+   const chunk=await Promise.all(ids.slice(offset,offset+8).map(async productId=>{
+    try{const raw=await transport.request('/api/2.0/products/'+encodeURIComponent(productId)),p=row(raw);if(p?.id!==productId)return null;
+     const d={productId};copy(d,'name',p.name??p.variant_name);copy(d,'sku',p.sku);const price=decimal(p.price_including_tax);if(price!==null)d.retailIncludingTax=price;
+     return d;
+    }catch{return null}
+   }));results.push(...chunk.filter(Boolean));
+  }
+  return {data:results,complete:results.length===ids.length};
  }
  async function inventory({productId}){
-  const r=await transport.request('/api/2026-04/inventory/'+encodeURIComponent(productId)),d=r?.data??r;
+  const r=await transport.request('/api/2026-07/inventory?product_id='+encodeURIComponent(productId)+'&page_size=100'),d=r?.data??r;
   const rows=Array.isArray(d)?d:Array.isArray(d?.inventory)?d.inventory:null;need(rows&&rows.length<=100);
   const data=rows.map(x=>{
    need(id(x.outlet_id)&&(!x.product_id||x.product_id===productId));
