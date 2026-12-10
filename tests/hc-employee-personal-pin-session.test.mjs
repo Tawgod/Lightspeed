@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHcEmployeePersonalPinSession} from './hcEmployeePersonalPinSession.mjs';
+import {createHcEmployeePersonalPinSession} from '../services/security/hcEmployeePersonalPinSession.mjs';
 
 const bound={employeeId:'7',webSessionId:'w'.repeat(32)};
 const context=(overrides={})=>({
