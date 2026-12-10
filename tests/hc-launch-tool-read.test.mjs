@@ -21,7 +21,7 @@ test('temporary explicit designated Owner read grant is not a role, never grants
  let now=1000;const e={HC_LAUNCH_PIN_ONLY:'true',HC_LAUNCH_ALPHA_CATALOG_ENABLED:'true',HC_LAUNCH_ALPHA_CATALOG_OWNER_TEST:'true',HC_OWNER_TIMECLOCK_EMPLOYEE_ID:'42',HC_LAUNCH_ALPHA_CATALOG_TEST_UNTIL:new Date(2000).toISOString()};
  const g=createAlphaCatalogTestGrant({environment:e,now:()=>now}),p={tools:[],operations:[]};
  const q={employeeId:'42',permissions:p,tool:'products',operation:'lookup'};
- assert.equal(g.allow(q),true);assert.deepEqual(g.visibleTools('42',p),['products','scanner','count']);
+ assert.equal(g.allow(q),true);assert.deepEqual(g.visibleTools('42',p),['products','scanner','count','receiving']);
  for(const v of [{...q,employeeId:'43'},{...q,operation:'write'},{...q,tool:'settings'},{...q,permissions:{tools:['products'],operations:['restriction']}}])assert.equal(g.allow(v),false);
  now=2000;assert.equal(g.allow(q),false);
 });
