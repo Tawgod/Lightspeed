@@ -8,6 +8,7 @@ const exact=(x,keys)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.key
 const employeeId=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
 const sessionId=x=>typeof x==='string'&&x.length>=16&&x.length<=250&&/^[A-Za-z0-9_-]+$/.test(x);
 const sameBinding=(a,b)=>a?.employeeId===b?.employeeId&&a?.webSessionId===b?.webSessionId;
+const gatewayAdmissionOk=x=>exact(x,['device','deadline','proof'])&&((x.proof===null&&exact(x.device,['site','device','generation'])&&[x.device.site,x.device.device,x.device.generation].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v))&&Number.isSafeInteger(x.deadline)&&x.deadline>0)||(x.device===null&&x.deadline===null&&exact(x.proof,['method','path','fingerprint','site','device','generation','issuedAt','nonce'])));
 const tokenOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{43}$/.test(x)&&Buffer.from(x,'base64url').toString('base64url')===x;
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const reply=(http,status,data={},setCookie='')=>({status:http,body:JSON.stringify({status,...data}),cookie:setCookie});
@@ -22,13 +23,15 @@ const parseCookie=header=>{
 const cleanName=x=>typeof x==='string'&&x.trim().length>0&&x.trim().length<=80&&!/[\x00-\x1f\x7f]/.test(x)?x.trim():null;
 
 // A page-scoped, non-renewing re-check of the existing Timeclock PIN. The
-// ingress verifier must derive employeeId and webSessionId from the current
-// shared web session, never from request JSON or query parameters.
+// ingress verifier must validate the Security-approved gateway proof and derive
+// employeeId and webSessionId from the current shared session cookie; never from
+// request JSON, query parameters or browser-supplied identity fields.
 export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmployee,verifyIngress,attempts,store,now=Date.now,randomToken=()=>randomBytes(32).toString('base64url')}={}){
  if(![verifyPin,verifyActiveEmployee,verifyIngress,now,randomToken].every(x=>typeof x==='function')||typeof attempts?.reserve!=='function'||typeof store?.insert!=='function'||typeof store?.get!=='function'||typeof store?.revoke!=='function')throw Error('PERSONAL_PIN_DEPENDENCIES_REQUIRED');
  const result=async context=>{
   try{
    if(!context||typeof context!=='object')return reply(400,'INVALID');
+   if(!gatewayAdmissionOk(context.verifiedGateway))return reply(403,'DENIED');
    const bound=await verifyIngress(context);
    if(!exact(bound,['employeeId','webSessionId'])||!employeeId(bound.employeeId)||!sessionId(bound.webSessionId))return reply(403,'DENIED');
    const {method,path,query,body,requestOrigin,contentType}=context;
