@@ -9,9 +9,9 @@ import {alphaWriteOperations,validAlphaIntent} from './hcAlphaWriteContract.mjs'
 const profile='hc.launch.released-tool-policy/1';
 const registryRevision='hc-launch-released-operations-20261209-v1';
 const exact=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===k.length&&k.every(a=>Object.hasOwn(x,a));
-const tools=['products','scanner','count','orders'];
+const tools=['products','scanner','count','orders','receiving'];
 const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
-const readRoutes=['lookup','selection','detail','references','customerSearch','customerDetail'];
+const readRoutes=['lookup','selection','detail','references','customerSearch','customerDetail','nameSearch','poList','poDetail','itemBatch','inventory'];
 // These named resources designate only the currently released store-catalog
 // or customer projection, not arbitrary resources, other stores or tenants.
 // "test" is the existing serialized session discriminator of the live site.
@@ -23,6 +23,9 @@ const refs=kind=>({operationId:'catalog.reference.read',scope:scope('reference',
 const catalogRead=product('catalog.product.read','released-product-projection');
 const lookupRead=product('catalog.product.read','exact-identifier-candidates');
 const selectionRead=product('catalog.product.read','exact-selection');
+const poRead={operationId:'purchasing.po.read',scope:scope('purchase-order','store-purchase-orders','released-po-lines')};
+const labelItem=product('catalog.product.read','released-item-name-sku-retail');
+const stockRead={operationId:'inventory.snapshot.read',scope:scope('inventory','store-outlets','released-stock-reorder')};
 const contacts=customer('customers.contacts.read','released-name-email-phone-mobile');
 const baseCustomer=customer('customers.read','released-customer-profile');
 const createBase=product('catalog.product.create','standard-product');
@@ -41,7 +44,11 @@ const extraCreate={
 };
 function readRequired(tool,operation,input){
  if(!tools.includes(tool)||!readRoutes.includes(operation))return null;
- if(operation==='lookup')return [lookupRead];
+ if(['poList','poDetail'].includes(operation))return tool!=='count'?[poRead]:null;
+ if(operation==='itemBatch')return tool!=='count'?[labelItem]:null;
+ if(operation==='inventory')return [stockRead];
+ if(tool==='receiving')return null;
+ if(operation==='lookup'||operation==='nameSearch')return [lookupRead];
  if(operation==='selection')return [selectionRead];
  if(operation==='detail')return [catalogRead];
  if(operation==='references')return tool!=='count'&&['categories','suppliers','brands','tags'].includes(input?.kind)?[refs(input.kind)]:null;
@@ -64,7 +71,8 @@ function writeRequired(tool,operation,input){
  return updateFields.includes(field)?[...updateGrants(field),receipt(tool)]:null;
 }
 function optionsFor(tool){
- const read=[lookupRead,selectionRead,catalogRead,...(tool==='count'?[]:['categories','suppliers','brands','tags'].map(refs)),...(tool==='orders'?[customer('customers.search','released-candidate-projection'),baseCustomer,contacts]:[])];
+ if(tool==='receiving')return [poRead,labelItem,stockRead];
+ const read=[lookupRead,selectionRead,catalogRead,stockRead,...(tool==='count'?[]:[poRead,labelItem]),...(tool==='count'?[]:['categories','suppliers','brands','tags'].map(refs)),...(tool==='orders'?[customer('customers.search','released-candidate-projection'),baseCustomer,contacts]:[])];
  if(tool==='count')return read;
  return dedup([...read,receipt(tool),createBase,createApproval,createExecution,identity('sku'),price,cost,...Object.values(extraCreate),...updateFields.flatMap(updateGrants),...(tool==='orders'?[customer('customers.create','basic-customer'),customer('customers.create.approve','basic-customer'),customer('customers.create.execute','basic-customer'),customer('customers.contacts.update','email-phone')]:[])]);
 }
