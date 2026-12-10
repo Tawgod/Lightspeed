@@ -1,7 +1,7 @@
 name: HC Alpha 2 complete workflow Core
 on:
   push:
-    branches: [feature/hc-alpha2-complete-workflows-20261209, feature/hc-live-core-maintenance-20261209]
+    branches: [feature/hc-alpha2-complete-workflows-20261209, feature/hc-live-core-maintenance-20261209, feature/hc-operational-data-core-20261210]
 permissions:
   contents: read
 jobs:
@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm install --ignore-scripts --no-audit --no-fund
-      - run: node --check server.js && node --test tests/hc-alpha-catalog-live.test.mjs tests/hc-alpha-live-writes.test.mjs
+      - run: node --check server.js && node --test tests/hc-alpha-catalog-live.test.mjs tests/hc-alpha-live-writes.test.mjs tests/hc-operational-reads.test.mjs
       - name: Confirm unchanged prior Core server after removing new route
         run: |
           node --input-type=module <<'NODE'
