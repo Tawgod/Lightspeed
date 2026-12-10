@@ -1,0 +1,41 @@
+name: Employee schedule and PTO canonical read
+on:
+  push:
+    branches: [feature/timeclock-employee-schedule-pto-20261210]
+    paths: ['.github/workflows/hc-employee-schedule-pto.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a22f0e9aaf099c84c5e0cebd086f33495cb112a4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Exact source
+        run: |
+          test "$(git hash-object timeclock/management/employee-schedule-pto-reader.mjs)" = 653c5a35dfceca5984c4a4cc2fac3698a6d2d39b
+          test "$(git hash-object timeclock/management/employee-schedule-pto-reader.test.mjs)" = 707f5e41592d6cf2e9e18ad0ccc34a20eda44b12
+          test "$(git hash-object timeclock/management/employee-schedule.html)" = 998e77c7ce97b2c05db16dd5e96ea7118cab095d
+          test "$(git hash-object timeclock/management/employee-pto.html)" = 3ece456e92118baf4fe4b6954c6158a387b6cda1
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+        working-directory: timeclock
+      - run: node --test timeclock/management/employee-schedule-pto-reader.test.mjs
