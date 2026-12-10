@@ -25,17 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9cf47f6028968a2d024670c4d6dbfac622441062
+          ref: 9213ffbc3b1f998b8250cdd1c0401fb98c59867e
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Verify exact source
         run: |
-          test "$(git rev-parse HEAD)" = 9cf47f6028968a2d024670c4d6dbfac622441062
-          test "$(git hash-object timeclock/management/payroll-admin-reader.mjs)" = 3a98b3c58bad431b49ea5c781173d7efdfdfca3b
-          test "$(git hash-object timeclock/management/payroll-admin.html)" = e16854c1e94765ccc364fc91670d26fb704f4baf
-          test "$(git hash-object timeclock/management/payroll-admin-reader.test.mjs)" = 55127723595fbedd9a95d0e6e7a899ea19ddc392
+          test "$(git rev-parse HEAD)" = 9213ffbc3b1f998b8250cdd1c0401fb98c59867e
+          test "$(git hash-object timeclock/management/payroll-admin-reader.mjs)" = 4151daa7c677041958f767785bb30b833e38ffa7
+          test "$(git hash-object timeclock/management/payroll-admin.html)" = 992bdf812209b56c5ae6b63158e21f3c4f84dba8
+          test "$(git hash-object timeclock/management/payroll-admin-reader.test.mjs)" = 55a13db6f7f00220fde61229f1a1cfdb55c5c466
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
         working-directory: timeclock
       - name: Native existing payroll and exact read-only PG18 reporting
