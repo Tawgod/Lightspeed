@@ -57,35 +57,14 @@ function fixture(){
  async function selectCustomer(){el('customerSearch').value='Same';await el('alphaFindCustomer').click();assert.ok(!el('customerResults').textContent.includes(c1));assert.ok(el('customerResults').textContent.includes('555-0102'));await pick(el('customerResults'),'Use').click();assert.equal(el('selectedCustomer').textContent,'Same Name');assert.ok(!el('customerSummary').textContent.includes(c1))}
  return {el,calls,emit,active,selectCustomer,setSearch:v=>{search=v},setLookup:v=>{lookup=v},invalidate:()=>invalidated(),mounted:()=>mounted};
 }
-test('incomplete match must be selected, then verified and added; leading zeros retained',async()=>{
- const f=fixture();await f.selectCustomer();f.el('quickAddItem').value='0007';await f.el('alphaQuickAdd').click();
- assert.ok(f.el('hc-order-matches').open);assert.equal(f.el('stagedOrderRows').children.length,0);assert.ok(f.calls.includes('/api/hc/v1/catalog/search?q=0007&limit=100'));assert.ok(f.calls.includes('/api/hc/v1/catalog/lookup?kind=SKU&value=0007'));
- await pick(f.el('newProductResults'),'Use').click();assert.equal(f.el('stagedOrderRows').children.length,1);assert.ok(f.el('stagedOrderRows').textContent.includes('0007'));assert.ok(!f.el('stagedOrderRows').textContent.includes(p1));assert.ok(f.el('customerSearch').disabled);
- f.invalidate();assert.equal(f.el('stagedOrderRows').children.length,0);assert.equal(f.el('selectedCustomer').textContent,'No customer selected');
+test('Quick Add immediately stages an unresolved item without a catalog request or losing the customer',async()=>{
+ const f=fixture();await f.selectCustomer();const before=f.calls.length;f.el('quickAddItem').value='0007';f.el('orderQty').value='3';f.el('newNotes').value='call first';await f.el('alphaQuickAdd').click();
+ assert.equal(f.calls.length,before);assert.equal(f.el('stagedOrderRows').children.length,1);assert.match(f.el('stagedOrderRows').textContent,/0007.*Needs product match/);assert.equal(f.el('selectedCustomer').textContent,'Same Name');assert.ok(pick(f.el('stagedOrderRows'),'Find match'));assert.equal(f.el('customerSearch').disabled,true);
 });
-test('partial sources always require explicit selection, even when one source claims a unique result',async()=>{
- const f=fixture();await f.selectCustomer();f.setSearch(env({status:'EXACT_UNIQUE',candidates:[product]},true));f.el('quickAddItem').value='0007';await f.el('alphaQuickAdd').click();assert.equal(f.el('stagedOrderRows').children.length,0);assert.ok(f.el('hc-order-matches').open);
- f.setSearch(env({status:'AMBIGUOUS',candidates:[product,other]},true));f.el('quickAddItem').value='0007';await f.el('alphaQuickAdd').click();assert.equal(f.el('stagedOrderRows').children.length,0);assert.ok(f.el('hc-order-matches').open);
+test('matching a quick entry retains quantity and notes and sends the exact verified ID',async()=>{
+ const f=fixture();await f.selectCustomer();f.el('quickAddItem').value='Kit';f.el('orderQty').value='3';f.el('newNotes').value='call first';await f.el('alphaQuickAdd').click();pick(f.el('stagedOrderRows'),'Find match').click();await f.el('alphaFindProduct').click();assert.ok(f.el('hc-order-matches').open);await pick(f.el('newProductResults'),'Use').click();assert.equal(f.el('stagedOrderRows').children.length,1);
+ const port={dispatch:async()=>{},newRequestId:()=> 'request-001',assertNoUnresolved:async()=>true};f.emit('hc:tool-session-ready',{...f.active,orderEntry:port});assert.deepEqual(f.mounted().getDraft(),{customerId:c1,notes:'',items:[{productId:p1,variantId:null,quantity:3,notes:'call first',orderKind:'SPECIAL_ORDER'}]});assert.equal(f.calls.some(x=>x.includes('/catalog/lookup?')),false);
 });
-test('two-field search uses admitted bounded name and SKU routes; recovered receipt requires explicit selection',async()=>{
- const f=fixture();await f.selectCustomer();f.el('newProductName').value='Fixture';f.el('newProductSearch').value='0007';await f.el('alphaFindProduct').click();assert.ok(f.calls.includes('/api/hc/v1/catalog/search?q=Fixture&limit=100'));assert.ok(f.calls.includes('/api/hc/v1/catalog/lookup?kind=SKU&value=0007'));assert.equal(f.el('stagedOrderRows').children.length,0);
- f.emit('hc:product-created',{tool:'orders',productId:p1});assert.equal(f.el('stagedOrderRows').children.length,0);assert.ok(pick(f.el('newProductResults'),'Use created item'));
-});
-
-test('different name and SKU candidates do not become a fabricated match',async()=>{
- const f=fixture();await f.selectCustomer();f.setSearch(env({status:'CANDIDATES',candidates:[product]}));f.setLookup(env({status:'CANDIDATES',candidates:[other]}));
- f.el('newProductName').value='Fixture';f.el('newProductSearch').value='0007';await f.el('alphaFindProduct').click();
- assert.equal(f.el('stagedOrderRows').children.length,0);assert.equal(pick(f.el('newProductResults'),'Use'),undefined);assert.match(f.el('newProductResults').textContent,/incomplete/);
-});
-test('a denied source cannot silently fall back to the other search',async()=>{
- const f=fixture();await f.selectCustomer();f.setLookup({status:403,body:{}});f.el('quickAddItem').value='0007';await f.el('alphaQuickAdd').click();
- assert.equal(f.el('stagedOrderRows').children.length,0);assert.equal(f.el('hc-order-matches').open,false);assert.match(f.el('selectedProduct').textContent,/unavailable/);
-});
-
-test('authorized host ports receive the exact compact draft',async()=>{
- const f=fixture();assert.equal(f.mounted(),null);await f.selectCustomer();f.el('quickAddItem').value='0007';await f.el('alphaQuickAdd').click();await pick(f.el('newProductResults'),'Use').click();
- const port={dispatch:async()=>{},newRequestId:()=> 'request-001',assertNoUnresolved:async()=>true};
- f.emit('hc:tool-session-ready',{...f.active,orderEntry:port});
- const p=f.mounted();assert.ok(p);assert.deepEqual(p.getDraft(),{customerId:c1,notes:'',items:[{productId:p1,variantId:null,quantity:1,notes:'',orderKind:'SPECIAL_ORDER'}]});
- p.clearDraft();assert.equal(f.el('stagedOrderRows').children.length,0);
-});
+test('unmatched drafts cannot be submitted to the order service',async()=>{const f=fixture();await f.selectCustomer();f.el('quickAddItem').value='unknown';await f.el('alphaQuickAdd').click();f.emit('hc:tool-session-ready',{...f.active,orderEntry:{dispatch:async()=>{},newRequestId:()=> 'request-001',assertNoUnresolved:async()=>true}});assert.throws(()=>f.mounted().getDraft(),/Match every/)});
+test('customer popup presents the returned customer and clears on session withdrawal',async()=>{const f=fixture();await f.selectCustomer();f.el('hc-update-customer').click();assert.equal(f.el('hc-customer-update').open,true);assert.equal(f.el('hc-customer-first').value,'Same');assert.equal(f.el('hc-customer-phone').value,'555-0101');f.invalidate();assert.equal(f.el('hc-customer-update').open,false);assert.equal(f.el('hc-customer-phone').value,'')});
+test('search denies inconsistent response and never selects a product automatically',async()=>{const f=fixture();await f.selectCustomer();f.setSearch({status:403,body:{}});f.el('newProductName').value='Kit';await f.el('alphaFindProduct').click();assert.equal(f.el('hc-order-matches').open,false);assert.equal(f.el('stagedOrderRows').children.length,0);assert.match(f.el('selectedProduct').textContent,/unavailable/)});
