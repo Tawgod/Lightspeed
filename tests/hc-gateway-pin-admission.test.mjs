@@ -9,3 +9,15 @@ test('altered body, cookie, method, route and signature denied without consuming
 test('exact status and logout only; unrelated cookie, routes and body rejected',async()=>{const x=rig(),c='__Secure-hc-session='+'x'.repeat(43);for(const [m,p] of [['GET','/HobbyCorner/private/session'],['POST','/HobbyCorner/private/session/logout']]){const r=await x.a.bind(x.make(m,p,Buffer.alloc(0),c));assert.ok(r);assert.equal(r.headers.cookie,c)}assert.throws(()=>x.make('GET','/HobbyCorner/admin/',Buffer.alloc(0)));assert.throws(()=>x.make('GET','/HobbyCorner/private/session',Buffer.alloc(0),'other=secret'));assert.throws(()=>x.make('GET','/HobbyCorner/private/session?x=1',Buffer.alloc(0)));assert.throws(()=>x.make('POST','/HobbyCorner/private/session/logout',Buffer.from('{}')))});
 test('expired, revoked, rotated or unavailable device denied before or after bind',async()=>{const x=rig(),p=x.make(),r=await x.a.bind(p);x.enrollment.generation='g2';assert.equal(await x.a.admitHost(r),null);const y=rig(),q=y.make();y.advance(10000);assert.equal(await y.a.bind(q),null);const z=rig(),v=z.make();z.enrollment.active=false;assert.equal(await z.a.bind(v),null);const w=rig(),s=await w.a.bind(w.make());w.withdraw();assert.equal(await w.a.admitHost(s),null)});
 test('disabled, wrong target, bad key and missing nonce authority cannot start',()=>{assert.equal(createHcGatewayPinAdmission(),null);assert.equal(createHcGatewayPinAdmission({enabled:true,environment:'production'}),null);const o={enabled:true,environment:'test',deployment,key:randomBytes(32),readEnrollment:()=>null,consumeNonce:()=>true,isCurrent:()=>true};assert.throws(()=>createHcGatewayPinAdmission({...o,deployment:{}}));assert.throws(()=>createHcGatewayPinAdmission({...o,key:Buffer.alloc(31)}));assert.throws(()=>createHcGatewayPinAdmission({...o,consumeNonce:undefined}))});
+
+test('personal Employee Home paths require the shared employee session and bind only reviewed cookies',()=>{
+ const x=rig(),shared='__Secure-hc-session='+'s'.repeat(43),personal='__Secure-hc-personal='+'p'.repeat(43);
+ const unlock=Buffer.from('{"pin":"0123"}');
+ assert.doesNotThrow(()=>x.make('POST','/HobbyCorner/private/employee/personal/unlock',unlock,shared));
+ assert.doesNotThrow(()=>x.make('GET','/HobbyCorner/private/employee/personal/session',Buffer.alloc(0),shared+'; '+personal));
+ assert.doesNotThrow(()=>x.make('POST','/HobbyCorner/private/employee/personal/logout',Buffer.from('{}'),shared+'; '+personal));
+ assert.throws(()=>x.make('POST','/HobbyCorner/private/employee/personal/unlock',unlock,''));
+ assert.throws(()=>x.make('GET','/HobbyCorner/private/employee/personal/session',Buffer.alloc(0),shared+'; other=secret'));
+ assert.throws(()=>x.make('POST','/HobbyCorner/private/employee/personal/logout',Buffer.from('x'),shared));
+ assert.throws(()=>x.make('GET','/HobbyCorner/private/employee/personal/session?other=1',Buffer.alloc(0),shared));
+});
