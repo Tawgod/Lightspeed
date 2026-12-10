@@ -138,8 +138,13 @@ with sync_playwright() as p:
     expect(page.locator("#selectedProduct")).to_contain_text(created)
     expect(page.locator("#alphaSaveOrder")).to_be_disabled()
     assert len(calls)==3
+    page.on("console",lambda m: print("BROWSER",m.type,m.text) if m.type=="error" else None)
     page.goto(base+"/HobbyCorner/tools/labels/")
-    expect(page.locator("#hc-po-options")).to_contain_text("123")
+    try:
+        expect(page.locator("#hc-po-options")).to_contain_text("123")
+    except Exception:
+        print("LABEL_DIAGNOSTIC",errors,page.locator("[data-hc-tool-session]").all_text_contents(),page.locator("#loading").all_text_contents(),page.locator("#employee-pin-message").all_text_contents())
+        raise
     page.locator("#hc-po-options").select_option("PO1")
     expect(page.locator("#loading")).to_contain_text("2 lines")
     expect(page.locator("#itemsBody tr")).to_have_count(2)
