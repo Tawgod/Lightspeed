@@ -52,7 +52,7 @@ export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmploy
    }
    if(route==='logout'){
     if(body!=='{}')return reply(400,'INVALID');
-    if(raw){const rec=await store.get(digest(raw));if(rec&&rec.employeeId===bound.employeeId&&rec.webSessionId===bound.webSessionId)await store.revoke(rec.key)}
+    if(raw){const rec=await store.get(digest(raw));if(rec&&rec.employeeId===bound.employeeId&&rec.webSessionDigest===digest(bound.webSessionId))await store.revoke(rec.key)}
     return reply(200,'LOCKED',{},cookie(''));
    }
    if(!raw)return reply(401,'LOCKED');
