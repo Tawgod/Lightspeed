@@ -6,8 +6,8 @@ for(const basePath of ['/HobbyCorner',''])test('actual data-free dashboard and e
  const server=createCommissioningDashboard({basePath});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  const get=(path,opts)=>fetch('http://127.0.0.1:'+server.address().port+path,{redirect:'manual',...opts});
  const home=await get(basePath+'/');assert.equal(home.status,200);const html=await home.text();
- for(const label of ['Tool Dashboard','Product Manager','Inventory Counting','Special Orders','Preorders','Receiving','Avery &amp; Shelf Labels','Split / Recall','Settings','Employee Home'])assert.ok(html.includes(label),label);
- assert.match(html,/No live data is displayed/);assert.doesNotMatch(html,/<form|name="pin"|Fixture kit|fictional employee|<script|up\.railway\.app/i);
+ for(const label of ['Tool Dashboard','Product Manager','Inventory Counting','Special Orders','Avery &amp; Shelf Labels','Split / Recall','Settings','Employee Home'])assert.ok(html.includes(label),label);
+ assert.match(html,/No live data is displayed/);assert.doesNotMatch(html,/href="\/HobbyCorner\/tools\/(?:preorders|gw-preorders|receiving)\//);assert.doesNotMatch(html,/<form|name="pin"|Fixture kit|fictional employee|<script|up\.railway\.app/i);
  assert.match(html,/<link rel="canonical" href="https:\/\/timcorp-projects\.com\/HobbyCorner\/">/);
  assert.match(home.headers.get('x-robots-tag'),/noindex/);
  assert.equal((await get(basePath+'/',{method:'HEAD'})).status,200);
@@ -34,7 +34,7 @@ test('every allocated tool and employee route is reserved under the canonical pr
   assert.equal(canonical.origin,'https://timcorp-projects.com');
   assert.equal(canonical.pathname,basePath+r.path);
   const reply=await fetch(origin+canonical.pathname,{redirect:'manual'});
-  assert.equal(reply.status,(['home','employee'].includes(r.id)||publicPagePaths.includes(r.path))?200:503,r.id);
+  const expectedStatus=(['home','employee'].includes(r.id)||publicPagePaths.includes(r.path))?200:r.id==='admin'?308:503;assert.equal(reply.status,expectedStatus,r.id);if(r.id==='admin')assert.equal(reply.headers.get('location'),basePath+'/admin/settings/');
   assert.equal(reply.headers.get('set-cookie'),null);
   assert.equal((await fetch(origin+canonical.pathname,{method:'HEAD',redirect:'manual'})).status,reply.status,r.id);
   if(!['home','employee'].includes(r.id))assert.equal((await fetch(origin+canonical.pathname,{method:'POST',body:'{}'})).status,405,r.id);
@@ -44,7 +44,7 @@ test('every allocated tool and employee route is reserved under the canonical pr
 });
 
 test('literal public mounts, hashes, navigation, no archives or protected fallback',async t=>{
- const mounts=createPublicMounts();assert.equal(publicPagePaths.length,12);assert.equal(mounts.size,18);
+ const mounts=createPublicMounts();assert.equal(publicPagePaths.length,15);assert.equal(mounts.size,21);
  const s=createCommissioningDashboard();await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));const root='http://127.0.0.1:'+s.address().port+'/HobbyCorner';
  for(const [path,m] of mounts){
   const r=await fetch(root+path);assert.equal(r.status,200,path);assert.equal(r.headers.get('content-security-policy'),m.csp);assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(await r.text(),m.body);
@@ -58,7 +58,7 @@ test('literal public mounts, hashes, navigation, no archives or protected fallba
 });
 
 test('Employee Home personal PIN is page-scoped and uses only exact inline script hashes',async t=>{
- const server=createCommissioningDashboard({basePath:'/HobbyCorner',gatewaySession:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const server=createCommissioningDashboard({basePath:'/HobbyCorner',pinRuntime:{handle:async()=>false,close:()=>{},employeePersonalPinEnabled:true}});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  const origin='http://127.0.0.1:'+server.address().port;const response=await fetch(origin+'/HobbyCorner/employee/');const html=await response.text();
  assert.equal(response.status,200);assert.match(html,/Enter your Timeclock PIN/);assert.match(html,/up to 10 minutes/);assert.match(html,/hc-personal-lock/);assert.match(html,/keepalive:true/);assert.ok(html.includes('/HobbyCorner/private/employee/personal/unlock'));
  const csp=response.headers.get('content-security-policy');const scriptHashes=html.split('<script>').slice(1).map(x=>x.split('</script>')[0]).map(s=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'");assert.equal(scriptHashes.length,2);for(const hash of scriptHashes)assert.ok(csp.includes(hash),hash);assert.match(csp,/connect-src 'self'/);assert.doesNotMatch(csp,/unsafe-inline|unsafe-eval/);
