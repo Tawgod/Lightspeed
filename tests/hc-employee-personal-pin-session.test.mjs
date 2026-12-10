@@ -19,7 +19,7 @@ function rig({pinEmployeeId='7',allow=true}={}){
  const gate=createHcEmployeePersonalPinSession({
   verifyPin:async pin=>{calls.verify++;return pin==='0123'?{employeeId:pinEmployeeId,name:'Mina'}:null},
   verifyActiveEmployee:async id=>{calls.active++;return id==='7'?{employeeId:'7',name:'Mina'}:null},
-  verifyIngress:async()=>({...bound}),attempts:{reserve:async()=>{calls.reserve++;return allow}},store,
+  verifyIngress:async()=>({...bound}),attempts:{reserve:async({pin,deviceKey})=>{calls.reserve++;assert.match(pin,/^[0-9]{4}$/);assert.ok(typeof deviceKey==='string'&&deviceKey.length>0);return allow}},store,
   now:()=>time,randomToken:()=>Buffer.alloc(32,7).toString('base64url')
  });
  return {gate,sessions,calls,setTime:x=>time=x};
@@ -67,4 +67,13 @@ test('inactive employee access and rate-limited or malformed requests fail close
  assert.equal((await x.gate.handle(context({body:JSON.stringify({pin:'0123',employeeId:'7'})}))).status,400);
  assert.equal((await x.gate.handle(context({cookie:'__Secure-hc-personal=bad; __Secure-hc-personal=bad'}))).status,400);
  const limited=rig({allow:false});assert.equal((await limited.gate.handle(context())).status,429);
+});
+
+
+test('personal PIN limiter adapts the shared scanner limiter without storing raw PINs',async()=>{
+ const events=[],attempts=createHcEmployeePersonalPinAttempts({reserveLogin:async event=>{events.push(event);return true}});
+ assert.equal(await attempts.reserve({pin:'0042',deviceKey:'fingerprint-1'}),true);
+ assert.deepEqual(events,[{pin:'0042',ip:'hc-device:fingerprint-1'}]);
+ assert.equal(await attempts.reserve({pin:'42',deviceKey:'fingerprint-1'}),false);
+ assert.equal(await attempts.reserve({pin:'0042',deviceKey:''}),false);
 });
