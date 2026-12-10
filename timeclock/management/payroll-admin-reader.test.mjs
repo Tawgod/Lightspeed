@@ -22,7 +22,7 @@ test('actual PG18 payroll reader, exact elapsed time, reconciled export and fail
   await t.test('whole pay period, former staff, weekly OT, PTO observed separately',async()=>{
    const r=await reader().read(period);assert.equal(r.status,'review');assert.equal(r.coverageStart,'2026-12-27');assert.equal(r.coverageEnd,'2027-01-16');assert.equal(r.employees.length,2);
    assert.equal(r.employees[1].active,false);assert.equal(r.employees[1].pto[0].ptoHours,'2.00');
-   assert.deepEqual(r.observedTotals,{workedMicros:'172800000000',regularMicros:'144000000000',overtimeMicros:'28800000000'});
+   assert.deepEqual(r.observedTotals,{workedMicros:'172800000000',regularMicros:'144000000000',overtimeMicros:'28800000000',workedMinutes:2880,regularMinutes:2400,overtimeMinutes:480});
    assert.equal(r.preview,null);assert.equal(r.finalizationAvailable,false);
   });
   await t.test('independent complete evidence yields neutral exact-minute CSV only',async()=>{
@@ -32,9 +32,9 @@ test('actual PG18 payroll reader, exact elapsed time, reconciled export and fail
    const missing=await reader({readReconciledCoverage:q=>({...whole(q),coverage:whole(q).coverage.slice(1)})}).read(period);assert.equal(missing.preview,null);
    const stale=await reader({readReconciledCoverage:q=>({...whole(q),sourceRevision:'stale'})}).read(period);assert.equal(stale.preview,null);
   });
-  await t.test('fractional clock seconds remain exact; no invented payroll rounding',async()=>{
+  await t.test('fractional seconds preserved and nearest-minute payroll totals and weekly manual entry available',async()=>{
    await pool.query("UPDATE time_entries SET clock_out=clock_out+interval '1.123456 seconds' WHERE id=6");
-   const r=await reader({readReconciledCoverage:whole}).read(period);assert.equal(r.observedTotals.overtimeMicros,'28801123456');assert.equal(r.preview,null);assert.ok(r.issues.some(i=>i.code==='ROUNDING_POLICY_REQUIRED'));
+   const r=await reader({readReconciledCoverage:whole}).read(period);assert.equal(r.observedTotals.overtimeMicros,'28801123456');assert.equal(r.preview.totals.overtimeMinutes,480);assert.equal(r.observedTotals.overtimeMinutes,480);assert.deepEqual(r.employees[0].weeks.find(w=>w.startDate==='2027-01-03'),{startDate:'2027-01-03',endDate:'2027-01-09',elapsed:true,workedMinutes:2880,regularMinutes:2400,overtimeMinutes:480});assert.ok(!r.issues.some(i=>i.code==='ROUNDING_POLICY_REQUIRED'));
    await pool.query("UPDATE time_entries SET clock_out=clock_out-interval '1.123456 seconds' WHERE id=6");
   });
   await t.test('open flagged entries and overlap block observed totals and export',async()=>{
