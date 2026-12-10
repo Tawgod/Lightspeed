@@ -65,7 +65,13 @@ export function previewDocumentRows({rows,template}){
   for(const key of ['quantity','unitCost','lineTotal'])if(Object.hasOwn(values,key)&&(!nonblank(values[key])||!/^\d+(?:\.\d+)?$/.test(values[key])))warnings.push('REVIEW_'+key);
   if(!['supplierSku','sku','upc','ean','isbn','custom'].some(k=>nonblank(values[k])))warnings.push('IDENTIFIER_UNRESOLVED');
   if(Object.values(values).some(v=>typeof v==='string'&&/^[\t\r\n ]*[=+\-@]/.test(v)))warnings.push('FORMULA_LIKE_TEXT');
-  lines.push({sourceRow:i+1,values,warnings});
+  const mapped=new Set(Object.values(t.columns));
+  const additionalSourceFields=[];
+  for(let columnIndex=0;columnIndex<cells.length;columnIndex++){
+   if(!mapped.has(columnIndex))additionalSourceFields.push({sourceRow:i+1,columnIndex,label:t.headers[columnIndex]??'',value:cells[columnIndex]});
+  }
+  if(additionalSourceFields.some(f=>/^[\t\r\n ]*[=+\-@]/.test(f.value))&&!warnings.includes('FORMULA_LIKE_TEXT'))warnings.push('FORMULA_LIKE_TEXT');
+  lines.push({sourceRow:i+1,values,additionalSourceFields,warnings});
  }
  return {version:DOCUMENT_INTAKE_VERSION,status:'REVIEW_REQUIRED',documentType:t.documentType,templateName:t.name,requiresReview:true,lines};
 }

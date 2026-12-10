@@ -10,9 +10,19 @@ const codes=new Set(['sku','supplierSku','upc','ean','isbn','custom']);
 const exactText=(x,n)=>literal(x,n)&&x.trim()===x&&!/[\r\n\t]/.test(x);
 const valid=(field,value)=>prices.has(field)?money(value):codes.has(field)?exactText(value,256):literal(value,field==='description'?8192:2048);
 const candidate=(value,source,evidenceId)=>({value,source,evidenceId});
-export function buildInvoiceProductPrefill({draft,line,invoiceValues,supplierEvidence=[],catalog=null,approvedPricing=null}={}){
+export function buildInvoiceProductPrefill({draft,line,invoiceValues,additionalSourceFields=[],supplierEvidence=[],catalog=null,approvedPricing=null}={}){
  if(!draft||!id(draft.draftId)||!id(draft.revision)||!id(draft.supplierId)||!id(draft.outletId)||!(draft.poId===null||id(draft.poId))||!exactText(draft.invoiceReference,256)||draft.currency!=='USD'||!line||!id(line.lineId)||!id(line.evidenceId)||!exactText(line.quantity,64)||!exactText(line.unit,64)||!money(line.unitCost)||!invoiceValues||Object.getPrototypeOf(invoiceValues)!==Object.prototype||!Array.isArray(supplierEvidence)||supplierEvidence.length>20)throw Error('INVALID_PREFILL_CONTEXT');
  const options={},warnings=[];
+ if(!Array.isArray(additionalSourceFields)||additionalSourceFields.length>128)throw Error('INVALID_ADDITIONAL_SOURCE_FIELDS');
+ const columns=new Set();let sourceRow=null,additionalLength=0;
+ const additional=additionalSourceFields.map(field=>{
+  if(!field||Object.getPrototypeOf(field)!==Object.prototype||!Number.isSafeInteger(field.sourceRow)||field.sourceRow<2||!Number.isInteger(field.columnIndex)||field.columnIndex<0||field.columnIndex>=128||typeof field.label!=='string'||field.label.length>8192||typeof field.value!=='string'||field.value.length>8192||columns.has(field.columnIndex))throw Error('INVALID_ADDITIONAL_SOURCE_FIELDS');
+  if(sourceRow!==null&&sourceRow!==field.sourceRow)throw Error('ADDITIONAL_SOURCE_SCOPE');
+  if(line.sourceRow!==undefined&&line.sourceRow!==field.sourceRow)throw Error('ADDITIONAL_SOURCE_SCOPE');
+  sourceRow=field.sourceRow;columns.add(field.columnIndex);additionalLength+=field.label.length+field.value.length;
+  if(additionalLength>2000000)throw Error('ADDITIONAL_SOURCE_LIMIT');
+  return {sourceKind:'INVOICE',lineId:line.lineId,evidenceId:line.evidenceId,sourceRow:field.sourceRow,columnIndex:field.columnIndex,label:field.label,value:field.value,disposition:'UNRESOLVED'};
+ });
  const add=(field,value,source,evidenceId)=>{
   if(!fields.includes(field)||value===null||value===undefined||value==='')return;
   if(!valid(field,value)){warnings.push({code:'INVALID_SOURCE_FIELD',field,source,evidenceId});return}
@@ -53,5 +63,5 @@ export function buildInvoiceProductPrefill({draft,line,invoiceValues,supplierEvi
   const preferred=field==='retail'&&current?current:proposed;
   suggestions[field]={value:preferred?.value??null,source:preferred?.source??null,currentValue:current?.value??null,conflict:distinct.length>1,candidates:values,requiresReview:true};
  }
- return {version:INVOICE_PREFILL_VERSION,reconciliationVersion:INVOICE_RECONCILIATION_VERSION,draftId:draft.draftId,draftRevision:draft.revision,lineId:line.lineId,poId:draft.poId,supplierId:draft.supplierId,outletId:draft.outletId,invoiceReference:draft.invoiceReference,currency:draft.currency,invoiceQuantity:line.quantity,invoiceUnit:line.unit,invoiceUnitCost:line.unitCost,productId:catalog?.productId??null,variantId:catalog?.variantId??null,suggestions,warnings,writeAuthority:false};
+ return {version:INVOICE_PREFILL_VERSION,reconciliationVersion:INVOICE_RECONCILIATION_VERSION,draftId:draft.draftId,draftRevision:draft.revision,lineId:line.lineId,poId:draft.poId,supplierId:draft.supplierId,outletId:draft.outletId,invoiceReference:draft.invoiceReference,currency:draft.currency,invoiceQuantity:line.quantity,invoiceUnit:line.unit,invoiceUnitCost:line.unitCost,productId:catalog?.productId??null,variantId:catalog?.variantId??null,suggestions,additionalSourceFields:additional,warnings,writeAuthority:false};
 }

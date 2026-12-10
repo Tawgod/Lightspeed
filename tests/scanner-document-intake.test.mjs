@@ -46,3 +46,19 @@ test('direct row preview enforces aggregate text bound and rejects sparse rows',
  assert.throws(()=>previewDocumentRows({rows:[template.headers,new Array(4)],template}),/INVALID_ROWS/);
  assert.throws(()=>previewDocumentRows({rows:[template.headers,...new Array(1)],template}),/INVALID_ROWS/);
 });
+
+test('unmapped columns retain repeated headings, literal values and formula warnings',()=>{
+ const headers=['SKU','Qty','Unit Cost','Maker code','Maker code'];
+ const t={...template,headers,columns:{sku:0,quantity:1,unitCost:2}};
+ const r=previewDocumentRows({rows:[headers,['0001','2','3.25','00007','=X']],template:t});
+ assert.deepEqual(r.lines[0].additionalSourceFields,[
+  {sourceRow:2,columnIndex:3,label:'Maker code',value:'00007'},
+  {sourceRow:2,columnIndex:4,label:'Maker code',value:'=X'}]);
+ assert.ok(r.lines[0].warnings.includes('FORMULA_LIKE_TEXT'));
+ assert.equal(r.lines[0].values.unitCost,'3.25');
+});
+test('extra cells remain visible even when source column counts differ',()=>{
+ const r=previewDocumentRows({rows:[template.headers,['0001','Model','2','3.25','EXTRA']],template});
+ assert.ok(r.lines[0].warnings.includes('COLUMN_COUNT_MISMATCH'));
+ assert.deepEqual(r.lines[0].additionalSourceFields,[{sourceRow:2,columnIndex:4,label:'',value:'EXTRA'}]);
+});

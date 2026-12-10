@@ -10,3 +10,18 @@ test('same supplier evidence supplements fields; conflicts do not disappear',()=
 test('reject wrong source line or supplier, stale pricing rule',()=>{assert.throws(()=>build({...args,supplierEvidence:[{supplierId:'X',lineId:'L',evidenceId:'SE',values:{}}]}),/SUPPLIER_EVIDENCE_SCOPE/);assert.throws(()=>build({...args,approvedPricing:{ruleId:'R',evidenceId:'PE',lineId:'L',draftRevision:'OLD',currency:'USD',retail:'5'}}),/INVALID_PRICING_PROPOSAL/)});
 test('explicit pricing proposal is labeled and requires review',()=>{const r=build({...args,approvedPricing:{ruleId:'R',evidenceId:'PE',lineId:'L',draftRevision:'R',currency:'USD',retail:'5'}});assert.equal(r.suggestions.retail.value,'5');assert.equal(r.suggestions.retail.source,'PRICING_RULE');assert.equal(r.suggestions.retail.requiresReview,true)});
 test('invalid source numeric identifiers/costs not normalized; no false category identity',()=>{const r=build({...args,invoiceValues:{sku:123,unitCost:'9',category:'Models',msrp:'$2'}});assert.equal(r.suggestions.sku.value,null);assert.equal(r.suggestions.msrp.value,null);assert.equal(r.suggestions.unitCost.value,'3.25');assert.equal(r.suggestions.category.value,'Models');assert.ok(r.warnings.some(x=>x.code==='SOURCE_COST_DIFFERS_FROM_REVIEWED_LINE'))});
+
+test('extra invoice fields survive as scoped unresolved evidence without catalog writes',()=>{
+ const extra=[{sourceRow:2,columnIndex:3,label:'Maker code',value:'00007'},{sourceRow:2,columnIndex:4,label:'Maker code',value:'=X'}];
+ const r=build({...args,line:{...line,sourceRow:2},additionalSourceFields:extra});
+ assert.deepEqual(r.additionalSourceFields.map(x=>[x.label,x.value,x.columnIndex,x.disposition]),[['Maker code','00007',3,'UNRESOLVED'],['Maker code','=X',4,'UNRESOLVED']]);
+ assert.equal(r.additionalSourceFields[0].lineId,'L');assert.equal(r.additionalSourceFields[0].evidenceId,'E');
+ assert.equal(r.invoiceQuantity,'4');assert.equal(r.invoiceUnitCost,'3.25');assert.equal(r.writeAuthority,false);
+ assert.equal(r.suggestions.custom.value,null);
+});
+test('additional field scope, duplicate occurrences and bounds fail closed',()=>{
+ const f={sourceRow:2,columnIndex:3,label:'Code',value:'0001'};
+ assert.throws(()=>build({...args,additionalSourceFields:[f,f]}),/INVALID_ADDITIONAL_SOURCE_FIELDS/);
+ assert.throws(()=>build({...args,line:{...line,sourceRow:3},additionalSourceFields:[f]}),/ADDITIONAL_SOURCE_SCOPE/);
+ assert.throws(()=>build({...args,additionalSourceFields:Array(129).fill(f)}),/INVALID_ADDITIONAL_SOURCE_FIELDS/);
+});
