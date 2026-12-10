@@ -6,6 +6,7 @@ import {createLightspeedProductsRead} from './products.js';
 import {requireLightspeedRows} from './readCollection.js';
 import {timingSafeEqual} from 'node:crypto';
 import {catalogEvidence,createLiveCatalogReferences} from './hcLiveCatalogEvidence.mjs';
+import {createOperationalReads} from './hcOperationalReads.mjs';
 import {createLightspeedCustomersRead} from './customers.js';
 const path='/internal/hc/core/alpha-catalog/v1';
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
@@ -22,6 +23,11 @@ export const hcAlphaCatalogPath=path;
 export function decodeAlphaCatalogRead(x){
  if(!exact(x,['operation','input']))return null;
  const q=x.input;
+ if(x.operation==='nameSearch'&&exact(q,['query'])&&literal(q.query))return x;
+ if(x.operation==='poList'&&exact(q,['after'])&&(q.after===null||typeof q.after==='string'&&/^\d{1,20}$/.test(q.after)))return x;
+ if(x.operation==='poDetail'&&exact(q,['poId'])&&id(q.poId))return x;
+ if(x.operation==='itemBatch'&&exact(q,['ids'])&&Array.isArray(q.ids)&&q.ids.length>=1&&q.ids.length<=40&&q.ids.every(id)&&new Set(q.ids).size===q.ids.length)return x;
+ if(x.operation==='inventory'&&exact(q,['productId'])&&id(q.productId))return x;
  if(x.operation==='references'&&exact(q,['kind'])&&['categories','suppliers','brands','tags'].includes(q.kind))return x;
  if(x.operation==='customerSearch'&&exact(q,['query'])&&literal(q.query)&&q.query.length>=2)return x;
  if(x.operation==='customerDetail'&&exact(q,['customerId'])&&id(q.customerId))return x;
@@ -32,6 +38,7 @@ export function decodeAlphaCatalogRead(x){
 export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalThis.fetch,now=Date.now}={}){
  const transport=createLightspeedTransport({domain,token,fetchImpl,timeoutMs:3500,readRetries:0,maxResponseBytes:2*1024*1024,mutationsAllowed:false});
  const products=createLightspeedProductsRead({transport,apiVersion:'2026-10'});
+ const operational=createOperationalReads({transport});
  const refs=createLiveCatalogReferences({transport}),customers=createLightspeedCustomersRead({transport,apiVersion:'2026-10'});
  const envelope=(data,complete=false)=>({version:'hc.alpha.read/1',readOnly:true,revision,complete,observedAt:new Date(now()).toISOString(),data});
  function codes(p){
@@ -61,6 +68,15 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
  async function read(x){
   const decoded=decodeAlphaCatalogRead(x);if(!decoded)throw unavailable();
   const {operation,input:q}=decoded;
+  if(operation==='poList'||operation==='poDetail'||operation==='itemBatch'||operation==='inventory'){const r=await operational[operation==='itemBatch'?'items':operation](q);return envelope(r.data,r.complete)}
+  if(operation==='nameSearch'){
+   // Original product-name endpoint; resolve exact modern member before selection.
+   const raw=await transport.request('/api/2026-07/products?name='+encodeURIComponent(q.query));
+   const rows=Array.isArray(raw?.data)?raw.data:raw?.data&&id(raw.data.id)?[raw.data]:Array.isArray(raw)?raw:[];
+   need(rows.length<=1000);const matched=rows.filter(p=>id(p.id)&&typeof p.name==='string'&&p.name.toLowerCase().includes(q.query.toLowerCase()));
+   const candidates=await Promise.all([...new Set(matched.map(p=>p.id))].slice(0,8).map(async id=>{const p=row(await products.get(id));need(p?.id===id);return (await member(p)).d}));
+   return envelope({status:candidates.length>1?'AMBIGUOUS':candidates.length?'CANDIDATES':'INCOMPLETE',complete:false,candidates});
+  }
   if(operation==='references'){const r=await refs.list(q.kind);return envelope(r.items,r.complete);}
   if(operation==='customerSearch'||operation==='customerDetail'){
    const project=r=>{need(obj(r)&&id(r.id));const out={customerId:r.id};for(const k of ['first_name','last_name','email','phone','mobile'])if(typeof r[k]==='string'&&r[k].length<=256&&!/[\x00-\x1f\x7f]/.test(r[k]))out[k]=r[k];return out;};
@@ -127,7 +143,8 @@ export function createAlphaCatalogRead({domain,token,currency,fetchImpl=globalTh
    return 'NO_VALID_SAMPLE';
   }catch(e){return e?.code==='LIGHTSPEED_HTTP'&&Number.isInteger(e.status)&&e.status>=400&&e.status<=599?'HTTP_'+e.status:e?.code==='LIGHTSPEED_INCOMPLETE_READ'?'INCOMPLETE':'UNAVAILABLE'}
  }
- return Object.freeze({read,probe,probeLookup});
+ async function probeOperational(){const result={};for(const [key,fn] of [['poList',()=>operational.poList({after:null})],['customerList',async()=>{const rows=requireLightspeedRows(await transport.request('/api/2026-10/customers?page_size=1'));need(rows.length<=1);if(rows.length){const c=await read({operation:'customerDetail',input:{customerId:rows[0].id}});need(c.data.customerId===rows[0].id)}return {data:rows}}],['nameSearch',async()=>{const a=requireLightspeedRows(await transport.request('/api/2026-10/products?page_size=1'));need(a.length===1);return read({operation:'nameSearch',input:{query:a[0].variant_name}})}]])try{const v=await fn();result[key]='PASS';if(key==='poList'&&v.data.items.length){const po=await operational.poDetail({poId:v.data.items[0].poId});result.poDetail='PASS';if(po.data.lines.length){const batch=await operational.items({ids:[po.data.lines[0].productId]});result.itemBatch=batch.complete?'PASS':'PARTIAL'}}}catch(e){result[key]=e?.code==='LIGHTSPEED_HTTP'?'HTTP_'+e.status:'UNAVAILABLE'}return result;}
+ return Object.freeze({read,probe,probeLookup,probeOperational});
 }
 const keyOk=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 function matches(a,b){return keyOk(a)&&keyOk(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))}
@@ -158,7 +175,7 @@ export function createAlphaCatalogMount({environment:e,fetchImpl=globalThis.fetc
  }
  async function probe(){
   if(!reader||e.HC_CORE_ALPHA_PROBE!=='true')return;
-  try{log('HC_ALPHA_CORE_SOURCE:'+await reader.probe());log('HC_ALPHA_CORE_LOOKUP:'+await reader.probeLookup())}catch(e){const s=e?.code==='LIGHTSPEED_HTTP'&&[401,403,404,429].includes(e.status)?'HTTP_'+e.status:'UNAVAILABLE';log('HC_ALPHA_CORE_SOURCE:'+s)}
+  try{log('HC_ALPHA_CORE_SOURCE:'+await reader.probe());log('HC_ALPHA_CORE_LOOKUP:'+await reader.probeLookup());const outcomes=await reader.probeOperational();for(const [k,v] of Object.entries(outcomes))log('HC_OPERATIONAL_READ_'+k+':'+v)}catch(e){const s=e?.code==='LIGHTSPEED_HTTP'&&[401,403,404,429].includes(e.status)?'HTTP_'+e.status:'UNAVAILABLE';log('HC_ALPHA_CORE_SOURCE:'+s)}
  }
  return Object.freeze({handle,probe,ready:!!reader});
 }
