@@ -35,7 +35,7 @@ export async function createGatewayPinRuntime({enabled=false,environment='test',
    if(!r||Object.keys(r).length!==3||![200,400,401,403,409,429,503].includes(r.status)||typeof r.body!=='string'||Buffer.byteLength(r.body)>16384||typeof r.cookie!=='string'||r.cookie.length>256)throw Error('PIN_OWNER_RESPONSE');
    res.writeHead(r.status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(r.cookie?{'Set-Cookie':r.cookie}:{})});res.end(r.body);
   }});
-  return Object.freeze({handle,close});
+  return Object.freeze({handle,close,employeePersonalPinEnabled:typeof authority.employeePersonalPinSession?.handle==='function'&&typeof authority.employeePersonalPinSession?.preflight==='function'});
  }
  if(typeof authority.browserSession==='function'){
   if(typeof admission.admitBound!=='function')throw Error('PIN_OWNER_CONTEXT_UNAVAILABLE');
@@ -47,7 +47,7 @@ export async function createGatewayPinRuntime({enabled=false,environment='test',
    if(!r||Object.keys(r).length!==3||![200,400,401,403,409,429,503].includes(r.status)||typeof r.body!=='string'||Buffer.byteLength(r.body)>16384||typeof r.cookie!=='string'||r.cookie.length>256)throw Error('PIN_OWNER_RESPONSE');
    res.writeHead(r.status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(r.cookie?{'Set-Cookie':r.cookie}:{})});res.end(r.body);
   }});
-  return Object.freeze({handle,close});
+  return Object.freeze({handle,close,employeePersonalPinEnabled:typeof authority.employeePersonalPinSession?.handle==='function'&&typeof authority.employeePersonalPinSession?.preflight==='function'});
  }
  const identity=security.createHcExistingPinIdentity({enabled:true,legacyIdentity,reserveLogin,verifyCaller,requireGeneration:authority.requireGeneration===true});
  const verifyContext=async req=>{const device=await admission.admitHost(req);return device?{tenant,environment,audience,...device}:null};
