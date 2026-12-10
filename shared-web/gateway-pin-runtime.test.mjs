@@ -18,7 +18,7 @@ test('exact released Security chain on Web listener; synthetic authority only',a
  const pinRuntime=await createGatewayPinRuntime({enabled:true,deployment,authority,security});const server=createCommissioningDashboard({pinRuntime});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  const origin='http://127.0.0.1:'+server.address().port;
  const signed=(path,method='GET',body='',cookie='')=>{const h=gateway.signHcGatewayPinRequest({key,method,path,body:Buffer.from(body),cookie,enrollment});return fetch(origin+path,{method,headers:{...h,...(body?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(body?{body}:{})})};
- const dashboard=await fetch(origin+'/HobbyCorner/');assert.equal(dashboard.status,200);assert.match(await dashboard.text(),/Four-digit PIN/);assert.match(dashboard.headers.get('content-security-policy'),/script-src 'sha256-/);
+ const dashboard=await fetch(origin+'/HobbyCorner/');assert.equal(dashboard.status,200);assert.match(await dashboard.text(),/id=\"employee-pin\"/);assert.match(dashboard.headers.get('content-security-policy'),/script-src 'sha256-/);
  assert.equal((await fetch(origin+base)).status,403);assert.equal((await fetch(origin+base+'/login',{method:'POST',headers:{'content-type':'application/json'},body:'{"pin":"0123"}'})).status,403);assert.equal(verified,0);
  assert.equal((await signed(base)).status,401);
  assert.equal((await signed(base+'/login','POST','{"employeeId":"42","pin":"0123"}')).status,400);assert.equal(verified,0);
