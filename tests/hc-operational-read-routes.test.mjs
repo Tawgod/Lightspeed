@@ -1,0 +1,22 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {classifyLaunchToolRead,validAlphaCatalogResponse} from '../services/security/hcLaunchToolRead.mjs';
+import {createAlphaCatalogTestGrant} from '../services/security/hcAlphaCatalogLaunchPorts.mjs';
+const root='/HobbyCorner/tools/receiving/api/hc/v1/';
+const e={HC_LAUNCH_PIN_ONLY:'true',HC_LAUNCH_ALPHA_CATALOG_ENABLED:'true',HC_LAUNCH_ALPHA_CATALOG_OWNER_TEST:'true',HC_OWNER_TIMECLOCK_EMPLOYEE_ID:'42',HC_LAUNCH_ALPHA_CATALOG_TEST_UNTIL:'2026-12-16T23:59:59Z'};
+test('exact protected PO and batch item retrieval, no new write or customer disclosure',()=>{
+ const route=classifyLaunchToolRead(root+'purchase-orders/PO1','','GET');assert.deepEqual(route,{tool:'receiving',operation:'poDetail',input:{poId:'PO1'}});
+ const b={version:'hc.alpha.read/1',readOnly:true,revision:'hc-live-catalog-2026-10-v1',complete:false,observedAt:'2026-12-10T12:00:00Z',data:{poId:'PO1',lines:[{lineId:'L1',productId:'P1',ordered:'4',received:'0'}]}};
+ assert.equal(validAlphaCatalogResponse(b,route),true);
+ assert.equal(validAlphaCatalogResponse({...b,data:{...b.data,customerName:'private'}},route),false);
+ assert.equal(classifyLaunchToolRead(root+'purchase-orders/PO1','','POST'),null);
+ assert.equal(classifyLaunchToolRead(root+'customers/C1','','GET'),null);
+ assert.equal(classifyLaunchToolRead(root+'catalog/items','?ids=P1,P1','GET'),null);
+ assert.deepEqual(classifyLaunchToolRead(root+'catalog/items','?ids=P1,P2','GET').input,{ids:['P1','P2']});
+ assert.equal(classifyLaunchToolRead('/HobbyCorner/tools/product-manager/api/hc/v1/catalog/search','?q=Fixture&limit=100','GET').operation,'nameSearch');
+ const grant=createAlphaCatalogTestGrant({environment:e,now:()=>Date.parse('2026-12-10T12:00:00Z')});
+ const empty={tools:[],operations:[]};
+ assert.equal(grant.allow({...route,employeeId:'42',permissions:empty}),true);
+ assert.equal(grant.allow({...route,employeeId:'43',permissions:empty}),false);
+ assert.equal(grant.allow({...route,operation:'customerDetail',employeeId:'42',permissions:empty}),false);
+ assert.equal(grant.allowWrite({...route,operation:'product.create',employeeId:'42',permissions:empty}),false);
+});
