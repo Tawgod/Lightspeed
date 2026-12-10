@@ -1,6 +1,24 @@
+// Shared PO item reads are bounded and stop scheduling when the session or
+// selected PO changes. Failed batches remain unavailable rather than guessed.
+export async function fetchPoItemBatches({ids,get,isCurrent,isValid}){
+ const byId=new Map();
+ for(let offset=0;offset<ids.length;offset+=80){
+  if(!isCurrent())return null;
+  const chunks=[];for(let i=offset;i<Math.min(offset+80,ids.length);i+=20)chunks.push(ids.slice(i,i+20));
+  const results=await Promise.all(chunks.map(async slice=>{
+   try{const r=await get('/api/hc/v1/catalog/items?'+new URLSearchParams({ids:slice.join(',')}));
+    if(!isValid(r)||!Array.isArray(r.body.data))return [];
+    return r.body.data.filter(d=>slice.includes(d?.productId));
+   }catch{return []}
+  }));
+  if(!isCurrent())return null;
+  for(const result of results)for(const d of result)byId.set(d.productId,d);
+ }
+ return byId;
+}
 // Reuse shared PIN session for protected store data. Label settings/manual
 // work have no separate PIN or account. No browser-side vendor credentials.
-function bindPoReader({labels=false}={}){
+function bindPoReader({labels=false,fetchBatches}={}){
  const $=id=>document.getElementById(id),root=labels?document.querySelector('.hc-page'):$('specialOrderReceivingReview');
  if(!root)return;
  const ref=$(labels?'sourceRef':'receivingPoId'),load=$(labels?'loadSource':'receivingLoad'),status=$(labels?'loading':'receivingNotice'),rows=$(labels?'itemsBody':'receiptRows'),selector=$('hc-po-options'),list=$('hc-po-list'),next=$('hc-po-next'),mode=$('sourceMode');
@@ -53,13 +71,9 @@ function bindPoReader({labels=false}={}){
    if(!id(value))throw Error('Choose a purchase order or enter its exact ID.');
    const r=await s.get('/api/hc/v1/purchase-orders/'+encodeURIComponent(value));if(session!==s||n!==epoch)return;
    const p=r.body?.data;if(!valid(r)||p?.poId!==value||!Array.isArray(p.lines))throw Error();
-   const byId=new Map(),ids=[...new Set(p.lines.map(l=>l.productId))];
-   for(let i=0;i<ids.length;i+=20){
-    const slice=ids.slice(i,i+20);
-    try{const b=await s.get('/api/hc/v1/catalog/items?'+new URLSearchParams({ids:slice.join(',')}));if(session!==s||n!==epoch)return;
-      if(valid(b)&&Array.isArray(b.body.data))for(const d of b.body.data)if(slice.includes(d.productId))byId.set(d.productId,d);
-    }catch{if(session!==s||n!==epoch)return}
-   }
+   const ids=[...new Set(p.lines.map(l=>l.productId))];
+   const byId=await fetchBatches({ids,get:path=>s.get(path),isCurrent:()=>session===s&&n===epoch,isValid:valid});
+   if(!byId||session!==s||n!==epoch)return;
    for(const l of p.lines)addLine(l,byId.get(l.productId));
    status.textContent='PO '+(p.number??p.name??p.poId)+' · '+p.lines.length+' lines · '+byId.size+' of '+ids.length+' unique item details retrieved. Quantities are source observations; no stock or allocation was changed.'+(labels?' PDF and special-order allocation remain unavailable.':' Delivery-level and allocation review remain unavailable.');
   }catch(e){if(session===s&&n===epoch){rows.replaceChildren();status.textContent=e.message&&e.message.startsWith('Choose')?e.message:'Records unavailable. Confirm the PO or product ID and try again.'}}
@@ -99,11 +113,11 @@ export function connectOperationalReadPage(file,html){
   replace('<div class="setting-group"><label for="sourceRef"','<div class="setting-group">'+picker+'</div><div class="setting-group"><label for="sourceRef"');
   replace('Product and purchase-order connections are not available yet. You can prepare sheet settings; data retrieval and printing remain disabled.','Purchase orders and selected product data use the existing shared employee session. No separate label login is required. PDF rendering and automatic special-order allocation are not yet connected.');
   replace('Connection unavailable','Live source review');replace('Awaiting shared data connection','Exact purchase order ID');
-  replace('</body>','<script>('+bindPoReader.toString()+')({labels:true});</script></body>');
+  replace('</body>','<script>('+bindPoReader.toString()+')({labels:true,fetchBatches:'+fetchPoItemBatches.toString()+'});</script></body>');
  }else if(file==='receiving.html'){
   replace('<label class="field">Purchase order ID','<div class="field">'+picker+'</div><label class="field">Purchase order ID');
   replace('Purchase order and delivery connections are unavailable. Allocation and stock changes are disabled.','Select a real purchase order to review line quantities. Delivery allocation and stock changes remain disabled.');
-  replace('</body>','<script>('+bindPoReader.toString()+')();</script></body>');
+  replace('</body>','<script>('+bindPoReader.toString()+')({fetchBatches:'+fetchPoItemBatches.toString()+'});</script></body>');
  }else if(file==='inventory.html'){
   replace('<button type="button" class="primary" disabled id="count">Count</button>','<label>Identifier type<select id="hc-count-kind" disabled><option>SKU</option><option>UPC</option><option>EAN</option><option>ISBN</option><option>CUSTOM</option><option>ITF</option><option>JAN</option></select></label><button type="button" id="hc-count-lookup" disabled>Find identifier</button><button type="button" class="primary" disabled id="count">Count</button>');
   replace('<button disabled>Find product</button>','<button type="button" id="hc-count-name" disabled>Find product</button>');
