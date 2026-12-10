@@ -67,12 +67,16 @@ export function createOperationalReads({transport}){
   return {data:results,complete:results.length===ids.length};
  }
  async function inventory({productId}){
-  const r=await transport.request('/api/2026-07/inventory?product_id='+encodeURIComponent(productId)+'&page_size=100'),d=r?.data??r;
-  const rows=Array.isArray(d)?d:Array.isArray(d?.inventory)?d.inventory:null;need(rows&&rows.length<=100);
+  // Use the original working inventory endpoint. A product may legitimately
+  // have no stock record; do not convert an absent quantity to zero.
+  const r=await transport.request('/api/2026-04/inventory/'+encodeURIComponent(productId)),d=r?.data??r;
+  let rows=Array.isArray(d)?d:Array.isArray(d?.inventory)?d.inventory:d&&id(d.outlet_id)?[d]:null;
+  if(!rows||!rows.length){const p=row(await transport.request('/api/2.0/products/'+encodeURIComponent(productId)));need(p?.id===productId);if(Array.isArray(p.inventory))rows=p.inventory;}
+  need(rows&&rows.length<=100);
   const data=rows.map(x=>{
-   need(id(x.outlet_id)&&(!x.product_id||x.product_id===productId));
-   const out={outletId:x.outlet_id};
-   for(const [k,v] of [['onHand',x.current_amount??x.on_hand??x.quantity],['reorderPoint',x.reorder_point],['reorderAmount',x.reorder_amount]]){
+   const outletId=x.outlet_id??x.outlet?.id;need(id(outletId)&&(!x.product_id||x.product_id===productId));
+   const out={outletId};
+   for(const [k,v] of [['onHand',x.current_amount??x.on_hand??x.quantity??x.count],['reorderPoint',x.reorder_point],['reorderAmount',x.reorder_amount]]){
     if((typeof v==='string'&&/^-?\d{1,18}(?:\.\d{1,8})?$/.test(v))||typeof v==='number'&&Number.isFinite(v))out[k]=String(v);
    }return out;
   });need(new Set(data.map(x=>x.outletId)).size===data.length);return {data,complete:false};
