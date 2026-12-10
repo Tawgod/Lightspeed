@@ -45,7 +45,7 @@ export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmploy
     const check=await verifyPin(payload.pin);
     if(!exact(check,['employeeId','name'])||!employeeId(check.employeeId)||check.employeeId!==bound.employeeId||!cleanName(check.name))return reply(401,'NOT_VERIFIED');
     const t=now(),token=randomToken();if(!Number.isSafeInteger(t)||t<0||!tokenOk(token))return reply(503,'UNAVAILABLE');
-    const key=digest(token),record={key,employeeId:bound.employeeId,webSessionId:bound.webSessionId,createdAt:t,expiresAt:t+lifetime,revoked:false};
+    const key=digest(token),record={key,employeeId:bound.employeeId,webSessionDigest:digest(bound.webSessionId),createdAt:t,expiresAt:t+lifetime,revoked:false};
     if(await store.insert(record)!==true)return reply(503,'UNAVAILABLE');
     if(!sameBinding(await verifyIngress(context),bound))return reply(503,'UNAVAILABLE');
     return reply(200,'UNLOCKED',{employee:{employeeId:bound.employeeId,name:cleanName(check.name)},expiresAt:record.expiresAt},cookie(token));
@@ -57,7 +57,7 @@ export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmploy
    }
    if(!raw)return reply(401,'LOCKED');
    const rec=await store.get(digest(raw)),t=now();
-   if(!rec||rec.revoked||rec.employeeId!==bound.employeeId||rec.webSessionId!==bound.webSessionId||!Number.isSafeInteger(t)||rec.expiresAt<=t){if(rec&&!rec.revoked)await store.revoke(rec.key);return reply(401,'LOCKED',{},cookie(''))}
+   if(!rec||rec.revoked||rec.employeeId!==bound.employeeId||rec.webSessionDigest!==digest(bound.webSessionId)||!Number.isSafeInteger(t)||rec.expiresAt<=t){if(rec&&!rec.revoked)await store.revoke(rec.key);return reply(401,'LOCKED',{},cookie(''))}
    const active=await verifyActiveEmployee(rec.employeeId);
    if(!exact(active,['employeeId','name'])||active.employeeId!==rec.employeeId||!cleanName(active.name)){await store.revoke(rec.key);return reply(401,'LOCKED',{},cookie(''))}
    if(!sameBinding(await verifyIngress(context),bound))return reply(401,'LOCKED',{},cookie(''));
@@ -65,4 +65,24 @@ export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmploy
   }catch{return reply(503,'UNAVAILABLE')}
  };
  return Object.freeze({handle:result,authorize:async context=>{const r=await result(context);if(r.status!==200)return null;let body;try{body=JSON.parse(r.body)}catch{return null}return body.status==='AUTHORIZED'?Object.freeze({...body.employee,expiresAt:body.expiresAt}):null;}});
+}
+
+// Durable Security-owned store. verifyConnection must attest the exact
+// restricted database role/database/version on every checked connection.
+export function createHcEmployeePersonalPinStore({pool,verifyConnection}={}){
+ if(typeof pool?.connect!=='function'||typeof verifyConnection!=='function')throw Error('PERSONAL_PIN_STORE_REQUIRED');
+ async function query(sql,args){let c;try{c=await pool.connect();if(await verifyConnection(c)!==true)throw Error('DB_DENIED');return await c.query(sql,args)}finally{c?.release()}}
+ const valid=x=>x&&Object.getPrototypeOf(x)===Object.prototype;
+ return Object.freeze({
+  async insert(r){
+   if(!valid(r)||Object.keys(r).length!==6||!['key','employeeId','webSessionDigest','createdAt','expiresAt','revoked'].every(k=>Object.hasOwn(r,k))||!/^([a-f0-9]{64})$/.test(r.key)||!employeeId(r.employeeId)||!/^([a-f0-9]{64})$/.test(r.webSessionDigest)||!Number.isSafeInteger(r.createdAt)||!Number.isSafeInteger(r.expiresAt)||r.expiresAt<=r.createdAt||r.revoked!==false)return false;
+   const q=await query('INSERT INTO hc_pin_admin.employee_personal_sessions(tenant,token_digest,employee_id,web_session_digest,created_at,expires_at,revoked) VALUES($1,$2,$3,$4,$5,$6,false) ON CONFLICT DO NOTHING',['hobby-corner',r.key,r.employeeId,r.webSessionDigest,r.createdAt,r.expiresAt]);return q.rowCount===1;
+  },
+  async get(key){
+   if(!/^([a-f0-9]{64})$/.test(key))return null;
+   const q=await query('SELECT token_digest,employee_id,web_session_digest,created_at,expires_at,revoked FROM hc_pin_admin.employee_personal_sessions WHERE tenant=$1 AND token_digest=$2',['hobby-corner',key]);
+   const r=q.rows?.[0];return r?{key:r.token_digest,employeeId:String(r.employee_id),webSessionDigest:r.web_session_digest,createdAt:Number(r.created_at),expiresAt:Number(r.expires_at),revoked:r.revoked}:null;
+  },
+  async revoke(key){if(!/^([a-f0-9]{64})$/.test(key))return false;return (await query('UPDATE hc_pin_admin.employee_personal_sessions SET revoked=true WHERE tenant=$1 AND token_digest=$2 AND revoked=false',['hobby-corner',key])).rowCount===1;}
+ });
 }
