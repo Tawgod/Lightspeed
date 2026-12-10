@@ -40,8 +40,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22.16.0'
+          persist-credentials: false
       - run: node --check services/security/hcLaunchOwnerRoleControl.mjs
       - run: node --check services/security/hcEmployeePersonalPinSession.mjs
       - run: node --check services/security/hcTimeclockPinVerifier.mjs
-      - run: node --test tests/hc-launch-role-policy.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-launch-owner-browser.test.mjs tests/hc-employee-personal-pin-session.test.mjs tests/hc-timeclock-pin-verifier.test.mjs
+      - run: node --test tests/hc-launch-role-policy.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-launch-owner-browser.test.mjs tests/hc-employee-personal-pin-session.test.mjs tests/hc-employee-personal-pin-store.test.mjs tests/hc-timeclock-pin-verifier.test.mjs
