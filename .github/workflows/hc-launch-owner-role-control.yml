@@ -42,4 +42,4 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: node --check services/security/hcLaunchOwnerRoleControl.mjs
-      - run: node --test tests/hc-launch-role-policy.test.mjs tests/hc-owner-local-pin-session.test.mjs
+      - run: node --test tests/hc-launch-role-policy.test.mjs tests/hc-owner-local-pin-session.test.mjs tests/hc-launch-owner-browser.test.mjs
