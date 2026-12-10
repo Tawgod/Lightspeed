@@ -40,7 +40,7 @@ const env=(data,complete=false)=>({status:200,body:{version:'hc.alpha.read/1',re
 function fixture(){
  const els=new Map(),el=id=>{if(!els.has(id))els.set(id,new E());return els.get(id)},callbacks={},calls=[];
  const document={getElementById:el,createElement:()=>new E()},window={addEventListener:(k,f)=>{(callbacks[k]??=[]).push(f)}};
- let search=env({status:'INCOMPLETE',candidates:[product]}),lookup=null,invalidated=null;
+ let search=env({status:'INCOMPLETE',candidates:[product]}),lookup=null,invalidated=null,mounted=null;
  const active={tool:'orders',onSessionInvalidated:f=>{invalidated=f},get:async path=>{
   calls.push(path);if(path.startsWith('/api/hc/v1/customers/search?'))return env(cust);
   if(path.startsWith('/api/hc/v1/customers/'))return env(cust.find(x=>path.endsWith(x.customerId)),true);
@@ -51,11 +51,11 @@ function fixture(){
   throw Error('unexpected fixture read');
  }};
  const Option=function(t,v){this.textContent=t;this.value=v};
- new Function('document','window','Option','URLSearchParams',source.slice(source.indexOf('function connectOrdersSelection(){'))+'\nconnectOrdersSelection();')(document,window,Option,URLSearchParams);
+ new Function('document','window','Option','URLSearchParams','mountSave',source.slice(source.indexOf('function connectOrdersSelection(mountSave){'))+'\nconnectOrdersSelection(mountSave);')(document,window,Option,URLSearchParams,p=>{mounted=p;return {dispose(){}}});
  const emit=(k,detail)=>{for(const fn of callbacks[k]??[])fn({detail})};
  emit('hc:tool-session-ready',active);
  async function selectCustomer(){el('customerSearch').value='Same';await el('alphaFindCustomer').click();assert.ok(!el('customerResults').textContent.includes(c1));assert.ok(el('customerResults').textContent.includes('555-0102'));await pick(el('customerResults'),'Use').click();assert.equal(el('selectedCustomer').textContent,'Same Name');assert.ok(!el('customerSummary').textContent.includes(c1))}
- return {el,calls,emit,selectCustomer,setSearch:v=>{search=v},setLookup:v=>{lookup=v},invalidate:()=>invalidated()};
+ return {el,calls,emit,active,selectCustomer,setSearch:v=>{search=v},setLookup:v=>{lookup=v},invalidate:()=>invalidated(),mounted:()=>mounted};
 }
 test('incomplete match must be selected, then verified and added; leading zeros retained',async()=>{
  const f=fixture();await f.selectCustomer();f.el('quickAddItem').value='0007';await f.el('alphaQuickAdd').click();
@@ -80,4 +80,12 @@ test('different name and SKU candidates do not become a fabricated match',async(
 test('a denied source cannot silently fall back to the other search',async()=>{
  const f=fixture();await f.selectCustomer();f.setLookup({status:403,body:{}});f.el('quickAddItem').value='0007';await f.el('alphaQuickAdd').click();
  assert.equal(f.el('stagedOrderRows').children.length,0);assert.equal(f.el('hc-order-matches').open,false);assert.match(f.el('selectedProduct').textContent,/unavailable/);
+});
+
+test('authorized host ports receive the exact compact draft',async()=>{
+ const f=fixture();assert.equal(f.mounted(),null);await f.selectCustomer();f.el('quickAddItem').value='0007';await f.el('alphaQuickAdd').click();await pick(f.el('newProductResults'),'Use').click();
+ const port={dispatch:async()=>{},newRequestId:()=> 'request-001',assertNoUnresolved:async()=>true};
+ f.emit('hc:tool-session-ready',{...f.active,orderEntry:port});
+ const p=f.mounted();assert.ok(p);assert.deepEqual(p.getDraft(),{customerId:c1,notes:'',items:[{productId:p1,variantId:null,quantity:1,notes:'',orderKind:'SPECIAL_ORDER'}]});
+ p.clearDraft();assert.equal(f.el('stagedOrderRows').children.length,0);
 });
