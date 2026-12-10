@@ -93,7 +93,7 @@ function bindCountCatalog(){
  window.addEventListener('hc:tool-session-ready',e=>{if(e.detail.tool!=='count')return;session=e.detail;update();session.onSessionInvalidated(stop);status.textContent='Catalog connected. Search products; durable count saving remains unavailable.'});stop();
 }
 export function connectOperationalReadPage(file,html){
- const replace=(from,to)=>{if(html.split(from).length!==2)throw Error('OPERATIONAL_READ_SEAM_CHANGED '+file);html=html.replace(from,to)};
+ const replace=(from,to)=>{if(html.split(from).length!==2)throw Error('OPERATIONAL_READ_SEAM_CHANGED '+file);html=html.replace(from,()=>to)};
  const picker='<label for="hc-po-options">Purchase orders</label><select id="hc-po-options" disabled><option>Select a purchase order</option></select><button type="button" id="hc-po-list" disabled>Refresh POs</button><button type="button" id="hc-po-next" disabled>Next page</button>';
  if(file==='labels.html'){
   replace('<div class="setting-group"><label for="sourceRef"','<div class="setting-group">'+picker+'</div><div class="setting-group"><label for="sourceRef"');
