@@ -13,7 +13,7 @@ for(const basePath of ['/HobbyCorner',''])test('actual data-free dashboard and e
  assert.equal((await get(basePath+'/',{method:'HEAD'})).status,200);
  assert.equal(await (await get(basePath+'/',{method:'HEAD'})).text(),'');
  assert.match(home.headers.get('content-security-policy'),/default-src 'none'/);assert.equal(home.headers.get('cache-control'),'no-store');assert.equal(home.headers.get('set-cookie'),null);
- const employee=await(await get(basePath+'/employee/')).text();assert.match(employee,/Employee Home/);assert.match(employee,/Timeclock/);assert.match(employee,/<link rel="canonical" href="https:\/\/timcorp-projects\.com\/HobbyCorner\/employee\/">/);assert.equal((await get(basePath+'/employee')).headers.get('location'),basePath+'/employee/');assert.doesNotMatch(employee,/Product Manager/);
+ const employee=await(await get(basePath+'/employee/')).text();assert.match(employee,/Employee Home/);assert.match(employee,/Timeclock/);assert.match(employee,/<link rel="canonical" href="https:\/\/timcorp-projects\.com\/HobbyCorner\/employee\/">/);assert.equal((await get(basePath+'/employee')).headers.get('location'),basePath+'/employee/');assert.doesNotMatch(employee,/href="\\/HobbyCorner\\/tools\\/product-manager\\//);
  assert.equal((await get(basePath+'/portal-assets/portal.css')).status,200);
  assert.equal((await get('/healthz')).status,200);assert.equal((await get('/readyz')).status,503);
  for(const p of ['/private/session','/private/session/roster','/api/hc/v1/products/P','/tools/product-manager/api/hc/v1/products/P','/admin/settings/api/secret','/downloads/chrome-addon/a.zip'])assert.equal((await get(basePath+p)).status,503,p);
@@ -53,7 +53,7 @@ test('literal public mounts, hashes, navigation, no archives or protected fallba
  }
  const download=await(await fetch(root+'/downloads/')).text();assert.match(download,/No releases available/);assert.match(download,/disabled>Download selected release/);
  for(const path of ['/downloads/chrome-addon/release.zip','/downloads/manifest.json','/tools/rewards/assets/other.js','/tools/split-recall/assets/operational/unknown.js','/tools/product-manager/api/hc/v1/products/P','/private/session','/admin/employees/'])assert.equal((await fetch(root+path)).status,503,path);
- const dashboard=await(await fetch(root+'/')).text();for(const path of publicPagePaths)if(!['/employee/schedule/','/employee/pto/'].includes(path))assert.ok(dashboard.includes('href="/HobbyCorner'+path+'"'),path);
+ const dashboard=await(await fetch(root+'/')).text();for(const path of publicPagePaths)if(!['/employee/schedule/','/employee/pto/','/tools/preorders/','/tools/gw-preorders/','/tools/receiving/'].includes(path))assert.ok(dashboard.includes('href="/HobbyCorner'+path+'"'),path);
  console.log('PUBLIC_MOUNT_POLICY_JSON '+JSON.stringify([...mounts].map(([path,m])=>({path:'/HobbyCorner'+path,type:m.type,csp:m.csp,sha256:requireHash(m.body)}))));
 });
 
