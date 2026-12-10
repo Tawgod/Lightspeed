@@ -29,6 +29,11 @@ if(banner){
  addEventListener('pagehide',()=>{epoch++;active?.invalidate();active=null});
 }`;
 export const sharedToolSessionScript=client+'\n'+entry+'\n'+sharedHeaderScript;
+// A temporary business-service 503 does not prove that the employee session ended.
+// Keep the existing 401/403 invalidation and revalidation unchanged.
+const ordersClient=client.replace("if([401,403,503].includes(r.status)){invalidate();throw Error('SESSION_REQUIRED')}","if([401,403].includes(r.status)){invalidate();throw Error('SESSION_REQUIRED')}if(r.status===503)throw Error('SERVICE_UNAVAILABLE');");
+if(ordersClient===client)throw Error('ORDERS_SESSION_SEAM_CHANGED');
+const ordersSessionScript=ordersClient+'\n'+entry+'\n'+sharedHeaderScript;
 const hash=s=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'";
 export const sharedToolSessionHash=hash(sharedToolSessionScript);
 export const sharedToolUiStyle=sharedFrameStyle;
@@ -43,7 +48,8 @@ export function decorateSharedToolShell(path,html,csp){
  if(!tool&&!labels)return {html,csp};
  if(typeof html!=='string'||typeof csp!=='string'||!csp.includes("connect-src 'none'")||!/<body(?:\s[^>]*)?>/i.test(html)||!/<\/body>/i.test(html)||!/<\/head>/i.test(html))throw Error('REVIEWED_TOOL_SHELL_REQUIRED');
  const session=!!tool&&!admin;
- const sessionHash=session?sharedToolSessionHash:headerScriptHash;
+ const toolScript=tool==='orders'?ordersSessionScript:sharedToolSessionScript;
+ const sessionHash=session?(tool==='orders'?hash(ordersSessionScript):sharedToolSessionHash):headerScriptHash;
  const extend=p=>{
   if(!p.includes("connect-src 'none'")||!/(?:^|; )script-src [^;]+/.test(p)||!/(?:^|; )style-src [^;]+/.test(p))throw Error('REVIEWED_TOOL_CSP_REQUIRED');
   let out=p.replace(/((?:^|; )style-src )([^;]+)/,(_m,prefix,value)=>prefix+(value==="'none'"?sharedToolUiStyleHash:value+' '+sharedToolUiStyleHash));
@@ -57,6 +63,6 @@ export function decorateSharedToolShell(path,html,csp){
  // Remove only the original outer page header; inner workflow headers/tabs remain intact.
  html=html.replace(/(<body(?:\s[^>]*)?>)\s*<header\b[^>]*>[\s\S]*?<\/header>/i,'$1');
  html=html.replace(/<\/head>/i,'<style>'+sharedToolUiStyle+'</style></head>').replace(/<body(?:\s[^>]*)?>/i,'<body class="hc-framed">'+sharedFrameStart(path)+banner);
- html=html.replace(/<\/body>/i,sharedFrameEnd+'<script'+(session?' type="module"':'')+'>'+(session?sharedToolSessionScript:sharedHeaderScript)+'</script></body>');
+ html=html.replace(/<\/body>/i,sharedFrameEnd+'<script'+(session?' type="module"':'')+'>'+(session?toolScript:sharedHeaderScript)+'</script></body>');
  return {html,csp:extend(csp)};
 }
