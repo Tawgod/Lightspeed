@@ -2,6 +2,7 @@
 // no protected-denial fallback, arbitrary file serving, archives or data.
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {connectOperationalReadPage} from './native-operational-reads.mjs';
 import {patchProductManagerWrites} from './native-pm-writes.mjs';
 import {connectNativeWorkflow,scannerProductIntent} from './native-tool-connections.mjs';
 import {decorateSharedToolShell} from './tool-session-shell.mjs';
@@ -68,7 +69,7 @@ export function createPublicMounts(){
  const add=(path,body,type,csp)=>{if(type==='text/html'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp}result.set(path,Object.freeze({body,type,csp}))};
  const page=(path,title,body,extra='')=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://timcorp-projects.com/HobbyCorner'+path+'"><title>'+title+' | Hobby Corner</title><link rel="stylesheet" href="/HobbyCorner/portal-assets/portal.css">'+extra+'</head><body><main><h1>'+title+'</h1>'+body+'</main></body></html>';
  for(const [path,file] of Object.entries(pageFiles)){
-  let html=file==='products.html'?connectProductManager(data[file]):connectNativeWorkflow(file,data[file]);const scripts=hashes(html,'script'),styles=hashes(html,'style');
+  let html=file==='products.html'?connectProductManager(data[file]):connectOperationalReadPage(file,connectNativeWorkflow(file,data[file]));const scripts=hashes(html,'script'),styles=hashes(html,'style');
   if(file==='scanner.html')html=html.replace("script-src 'none'; style-src","script-src "+scripts.join(' ')+"; style-src");
   // Standalone owner workflow content is retained; shared frame supplies global navigation.
   const sameOrigin=file==='rewards/shell.html';
