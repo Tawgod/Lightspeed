@@ -2,7 +2,7 @@
 // The shared host supplies current whole-payroll disclosure authority.
 import {createHash} from 'node:crypto';
 import {isCanonicalId,isCalendarDate} from './attendance-validation.mjs';
-import {aggregateDailyAttendance,aggregateDailyAttendanceExact} from './daily-attendance.mjs';
+import {aggregateDailyAttendance,aggregateDailyAttendanceExact,roundDailyAttendanceToMinutes} from './daily-attendance.mjs';
 import {previewPayroll,allocatePayrollWorkweek} from './payroll-preview.mjs';
 import {preparePayrollSnapshot,exportPayrollPreviewCsv} from './payroll-snapshot.mjs';
 const minute=60000000n,weekLimit=2400n*minute;
@@ -15,6 +15,7 @@ const centralDate=instant=>{const p=Object.fromEntries(new Intl.DateTimeFormat('
 const bounded=(r,n)=>{assert(Array.isArray(r?.rows)&&r.rowCount===r.rows.length&&r.rows.length<=n,'Payroll source incomplete or too large');return r.rows};
 const exact=(v,keys)=>v&&typeof v==='object'&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const amount=a=>({workedMicros:a.total.toString(),regularMicros:a.regularTotal.toString(),overtimeMicros:a.overtimeTotal.toString()});
+const minuteAmount=a=>({workedMinutes:a.total,regularMinutes:a.regularTotal,overtimeMinutes:a.overtimeTotal});
 const validRow=r=>isCanonicalId(r.id)&&isCanonicalId(r.employeeId);
 
 export function createPayrollAdminReader({pool,verifyAuthority,readReconciledCoverage,now=Date.now,maxEntries=20000,maxEmployees=1000,maxRequests=20000}={}){
@@ -41,27 +42,36 @@ export function createPayrollAdminReader({pool,verifyAuthority,readReconciledCov
    for(const rows of [entries,pto])assert(rows.every(r=>validRow(r)&&roster.has(r.employeeId))&&new Set(rows.map(r=>r.id)).size===rows.length,'Incomplete or duplicate roster evidence');
    for(const e of entries){assert(['OPEN','CLOSED','AUTO_CLOSED'].includes(e.status)&&(e.status==='OPEN')===(e.clockOut===null),'Invalid attendance status');roster.get(e.employeeId).entries.push(e)}
    for(const p of pto){assert(isCalendarDate(p.startDate)&&isCalendarDate(p.endDate)&&p.startDate<=p.endDate&&typeof p.usePto==='boolean'&&['PENDING','APPROVED','DENIED','CANCELLED'].includes(p.status),'Invalid PTO request');roster.get(p.employeeId).pto.push(p)}
-   const sourceRevision='payroll:'+hash({decision,employees,entries,pto,periods});
+   const sourceRevision='payroll:'+hash({rounding:'weekly-cumulative-nearest-minute-v1',decision,employees,entries,pto,periods});
    const dates=dayList(coverageStart,coverageEnd),issues=[],rows=[];
    const elapsed=coverageEnd<centralDate(now());
    if(!elapsed)issues.push({code:'WORKWEEK_NOT_COMPLETE'});
    if(periods[0]?.locked)issues.push({code:'PERIOD_ALREADY_LOCKED'});
-   let sum={total:0n,regularTotal:0n,overtimeTotal:0n},allObserved=employees.length>0;
+   let sum={total:0n,regularTotal:0n,overtimeTotal:0n},minuteSum={total:0,regularTotal:0,overtimeTotal:0},allObserved=employees.length>0;
    for(const employee of roster.values()){
     const {id:employeeId,name,active,entries:attendance,pto:requests}=employee;
     // Zero-PTO placeholders ONLY for observed worked-time arithmetic;
     // never evidence of reconciled attendance or authoritative PTO balances.
     const observed=aggregateDailyAttendanceExact({employeeId,startDate:coverageStart,endDate:coverageEnd,entries:attendance,coverage:dates.map(date=>({employeeId,date,approvedPtoMinutes:0,reconciled:true}))});
-    let worked=null,days=[];
+    let worked=null,days=[],weeks=[];
     if(observed.status==='preview'){
      const a=allocatePayrollWorkweek({startDate,endDate,coverageStart,coverageEnd,byDay:new Map(observed.days.map(d=>[d.date,d])),zero:0n,weeklyLimit:weekLimit,worked:r=>r.workedMicros});
      worked=amount(a);days=a.allocations.map(d=>({date:d.date,workedMicros:d.worked.toString(),regularMicros:d.regular.toString(),overtimeMicros:d.overtime.toString()}));
      for(const k of Object.keys(sum))sum[k]+=a[k];
-     if(observed.days.some(d=>d.workedMicros%minute!==0n))issues.push({employeeId,code:'ROUNDING_POLICY_REQUIRED'});
+     const rounded=roundDailyAttendanceToMinutes(observed),byDay=new Map(rounded.days.map(d=>[d.date,d]));
+     const alloc=(startDate,endDate)=>allocatePayrollWorkweek({startDate,endDate,coverageStart,coverageEnd,byDay,zero:0,weeklyLimit:2400,worked:r=>r.workedMinutes});
+     const m=alloc(startDate,endDate);
+     Object.assign(worked,minuteAmount(m));
+     for(const [i,d] of days.entries())Object.assign(d,{workedMinutes:m.allocations[i].worked,regularMinutes:m.allocations[i].regular,overtimeMinutes:m.allocations[i].overtime});
+     for(const k of Object.keys(minuteSum))minuteSum[k]+=m[k];
+     for(let i=0;i<dates.length;i+=7){
+      const weekStart=dates[i],weekEnd=dates[i+6];
+      weeks.push({startDate:weekStart,endDate:weekEnd,elapsed:weekEnd<centralDate(now()),...minuteAmount(alloc(weekStart,weekEnd))});
+     }
     }else{allObserved=false;for(const issue of observed.issues)issues.push({employeeId,...issue})}
     for(const p of requests)if(p.usePto&&p.status==='PENDING')issues.push({employeeId,requestId:p.id,code:'PTO_PENDING'});
     for(const p of requests)if(p.usePto&&p.status==='APPROVED'&&p.startDate!==p.endDate)issues.push({employeeId,requestId:p.id,code:'PTO_DAILY_ALLOCATION_REQUIRED'});
-    rows.push({employeeId,name,active,worked,days,entries:attendance,pto:requests});
+    rows.push({employeeId,name,active,worked,days,weeks,entries:attendance,pto:requests});
    }
    let preview=null;
    // Only independent host-authorized whole-roster/daily coverage can unlock export.
@@ -82,7 +92,7 @@ export function createPayrollAdminReader({pool,verifyAuthority,readReconciledCov
     }
    }
    if(!preview)issues.push({code:'RECONCILIATION_REQUIRED'});
-   const report={schema:'hc.timeclock.payroll-report/1',status:preview?'reconciled-preview':'review',startDate,endDate,coverageStart,coverageEnd,sourceRevision,observedAt:new Date(now()).toISOString(),period:periods[0]??null,employees:rows,issues,observedTotals:allObserved?amount(sum):null,preview,finalizationAvailable:false};
+   const report={schema:'hc.timeclock.payroll-report/1',status:preview?'reconciled-preview':'review',startDate,endDate,coverageStart,coverageEnd,sourceRevision,observedAt:new Date(now()).toISOString(),period:periods[0]??null,employees:rows,issues,roundingPolicy:'weekly-cumulative-nearest-minute-v1',observedTotals:allObserved?{...amount(sum),...minuteAmount(minuteSum)}:null,preview,finalizationAvailable:false};
    assert(Buffer.byteLength(JSON.stringify(report))<=8*1024*1024,'Payroll report exceeds disclosure bound');
    await fence('before-disclosure');
    await client.query('COMMIT');committed=true;
