@@ -84,7 +84,7 @@ export function connectNativeWorkflow(file,html){
   stop();
  }
 
-function connectOrdersSelection(){
+export function connectOrdersSelection(){
  const root=document.getElementById('orders-app'),el=id=>document.getElementById(id);
  const customerSearch=el('customerSearch'),findCustomer=el('alphaFindCustomer'),customerResults=el('customerResults'),customerLabel=el('selectedCustomer'),profile=el('customerProfile'),summary=el('customerSummary');
  const productSearch=el('newProductSearch'),findProduct=el('alphaFindProduct'),kind=el('alphaLookupKind'),productResults=el('newProductResults'),productLabel=el('selectedProduct'),productDetail=el('alphaProductDetailResult'),newProduct=el('hc-order-new-product'),createBox=el('hc-order-create-product'),clearDraft=el('alphaClearOrder');
@@ -126,8 +126,8 @@ function connectOrdersSelection(){
   }catch{if(c===expected&&n===productEpoch)productLabel.textContent='Product detail unavailable; no item selected.'}
  }
  kind.replaceChildren(...['SKU','CUSTOM','UPC','EAN','ISBN','ITF','JAN','NAME'].map(k=>new Option(k==='NAME'?'Product name':k,k)));
- findProduct.onclick=async()=>{if(!c)return;const value=productSearch.value.trim();clearProduct();if(!value||value.length>256){productResults.textContent='Enter an identifier or product name.';return}const active=c,n=productEpoch;productResults.textContent='Searching catalog…';
-  try{const r=await active.get('/api/hc/v1/catalog/'+(kind.value==='NAME'?'search?'+new URLSearchParams({q:value,limit:'100'}):'lookup?'+new URLSearchParams({kind:kind.value,value})));if(c!==active||n!==productEpoch)return;const a=r.body?.data?.candidates;if(!valid(r)||!Array.isArray(a)||a.length>8||a.some(x=>!member(x))||new Set(a.map(x=>x.productId)).size!==a.length)throw Error();
+ findProduct.onclick=async()=>{if(!c)return;const limit=kind.value==='NAME'?100:8;const value=productSearch.value.trim();clearProduct();if(!value||value.length>256){productResults.textContent='Enter an identifier or product name.';return}const active=c,n=productEpoch;productResults.textContent='Searching catalog…';
+  try{const r=await active.get('/api/hc/v1/catalog/'+(kind.value==='NAME'?'search?'+new URLSearchParams({q:value,limit:'100'}):'lookup?'+new URLSearchParams({kind:kind.value,value})));if(c!==active||n!==productEpoch)return;const a=r.body?.data?.candidates;if(!valid(r)||!Array.isArray(a)||a.length>limit||a.some(x=>!member(x))||new Set(a.map(x=>x.productId)).size!==a.length)throw Error();
    productResults.textContent=a.length?'Select the exact item. Results may be incomplete.':'No verified candidate returned; coverage may be incomplete.';
    for(const x of a)button(productResults,x.name+' · '+x.productId,()=>chooseProduct(x,active,n));
   }catch{if(c===active&&n===productEpoch)productResults.textContent='Catalog lookup unavailable.'}
