@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {createPublicMounts} from '../shared-web/public-mounts.mjs';
+import {createCommissioningDashboard} from '../shared-web/commissioning-dashboard.mjs';
+import {chromium} from 'playwright';
 test('live Settings adds accessible security tab and never displays synthetic records or enables writes',()=>{
  const page=createPublicMounts().get('/admin/settings/');
  assert.equal(page.type,'text/html');
@@ -26,4 +28,34 @@ test('existing tab controller supports three tabs, keyboard navigation and prese
  events['0:keydown']({key:'ArrowRight',preventDefault(){}});assert.deepEqual(panels.map(p=>p.hidden),[true,false,true]);assert.equal(tabs[1].focused,true);
  events['1:keydown']({key:'End',preventDefault(){}});assert.deepEqual(panels.map(p=>p.hidden),[true,true,false]);
  events['0:click']();assert.deepEqual(panels.map(p=>p.hidden),[false,true,true]);
+});
+test('Chromium Settings tabs and role page stay fail-closed when Security APIs are unavailable',async t=>{
+ const server=createCommissioningDashboard({gatewaySession:true});
+ await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+ const local='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({headless:true});
+ const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage(),calls=[],errors=[];
+ t.after(async()=>{await context.close();await browser.close();await new Promise(resolve=>server.close(resolve))});page.on('pageerror',e=>errors.push(String(e)));
+ await context.route('https://timcorp-projects.com/HobbyCorner/**',async route=>{
+  const url=new URL(route.request().url());
+  if(url.pathname.startsWith('/HobbyCorner/private/security/')){
+   calls.push({method:route.request().method(),path:url.pathname});
+   return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({status:'UNAVAILABLE'})});
+  }
+  const response=await fetch(local+url.pathname+url.search,{method:route.request().method()});
+  return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+ });
+ const waiting=['devices','roles'].map(route=>page.waitForResponse(r=>new URL(r.url()).pathname==='/HobbyCorner/private/security/'+route));
+ const response=await page.goto('https://timcorp-projects.com/HobbyCorner/admin/settings/');assert.equal(response.status(),200);
+ await page.locator('#security-tab').click();
+ const protectedResponses=await Promise.all(waiting);assert.deepEqual(protectedResponses.map(r=>r.status()),[503,503]);
+ await page.locator('#security-panel').waitFor({state:'visible'});assert.equal(await page.locator('#security-static-fallback').isVisible(),false);
+ assert.equal(await page.locator('#security-admin-live').isVisible(),true);
+ assert.match(await page.locator('#security-admin-live').textContent(),/Security administration unavailable or not authorized/);
+ assert.match(await page.locator('#security-admin-live').textContent(),/Device records unavailable or not authorized/);
+ assert.match(await page.locator('#security-admin-live').textContent(),/Role records unavailable or not authorized/);
+ assert.doesNotMatch(await page.locator('#security-admin-live').textContent(),/Morgan Sample|Fictional administrator/);
+ assert.deepEqual(calls.map(x=>x.path).sort(),['/HobbyCorner/private/security/devices','/HobbyCorner/private/security/roles']);
+ await page.locator('#test-tab').click();assert.equal(await page.locator('#test-panel').isVisible(),true);
+ await page.locator('#live-tab').click();assert.match(await page.locator('#live-panel').textContent(),/Special Orders settings/);
+ assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 });
