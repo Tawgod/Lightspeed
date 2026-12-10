@@ -45,7 +45,7 @@
     "path": "/HobbyCorner/admin/settings/",
     "type": "text/html",
     "csp": "default-src 'none'; script-src 'sha256-nVkl0rLGd/r7AT3RoYmoIpxMdBDc/4jDtiZaZRZiowU=' 'sha256-pEfXWPWvBEYBbh2q4+MCykh+j5Man49tpQUOOTflYis=' 'sha256-xIjHWLWvfi1Nzuc5nWt0gnZ8oolEkQHInZ4Ay/bowSQ='; style-src 'sha256-Rd/ptPydgnTuCnDQqBHPCWr0WAKNA3NqXGCnH7sntrQ=' 'sha256-/VfosscmPtbuApyOK5e3cN+joTnJL2tfYS8VvzovC4g='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/security/owner/session https://timcorp-projects.com/HobbyCorner/private/security/owner/login https://timcorp-projects.com/HobbyCorner/private/security/owner/logout https://timcorp-projects.com/HobbyCorner/private/security/roles https://timcorp-projects.com/HobbyCorner/private/security/role/options https://timcorp-projects.com/HobbyCorner/private/security/role/preview https://timcorp-projects.com/HobbyCorner/private/security/role/confirm https://timcorp-projects.com/HobbyCorner/private/security/role/change-status https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "0b917ba55c99a6f451b22aace2bacfe5a18a4b5decda49ccf93aeca17aabd88c"
+    "sha256": "486f0d12248a9126151fa50cf8dafbe367f0140dcb3c4e156255d55daa705865"
   },
   {
     "path": "/HobbyCorner/tools/special-orders/",
