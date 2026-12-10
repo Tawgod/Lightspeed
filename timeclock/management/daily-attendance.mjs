@@ -39,12 +39,22 @@ function aggregate({employeeId,startDate,endDate,entries,coverage}={}) {
   if(missingDates.length||issues.length)return {status:'incomplete',employeeId,startDate,endDate,missingDates,issues};
   return {status:'preview',employeeId,startDate,endDate,days:[...days].map(([date,day])=>({employeeId,date,workedMicros:day.worked,approvedPtoMinutes:observed.get(date),reconciled:true}))};
 }
-// Exact elapsed time for review only; never silently round raw punch timestamps.
+// Owner policy: nearest minute only, with exact original timestamps retained.
+// Round accumulated net worked time within each Central workweek, not each
+// punch. Differences of rounded cumulative totals preserve weekly totals and
+// avoid cumulative rounding drift or independent rounding at pay-period splits.
+// For payroll callers coverage MUST begin on Sunday (as before).
 export function aggregateDailyAttendanceExact(input){return aggregate(input)}
-export function aggregateDailyAttendance(input){
- const result=aggregate(input);
+export function roundDailyAttendanceToMinutes(result){
  if(result.status!=='preview')return result;
- const issues=result.days.filter(d=>d.workedMicros%minute!==0n).map(d=>({date:d.date,code:'ROUNDING_REQUIRED'}));
- if(issues.length)return {status:'incomplete',employeeId:result.employeeId,startDate:result.startDate,endDate:result.endDate,missingDates:[],issues};
- return {...result,days:result.days.map(({workedMicros,...d})=>({...d,workedMinutes:Number(workedMicros/minute)}))};
+ let cumulative=0n,previous=0n;
+ const days=result.days.map(({workedMicros,...d})=>{
+  if(new Date(d.date+'T00:00:00Z').getUTCDay()===0){cumulative=0n;previous=0n;}
+  cumulative+=workedMicros;
+  const rounded=(cumulative+minute/2n)/minute;
+  const workedMinutes=Number(rounded-previous);previous=rounded;
+  return {...d,workedMinutes};
+ });
+ return {...result,days};
 }
+export function aggregateDailyAttendance(input){return roundDailyAttendanceToMinutes(aggregate(input))}
