@@ -10,7 +10,7 @@ if(banner){
  const tool=banner.getAttribute('data-hc-tool-session'),message=banner.querySelector('[role=status]');
  let active=null,epoch=0;
  const run=async event=>{const e=++epoch;active?.invalidate();active=null;const {status,body}=event.detail??{};
-  if(status!==200){message.textContent=status===401?'Sign in using the PIN in the header.':'Shared employee sign-in unavailable.';return}
+  if(status!==200){message.textContent=status===401?(location.pathname.endsWith('/tools/labels/')?'Label settings are available. Sign in only to retrieve protected PO/product records.':'Sign in using the PIN in the header.'):'Shared employee sign-in unavailable.';return}
   message.textContent='Checking assigned tool access…';
   // Consume the actual header status response once, only within this page.
   // The normal client still validates identity, expiry and tool assignment;
@@ -34,12 +34,12 @@ export const sharedToolSessionHash=hash(sharedToolSessionScript);
 export const sharedToolUiStyle=sharedFrameStyle;
 export const sharedToolUiStyleHash=hash(sharedToolUiStyle);
 const sessionConnect="https://timcorp-projects.com/HobbyCorner/private/session";
-const alphaTools=new Set(['products','scanner','count']);
+const alphaTools=new Set(['products','scanner','count','receiving']);
 const writeTools=new Set(['products','scanner','orders']);
 const alphaConnect=tool=>'https://timcorp-projects.com/HobbyCorner'+sharedToolPaths[tool]+'/api/hc/v1/';
 const tools=new Map(Object.entries(sharedToolPaths).map(([id,p])=>[p+'/',id]));
 export function decorateSharedToolShell(path,html,csp){
- const tool=tools.get(path),labels=path==='/tools/labels/',admin=tool==='settings';
+ const labels=path==='/tools/labels/',tool=labels?'receiving':tools.get(path),admin=tool==='settings';
  if(!tool&&!labels)return {html,csp};
  if(typeof html!=='string'||typeof csp!=='string'||!csp.includes("connect-src 'none'")||!/<body(?:\s[^>]*)?>/i.test(html)||!/<\/body>/i.test(html)||!/<\/head>/i.test(html))throw Error('REVIEWED_TOOL_SHELL_REQUIRED');
  const session=!!tool&&!admin;
