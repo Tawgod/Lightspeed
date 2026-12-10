@@ -36,8 +36,8 @@ test('native HTTP and desktop/mobile Chromium privacy and shared session',async 
     await p.locator('#employee-pin').fill('0123');await p.locator('#employee-pin-form button').click();await p.locator('#ew-results').waitFor({state:'visible'});assert.match(await p.locator('#ew-results').textContent(),/My scheduled shift.*9:00 AM.*5:30 PM.*Open shift/s);assert.equal(reads,1);
     await p.locator('#ew-next').click();await p.locator('#ew-results').waitFor({state:'visible'});assert.equal(reads,2);
     await p.goto(origin+base+'/employee/pto/');await p.locator('#ew-results').waitFor({state:'visible'});assert.match(await p.locator('#ew-results').textContent(),/APPROVED.*Fixture <text>/s);assert.match(await p.locator('#ew-details').textContent(),/balance: not connected/);assert.equal(reads,3);
-    await p.locator('#employee-signout').click();await p.waitForFunction(()=>document.querySelector('#ew-results').textContent==='');assert.equal(await p.locator('#ew-details').textContent(),'');
-    allowed=false;await p.locator('#employee-pin-form').waitFor({state:'visible'});await p.locator('#employee-pin').fill('0123');await p.locator('#employee-pin-form button').click();await p.waitForFunction(()=>document.querySelector('#employee-pin-message').textContent==='Signed in.');assert.equal(await p.locator('#ew-load').isDisabled(),true);assert.equal(reads,3);
+    await p.locator('#employee-signout').click();await p.locator('#ew-results').waitFor({state:'hidden'});assert.equal(await p.locator('#ew-results').textContent(),'');assert.equal(await p.locator('#ew-details').textContent(),'');
+    allowed=false;await p.locator('#employee-pin-form').waitFor({state:'visible'});await p.locator('#employee-pin').fill('0123');await p.locator('#employee-pin-form button').click();await p.locator('[data-hc-tool-session] [role=status]').filter({hasText:'Tool access is not assigned'}).waitFor({state:'visible'});assert.equal(await p.locator('#ew-load').isDisabled(),true);assert.equal(reads,3);
     assert.deepEqual(errors,[]);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    }finally{await c.close()}
   });
