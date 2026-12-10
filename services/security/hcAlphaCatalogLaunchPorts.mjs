@@ -4,17 +4,17 @@ import {allowDurableLaunchPolicy} from './hcLaunchRolePolicy.mjs';
 // Only the already-designated Owner's actual employee identity, only when
 // explicitly configured and unexpired, only exact, explicitly enabled Alpha operations.
 // Existing nonempty durable policy is never overwritten or bypassed.
-const tools=['products','scanner','count'],ops=['lookup','selection','detail','references','customerSearch','customerDetail'];
+const tools=['products','scanner','count'],ops=['lookup','selection','detail','references','customerSearch','customerDetail','nameSearch','poList','poDetail','itemBatch','inventory'];
 const employee=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
 export function createAlphaCatalogTestGrant({environment:e,now=Date.now}={}){
  const current=()=>{const until=Date.parse(e.HC_LAUNCH_ALPHA_CATALOG_TEST_UNTIL??'');return e.HC_LAUNCH_PIN_ONLY==='true'&&e.HC_LAUNCH_ALPHA_CATALOG_ENABLED==='true'&&e.HC_LAUNCH_ALPHA_CATALOG_OWNER_TEST==='true'&&employee(e.HC_OWNER_TIMECLOCK_EMPLOYEE_ID)&&Number.isFinite(until)&&now()<until};
  const empty=p=>Array.isArray(p?.tools)&&p.tools.length===0&&Array.isArray(p.operations)&&p.operations.length===0;
  const assigned=(id,p)=>current()&&id===e.HC_OWNER_TIMECLOCK_EMPLOYEE_ID&&empty(p);
  const writeCurrent=()=>e.HC_LAUNCH_ALPHA_WRITE_ENABLED==='true'&&Number.isFinite(Date.parse(e.HC_LAUNCH_ALPHA_WRITE_TEST_UNTIL??''))&&now()<Date.parse(e.HC_LAUNCH_ALPHA_WRITE_TEST_UNTIL);
- const visibleTools=(id,p)=>assigned(id,p)?[...tools,...(writeCurrent()?['orders']:[])]:[];
+ const visibleTools=(id,p)=>assigned(id,p)?[...tools,'receiving',...(writeCurrent()?['orders']:[])]:[];
  const durableEnabled=()=>e.HC_LAUNCH_PIN_ONLY==='true'&&e.HC_LAUNCH_ALPHA_CATALOG_ENABLED==='true';
  const allow=q=>durableEnabled()&&allowDurableLaunchPolicy(q)||allowTemporary(q);
- const allowTemporary=({employeeId,permissions,tool,operation})=>assigned(employeeId,permissions)&&(tools.includes(tool)||tool==='orders'&&writeCurrent())&&ops.includes(operation)&&(!['customerSearch','customerDetail'].includes(operation)||tool==='orders')&&(operation!=='references'||tool!=='count');
+ const allowTemporary=({employeeId,permissions,tool,operation})=>assigned(employeeId,permissions)&&(tools.includes(tool)||tool==='orders'&&writeCurrent()||tool==='receiving'&&['poList','poDetail','itemBatch','inventory'].includes(operation))&&ops.includes(operation)&&(!['poList','poDetail','itemBatch'].includes(operation)||tool!=='count')&&(!['customerSearch','customerDetail'].includes(operation)||tool==='orders')&&(operation!=='references'||tool!=='count');
  const allowWrite=q=>durableEnabled()&&e.HC_LAUNCH_ALPHA_WRITE_ENABLED==='true'&&allowDurableLaunchPolicy({...q,write:true})||allowTemporaryWrite(q);
  const allowTemporaryWrite=({employeeId,permissions,tool,operation})=>assigned(employeeId,permissions)&&writeCurrent()&&(operation==='status'?Object.values(alphaWriteOperations).some(x=>x.includes(tool)):Object.hasOwn(alphaWriteOperations,operation)&&alphaWriteOperations[operation].includes(tool));
  return Object.freeze({visibleTools,allow,allowWrite});
