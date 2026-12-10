@@ -53,19 +53,25 @@ test('native HTTP mount, denial and actual Chromium desktop/mobile shared sessio
    try{
     await p.goto(origin+base+path);await p.locator('#employee-pin-form').waitFor({state:'visible'});
     assert.equal(await p.locator('#pr-load').isDisabled(),true);assert.equal(requests,0);
-    await p.locator('#employee-pin').fill('0123');await p.locator('#employee-pin-form button').click();await p.waitForFunction(()=>!document.querySelector('#pr-load').disabled);
+    await p.locator('#employee-pin').fill('0123');await p.locator('#employee-pin-form button').click();await waitForState(p,'#pr-load',async el=>!(await el.isDisabled()));
     await p.locator('#pr-month').fill('2027-01');await p.locator('#pr-half').selectOption('first');await p.locator('#pr-load').click();
-    await p.waitForFunction(()=>document.querySelector('#pr-summary-rows').textContent.includes('Fixture <not html>'));
+    await waitForState(p,'#pr-summary-rows',async el=>(await el.textContent()).includes('Fixture <not html>'));
     assert.equal(await p.locator('#pr-worked').textContent(),'48:00');assert.equal(await p.locator('#pr-ot').textContent(),'8:00');assert.equal(requests,1);
     await p.locator('[data-pr-tab="weekly"]').click();assert.match(await p.locator('#pr-weekly-rows').textContent(),/2027-01-032027-01-0948:0040:008:00/);
     await p.locator('[data-pr-tab="issues"]').click();assert.match(await p.locator('#pr-issues-rows').textContent(),/PTO approval pending/i);
     await p.locator('[data-pr-tab="export"]').click();assert.equal(await p.locator('#pr-export-button').isDisabled(),true);assert.equal(await p.locator('#pr-finalize').isDisabled(),true);
-    await p.locator('#employee-signout').click();await p.waitForFunction(()=>document.querySelector('#pr-load').disabled);
+    await p.locator('#employee-signout').click();await waitForState(p,'#pr-load',async el=>await el.isDisabled());
     assert.equal(await p.locator('#pr-summary-rows').textContent(),'');assert.equal(await p.locator('#pr-worked').textContent(),'—');
-    allowed=false;await p.locator('#employee-pin-form').waitFor({state:'visible'});await p.locator('#employee-pin').fill('0123');await p.locator('#employee-pin-form button').click();await p.waitForFunction(()=>document.querySelector('#employee-pin-message').textContent==='Signed in.');
+    allowed=false;await p.locator('#employee-pin-form').waitFor({state:'visible'});await p.locator('#employee-pin').fill('0123');await p.locator('#employee-pin-form button').click();await waitForState(p,'#employee-pin-message',async el=>(await el.textContent())==='Signed in.');
     assert.equal(await p.locator('#pr-load').isDisabled(),true);assert.equal(requests,1);assert.deepEqual(errors,[]);
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    }finally{await context.close()}
   });
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}
 });
+
+async function waitForState(page,selector,predicate,timeout=5000){
+ const end=Date.now()+timeout,locator=page.locator(selector);
+ while(Date.now()<end){if(await predicate(locator))return;await new Promise(resolve=>setTimeout(resolve,25));}
+ throw new Error(`Timed out waiting for ${selector} state`);
+}
