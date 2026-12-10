@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Hobby Corner Toolkit</title>
+  <link rel="stylesheet" href="popup.css"><link rel="stylesheet" href="popup-beta.css">
+</head>
+<body class="hc-ui">
+  <header>
+    <div class="hc-popup-brand"><img src="product-scanner/hc-wordmark.webp" alt="Hobby Corner"><div><h1>Hobby Corner Toolkit</h1><div class="sub">Lightspeed X-Series</div></div></div>
+  </header>
+
+  <section>
+    <label for="sale-ref">Invoice / order number</label>
+    <div class="row">
+      <input id="sale-ref" inputmode="numeric" placeholder="e.g. 20">
+      <button id="detect" class="secondary">Detect</button>
+    </div>
+  </section>
+
+  <section><button id="scan-page" class="primary-scan">Scan Current Supplier Page</button><details style="margin-top:8px;font-size:12px"><summary>Supplier snapshot (optional)</summary><label style="display:block;margin-top:7px"><input id="save-supplier-snapshot" type="checkbox"> Save a small screenshot of the supplier tab with this scan</label><p>Saved locally on this browser as a supplier layout reference. Review pages for customer or employee information before capturing.</p></details><p class="scanner-scope">Scan one supplier product page. Product edits require employee review.</p></section>
+  <section class="actions">
+    <button id="split">Split / Partial Pickup</button>
+    <button id="combine">Find Same-Customer Work Orders</button>
+  </section>
+
+  <section id="status" class="status"></section>
+  <section id="results"></section>
+
+  <script type="module" src="popup.js"></script>
+  <div style="margin-top:10px">
+    <a href="https://special-orders-test-production.up.railway.app/special-orders"
+       target="_blank"
+       class="hc-special-orders-link">
+      Open Special Orders
+    </a>
+  </div>
+</body>
+</html>

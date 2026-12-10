@@ -1,0 +1,56 @@
+name: Shared Web permanent website live acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths: ['.github/workflows/hc-web-permanent-site-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify live Web, gateway and canonical domain if reachable
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {readFileSync} from 'node:fs';
+          const policy=JSON.parse(readFileSync('shared-web/public-mount-policy.json'));
+          const base='/HobbyCorner';
+          const get=(origin,path,method='GET')=>fetch(origin+path,{method,redirect:'manual',signal:AbortSignal.timeout(15000)});
+          async function check(origin,label,gateway){
+            for(const row of policy){
+              const r=await get(origin,row.path);
+              assert.equal(r.status,200,label+' '+row.path);
+              assert.equal(r.headers.get('content-security-policy'),row.csp,row.path);
+              assert.equal(r.headers.get('set-cookie'),null,row.path);
+              assert.equal(createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex'),row.sha256,row.path);
+              assert.equal((await get(origin,row.path,'HEAD')).status,200,row.path);
+            }
+            for(const path of ['/','/employee/','/portal-assets/portal.css'])assert.equal((await get(origin,base+path)).status,200,path);
+            for(const path of ['/private/session','/private/session/roster','/api/hc/v1/products/P','/tools/product-manager/api/hc/v1/products/P','/timeclock/','/admin/employees/','/downloads/chrome-addon/release.zip','/downloads/manifest.json','/tools/rewards/assets/unlisted.js'])assert.equal((await get(origin,base+path)).status,503,path);
+            assert.equal((await get(origin,base+'/downloads/?unexpected=1')).status,404);
+            assert.equal((await get(origin,base+'/downloads/','POST')).status,405);
+            if(gateway){
+              for(const path of ['/','/health','/ResoluteFamily/','/ResoluteFamily/portal'])assert.equal((await get(origin,path)).status,200,path);
+              for(const path of ['/private/session/login','/private/session/logout'])assert.equal((await get(origin,base+path,'POST')).status,503,path);
+              assert.equal((await get(origin,base+'/private/session/login')).status,405);
+            }
+            console.log('PASS_LIVE_PUBLIC_MOUNTS '+label+' '+policy.length+' exact paths GET/HEAD/digest/CSP; protected denials retained');
+          }
+          await check('https://hobby-corner-tools-web-development.up.railway.app','upstream',false);
+          await check('https://timcorp-gateway-git-preview-production.up.railway.app','gateway',true);
+          const apex=await get('https://timcorp-projects.com',base+'/');
+          if(apex.status===200)await check('https://timcorp-projects.com','canonical',true);
+          else if(apex.status===403&&apex.headers.get('cf-mitigated')==='challenge')console.log('CANONICAL_CLOUDFLARE_CHALLENGE: runner not admitted; direct custom domain not verified');
+          else throw Error('Unexpected canonical status '+apex.status);
+          NODE

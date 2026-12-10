@@ -1,0 +1,37 @@
+name: R5 Count Test6 independent acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths: ['shared-web/count-preview*','shared-web/fixtures/inventory-counting/**','.github/workflows/hc-web-count-test6.yml']
+permissions:
+  contents: read
+jobs:
+  count:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bb15e4222ed447a2ccf8ad84d7b898e5b515a582
+          path: .count-source
+          persist-credentials: false
+      - name: Native owner and Web integrity
+        run: |
+          test "$(git -C .count-source rev-parse HEAD)" = "bb15e4222ed447a2ccf8ad84d7b898e5b515a582"
+          test "$(git hash-object shared-web/fixtures/inventory-counting/inventory-count-test-6-portal.html)" = "434aae7f35d210d1ea7266dcbcc9a03e70167e25"
+          node --test .count-source/inventory-counting/integration.test.mjs .count-source/inventory-counting/scan-submission.test.mjs shared-web/count-preview-entry.test.mjs
+      - name: Install isolated Chromium
+        run: |
+          python3 -m venv /tmp/hc-count-browser
+          /tmp/hc-count-browser/bin/pip install playwright==1.51.0
+          /tmp/hc-count-browser/bin/python -m playwright install --with-deps chromium
+      - name: Reciprocal Count browser gate
+        run: /tmp/hc-count-browser/bin/python shared-web/count-preview-browser.py

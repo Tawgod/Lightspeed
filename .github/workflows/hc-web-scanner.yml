@@ -1,0 +1,36 @@
+name: R5 Scanner independent builder and browser acceptance
+on:
+  pull_request:
+    branches: [integration/hobby-corner-consolidation]
+    paths: ['shared-web/scanner-build-*','.github/workflows/hc-web-scanner.yml']
+permissions:
+  contents: read
+jobs:
+  scanner:
+    if: github.event.pull_request.head.ref == 'feature/shared-web-january-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 064f931eb23adc4c55ac58481ef9fe5587211c0f
+          path: .scanner-source
+          persist-credentials: false
+      - name: Install owner PDF acquisition runtime
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Owner native changed read, intake and build regressions
+        run: node --test .scanner-source/tests/scanner-public-lookup.test.mjs .scanner-source/tests/scanner-document-intake.test.mjs .scanner-source/tests/scanner-webpage-template.test.mjs .scanner-source/tests/scanner-web-build.test.mjs
+      - name: Install isolated Chromium
+        run: |
+          python3 -m venv /tmp/hc-scanner-browser
+          /tmp/hc-scanner-browser/bin/pip install playwright==1.51.0
+          /tmp/hc-scanner-browser/bin/python -m playwright install --with-deps chromium
+      - name: Independent deterministic build and real browser
+        run: /tmp/hc-scanner-browser/bin/python shared-web/scanner-build-browser.py

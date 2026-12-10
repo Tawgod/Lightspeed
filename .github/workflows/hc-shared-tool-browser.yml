@@ -1,0 +1,61 @@
+name: HC reusable shared tool browser client
+on:
+  push:
+    branches: [feature/hc-shared-tool-session-20261207, feature/hc-shared-tool-ui-live-20261209, feature/hc-alpha2-catalog-web-20261209, feature/hc-alpha2-write-unified-frame-20261209, fix/hc-dashboard-workflow-cleanup-20261209, feature/hc-live-native-scanner-create-20261209, feature/hc-live-native-pm-orders-20261209, feature/hc-operational-data-web-20261210]
+    paths:
+      - 'shared-web/**'
+      - 'tests/hc-shared-tool-shell.test.mjs'
+      - '.github/workflows/hc-shared-tool-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: node --test shared-web/tool-session-client.test.mjs shared-web/shared-page-frame.test.mjs
+      - run: node --test shared-web/native-tool-connections.test.mjs
+        if: github.ref_name == 'feature/hc-live-native-scanner-create-20261209' || github.ref_name == 'feature/hc-live-native-pm-orders-20261209' || github.ref_name == 'feature/hc-operational-data-web-20261210'
+      - run: node --test shared-web/native-pm-writes.test.mjs
+        if: github.ref_name == 'feature/hc-live-native-pm-orders-20261209' || github.ref_name == 'feature/hc-operational-data-web-20261210'
+      - name: Native browser workflow fixtures
+        if: github.ref_name == 'feature/hc-live-native-pm-orders-20261209' || github.ref_name == 'feature/hc-operational-data-web-20261210'
+        run: |
+          python3 -m venv /tmp/hc-native-browser
+          /tmp/hc-native-browser/bin/pip install playwright==1.51.0
+          /tmp/hc-native-browser/bin/python -m playwright install --with-deps chromium
+          node --input-type=module -e "import {createCommissioningDashboard} from './shared-web/commissioning-dashboard.mjs';createCommissioningDashboard({pinRuntime:{handle:async()=>false,close:()=>{}}}).listen(18080,'127.0.0.1')" > /tmp/hc-native-server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/hc-native-server.log' EXIT
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:18080/healthz
+          /tmp/hc-native-browser/bin/python shared-web/native-pm-orders-browser.py http://127.0.0.1:18080
+      - name: Generate exact public tool mount manifest
+        run: |
+          node --input-type=module <<'NODE'
+          import {createPublicMounts} from './shared-web/public-mounts.mjs';
+          import {createHash} from 'node:crypto';
+          import {sharedToolSessionHash} from './shared-web/tool-session-shell.mjs';
+          const rows=[...createPublicMounts()].map(([path,{body,type,csp}])=>({path:'/HobbyCorner'+path,type,csp,sha256:createHash('sha256').update(body).digest('hex')}));
+          console.log('HC_TOOL_MANIFEST '+JSON.stringify(rows));
+          console.log('HC_TOOL_HASH '+sharedToolSessionHash);
+          console.log('HC_TOOL_DOWNLOADS_FIXTURE '+Buffer.from(createPublicMounts().get('/downloads/').body).toString('base64'));
+          NODE
+
+      - run: node shared-web/pin-release-build-test.mjs
+        if: github.ref_name == 'feature/hc-shared-tool-session-20261207' || contains(github.event.head_commit.message, 'Finalize exact')
+      - name: Build and install private shared tool package
+        if: github.ref_name == 'feature/hc-shared-tool-session-20261207'
+        run: bash shared-web/pack-tool-development.sh "$(git rev-parse HEAD)" /tmp/hc-web-tool-package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref_name == 'feature/hc-shared-tool-session-20261207'
+        with:
+          name: hc-shared-tool-session-alpha3
+          path: /tmp/hc-web-tool-package/
+          if-no-files-found: error
+          retention-days: 30

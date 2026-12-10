@@ -1,0 +1,16 @@
+FROM node:22.16.0-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --chown=node:node package.json ./
+COPY --chown=node:node services/publicBasePath.js services/publicBasePath.js
+COPY --chown=node:node shared-web/portal.mjs shared-web/fixture-mount.mjs shared-web/interactive-mount.mjs shared-web/dashboard-presentation.mjs shared-web/route-directory.mjs shared-web/
+COPY --chown=node:node shared-web/settings-entry.mjs shared-web/settings-layout.mjs shared-web/tool-preview-entry.mjs shared-web/
+COPY --chown=node:node shared-web/fixtures/admin-settings/ shared-web/fixtures/admin-settings/
+COPY --chown=node:node shared-web/fixtures/product-manager/ shared-web/fixtures/product-manager/
+COPY --chown=node:node shared-web/fixtures/unified-orders/ shared-web/fixtures/unified-orders/
+COPY --chown=node:node shared-web/preview-entry.mjs shared-web/accepted-preview-entry.mjs shared-web/
+COPY --chown=node:node shared-web/fixtures/timeclock-v5/ shared-web/fixtures/timeclock-v5/
+COPY --chown=node:node shared-web/count-preview-entry.mjs shared-web/count-preview-entry.mjs
+COPY --chown=node:node shared-web/fixtures/inventory-counting/ shared-web/fixtures/inventory-counting/
+USER node
+CMD ["node","shared-web/accepted-preview-entry.mjs"]

@@ -1,0 +1,23 @@
+# R1 isolated native acceptance image, not a Railway HTTP service.
+# Build only from reviewed exact checkout inputs listed in private-development.md.
+FROM node:22.16.0-bookworm-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+COPY --chown=node:node package.json ./
+COPY --chown=node:node services/publicBasePath.js services/publicBasePath.js
+COPY --chown=node:node shared-web/portal.mjs shared-web/route-directory.mjs shared-web/fixture-mount.mjs shared-web/interactive-mount.mjs shared-web/dashboard-presentation.mjs shared-web/private-development.mjs shared-web/private-development.test.mjs shared-web/
+COPY --chown=node:node .timeclock-source/package.json .timeclock-source/package.json
+COPY --chown=node:node .timeclock-source/timeclock/management/development-pin-fixture.mjs .timeclock-source/timeclock/management/identity-loopback.mjs .timeclock-source/timeclock/management/restricted-identity-pool.mjs .timeclock-source/timeclock/management/
+COPY --chown=node:node .timeclock-source/timeclock/hcSecureIdentity.js .timeclock-source/timeclock/hcSecureIdentityHttp.js .timeclock-source/timeclock/
+COPY --chown=node:node .security-source/services/security/ .security-source/services/security/
+COPY --chown=node:node .security-source/tests/fixtures/hcTimeclockDevelopmentSession.mjs .security-source/tests/fixtures/hcPrivateDevelopmentBrowserSession.mjs .security-source/tests/fixtures/
+COPY --chown=node:node .core-source/package.json .core-source/package.json
+COPY --chown=node:node .core-source/services/lightspeed/ .core-source/services/lightspeed/
+COPY --chown=node:node .core-source/routes/alphaSharedReads.js .core-source/routes/alphaSharedReads.js
+COPY --chown=node:node .catalog-source/package.json .catalog-source/package.json
+COPY --chown=node:node .catalog-source/services/lightspeed/ .catalog-source/services/lightspeed/
+COPY --chown=node:node .pm-source/product-manager/operational/ .pm-source/product-manager/operational/
+COPY --chown=node:node .pm-source/product-manager/rehearsal/core-alpha-consumer.mjs .pm-source/product-manager/rehearsal/core-alpha-view.mjs .pm-source/product-manager/rehearsal/
+COPY --chown=node:node .scanner-source/extension/product-scanner/scanner-lookup.mjs .scanner-source/extension/product-scanner/scanner-public-lookup.mjs .scanner-source/extension/product-scanner/scanner-lookup-ui.mjs .scanner-source/extension/product-scanner/
+USER node
+CMD ["node","--test","shared-web/private-development.test.mjs"]
