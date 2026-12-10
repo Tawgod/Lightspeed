@@ -7,6 +7,9 @@ on:
       - 'shared-web/**'
       - 'tests/hc-employee-schedule-pto-web.test.mjs'
       - 'tests/hc-payroll-admin-web.test.mjs'
+      - 'tests/hc-security-settings-client.test.mjs'
+      - 'tests/hc-security-settings-shell.test.mjs'
+      - 'tests/hc-shared-tool-shell.test.mjs'
   pull_request:
     branches: [feature/hc-employee-schedule-pto-web-20261210]
     paths:
@@ -14,6 +17,9 @@ on:
       - 'shared-web/**'
       - 'tests/hc-employee-schedule-pto-web.test.mjs'
       - 'tests/hc-payroll-admin-web.test.mjs'
+      - 'tests/hc-security-settings-client.test.mjs'
+      - 'tests/hc-security-settings-shell.test.mjs'
+      - 'tests/hc-shared-tool-shell.test.mjs'
 permissions:
   contents: read
 jobs:
@@ -42,4 +48,4 @@ jobs:
           console.log('EMPLOYEE_OPERATIONS_MANIFEST_VERIFIED '+manifest.length);
           NODE
       - name: Run employee, payroll and shared frame browser regressions
-        run: node --test tests/hc-employee-schedule-pto-web.test.mjs tests/hc-payroll-admin-web.test.mjs shared-web/shared-page-frame.test.mjs
+        run: node --test tests/hc-employee-schedule-pto-web.test.mjs tests/hc-payroll-admin-web.test.mjs tests/hc-security-settings-client.test.mjs tests/hc-security-settings-shell.test.mjs tests/hc-shared-tool-shell.test.mjs shared-web/shared-page-frame.test.mjs
