@@ -44,7 +44,7 @@ function fixture(){
  const active={tool:'orders',onSessionInvalidated:f=>{invalidated=f},get:async path=>{
   calls.push(path);if(path.startsWith('/api/hc/v1/customers/search?'))return env(cust);
   if(path.startsWith('/api/hc/v1/customers/'))return env(cust.find(x=>path.endsWith(x.customerId)),true);
-  if(path.startsWith('/api/hc/v1/catalog/search?'))return search;
+  if(path.startsWith('/api/hc/v1/catalog/search?'))return typeof search==='function'?search(path):search;
   if(path.startsWith('/api/hc/v1/catalog/lookup?'))return lookup??search;
   if(path.startsWith('/api/hc/v1/catalog/selection?'))return env({status:'VERIFIED_SELECTION',candidates:[path.includes(p2)?other:product]},true);
   if(path.startsWith('/api/hc/v1/products/'))return env(path.includes(p2)?other:product);
@@ -68,3 +68,5 @@ test('matching a quick entry retains quantity and notes and sends the exact veri
 test('unmatched drafts cannot be submitted to the order service',async()=>{const f=fixture();await f.selectCustomer();f.el('quickAddItem').value='unknown';await f.el('alphaQuickAdd').click();f.emit('hc:tool-session-ready',{...f.active,orderEntry:{dispatch:async()=>{},newRequestId:()=> 'request-001',assertNoUnresolved:async()=>true}});assert.throws(()=>f.mounted().getDraft(),/Match every/)});
 test('customer popup presents the returned customer and clears on session withdrawal',async()=>{const f=fixture();await f.selectCustomer();f.el('hc-update-customer').click();assert.equal(f.el('hc-customer-update').open,true);assert.equal(f.el('hc-customer-first').value,'Same');assert.equal(f.el('hc-customer-phone').value,'555-0101');f.invalidate();assert.equal(f.el('hc-customer-update').open,false);assert.equal(f.el('hc-customer-phone').value,'')});
 test('search denies inconsistent response and never selects a product automatically',async()=>{const f=fixture();await f.selectCustomer();f.setSearch({status:403,body:{}});f.el('newProductName').value='Kit';await f.el('alphaFindProduct').click();assert.equal(f.el('hc-order-matches').open,false);assert.equal(f.el('stagedOrderRows').children.length,0);assert.match(f.el('selectedProduct').textContent,/unavailable/)});
+
+test('shorter search probes surface partial and misspelled product suggestions without choosing one',async()=>{const f=fixture();await f.selectCustomer();f.setSearch(path=>path.includes('q=time')||path.includes('q=spir')?env({status:'CANDIDATES',candidates:[product]}):env({status:'INCOMPLETE',candidates:[]}));f.el('newProductName').value='timespirall';await f.el('alphaFindProduct').click();assert.ok(f.el('hc-order-matches').open);assert.ok(pick(f.el('newProductResults'),'Use'));assert.equal(f.el('stagedOrderRows').children.length,0);assert.ok(f.calls.some(x=>x.includes('q=time')));});
