@@ -9,7 +9,7 @@ const row=x=>x?.data&&!Array.isArray(x.data)?x.data:x;
 const decimal=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?String(x):typeof x==='string'&&/^\d{1,18}(?:\.\d{1,8})?$/.test(x)?x:null;
 const integer=x=>typeof x==='string'&&/^\d{1,20}$/.test(x)?x:Number.isSafeInteger(x)&&x>=0?String(x):null;
 const need=x=>{if(!x)throw Error('OPERATIONAL_READ_UNAVAILABLE')};
-const copy=(o,k,x)=>{if(literal(x))o[k]=x};
+const copy=(o,k,x)=>{if(literal(x))o[k]=x.trim()};
 function po(p){
  need(id(p?.id));
  const d={poId:p.id};
@@ -23,21 +23,23 @@ function po(p){
 }
 export function createOperationalReads({transport}){
  async function poList({after=null}={}){
-  const body=await transport.request('/api/2026-04/purchase_orders?page_size=100'+(after?'&after='+encodeURIComponent(after):''));
-  const rows=requireLightspeedRows(body);need(rows.length<=100);
-  const items=rows.filter(x=>!x.deleted_at).map(po);need(new Set(items.map(x=>x.poId)).size===items.length);
+  const body=await transport.request('/api/2026-07/consignments?type=SUPPLIER&page_size=100'+(after?'&after='+encodeURIComponent(after):''));
+  const rows=requireLightspeedRows(body);need(rows.length<=1000);
+  // Legacy consignment API is the original stock-order source. A vendor
+  // returning a non-supplier record is never passed through.
+  const items=rows.filter(x=>!x.deleted_at&&x.type==='SUPPLIER'&&id(x.id)).map(po);need(items.length<=100);need(new Set(items.map(x=>x.poId)).size===items.length);
   const cursor=integer(body?.version?.max);
   const next=rows.length&&cursor&&(!after||BigInt(cursor)>BigInt(after))?cursor:null;
-  return {data:{items,next},complete:rows.length===0||rows.length<100&&!next};
+  return {data:{items,next},complete:rows.length===0||rows.length<100&&!next&&items.length===rows.length};
  }
  async function poDetail({poId}){
   // Modern metadata is independently checked before disclosing legacy lines.
-  const p=row(await transport.request('/api/2026-04/purchase_orders/'+encodeURIComponent(poId)));
-  need(p?.id===poId&&!p.deleted_at);
+  const p=row(await transport.request('/api/2.0/consignments/'+encodeURIComponent(poId)));
+  need(p?.id===poId&&p.type==='SUPPLIER'&&!p.deleted_at);
   const raw=await transport.request('/api/2.0/consignments/'+encodeURIComponent(poId)+'/products');
   const lines=requireLightspeedRows(raw);need(lines.length<=1000);
   const result=lines.map(l=>{
-   need(id(l?.id)&&id(l.product_id));const d={lineId:l.id,productId:l.product_id,ordered:decimal(l.count??l.quantity_ordered??l.quantity),received:decimal(l.received??l.quantity_received)};
+   const productId=l.product_id??l.product?.id;need(id(l?.id)&&id(productId));const d={lineId:l.id,productId,ordered:decimal(l.count??l.quantity_ordered??l.quantity),received:decimal(l.received??l.quantity_received)};
    copy(d,'name',l.product?.name??l.name);copy(d,'sku',l.product?.sku??l.sku);
    return d;
   });need(new Set(result.map(l=>l.lineId)).size===result.length);
