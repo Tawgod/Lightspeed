@@ -17,7 +17,7 @@ const pins={
  'inventory.html':'dd4c01c224b068784ebfd50cb3b106a84ed7ce62',
  'scanner.html':'bc8d2a13e2084a7c1f0e8be58c2757ed9f9c5997',
  'labels.html':'388a443dc7f58632637d983b8f07031ff7c5d9fb',
- 'settings.html':'a78a213d62eccc21e604ef368fde92c5024a31b6',
+ 'settings.html':'6524dc7c011938e8003832d831a926642d0ba827',
  'orders.html':'c127d0b673161c6b6ed707c4ceba3c1f6b948b11',
  'preorders.html':'6aaac23aa61343b1358c8b28e1ddf2506d450d0a',
  'gw-preorders.html':'77732a7cd24b08415c78c5d88e81ffd966bea161',

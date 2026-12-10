@@ -6,14 +6,29 @@ const same=(a,b)=>a===b||a&&b&&typeof a==='object'&&typeof b==='object'&&Array.i
 export function mountHcSecuritySettings({root,client=createHcSecuritySettingsClient(),documentRef=globalThis.document}={}){
  if(!root||!documentRef)throw Error('SETTINGS_ROOT_REQUIRED');
  const d=documentRef,button=(label,fn)=>{const b=node(d,'button',label);b.type='button';b.addEventListener('click',fn);return b};
- const heading=node(d,'h2','Security administration'),message=node(d,'p','Load current authorization records.'),body=node(d,'div'),editor=node(d,'div');
+ const heading=node(d,'h2','Owner security administration'),message=node(d,'p','Owner session required. Employee PIN sign-in does not grant Owner access.'),body=node(d,'div'),editor=node(d,'div'),authPanel=node(d,'section'),authMessage=node(d,'p','Enter the separate Owner password to manage roles.'),loginForm=node(d,'form'),passwordLabel=node(d,'label','Owner password'),password=node(d,'input'),loginButton=node(d,'button','Sign in as Owner'),logoutButton=node(d,'button','Sign out Owner');
  message.setAttribute('role','status');message.setAttribute('aria-live','polite');
+ authMessage.setAttribute('role','status');authMessage.setAttribute('aria-live','polite');
+ password.type='password';password.autocomplete='current-password';password.required=true;password.maxLength=1800;
+ loginButton.type='submit';logoutButton.type='button';logoutButton.hidden=true;
+ passwordLabel.append(password);loginForm.append(passwordLabel,loginButton,logoutButton);authPanel.append(authMessage,loginForm);
  let gen=0,loaded=null,busy=false;
  const controls=node(d,'div');controls.className='actions';
- const loadButton=button('Load security settings',()=>void load());controls.append(loadButton);
- root.replaceChildren(heading,message,controls,body,editor);
+ const loadButton=button('Check Owner session and reload roles',()=>void load());controls.append(loadButton);
+ root.replaceChildren(heading,message,authPanel,controls,body,editor);
  const clear=()=>{gen++;client.invalidate();loaded=null;body.replaceChildren();editor.replaceChildren();};
- const status=s=>{message.textContent=({DENIED:'Administrator authorization required.',UNAVAILABLE:'Security administration is not connected.',STALE:'The record changed. Reload before trying again.',LAST_STORE_DEVICE:'The last authorized store computer cannot be revoked.',EXPIRED:'This request or preview expired.',UNKNOWN:'Outcome unknown. Inspect the change status before another attempt.',READBACK_UNVERIFIED:'A receipt was found, but current records could not be verified.',RECEIPT_VERIFIED:'Change receipt verified; current records reloaded.'})[s]??s};
+ const status=s=>{message.textContent=({DENIED:'Owner authorization required.',SESSION_REQUIRED:'Owner session required. Sign in with the separate Owner password.',RATE_LIMITED:'Too many Owner password attempts. Try again after the security limit resets.',ALREADY_SIGNED_IN:'An Owner session is already active in this browser. Check its status and reload.',UNAVAILABLE:'Security administration is not connected.',STALE:'The record changed. Reload before trying again.',EXPIRED:'This preview expired.',UNKNOWN:'Outcome unknown. Inspect the recorded change status before another attempt.',READBACK_UNVERIFIED:'A receipt was found, but current role records could not be verified.',RECEIPT_VERIFIED:'Change receipt verified; current roles reloaded.',LOGGED_OUT:'Owner signed out.'})[s]??s};
+ const explainAuth=s=>authMessage.textContent=({SESSION_REQUIRED:'Owner-only access. Employee PIN sign-in does not grant Owner access.',RATE_LIMITED:'Too many attempts. Wait before trying again.',NOT_VERIFIED:'Owner password could not be verified.',DENIED:'Owner sign-in was denied.',UNAVAILABLE:'Owner sign-in is unavailable.',ALREADY_SIGNED_IN:'An Owner session is already active. Reload the session status.'})[s]??'Owner-only role administration.';
+ function showOwner(auth){
+  const signedIn=auth?.status==='AUTHENTICATED';
+  loginForm.hidden=signedIn;password.value='';
+  logoutButton.hidden=!signedIn;
+  if(signedIn){authMessage.textContent='Owner session active until '+new Date(auth.expiresAt).toLocaleString()+'. Employee PIN sign-in does not grant Owner access.';message.textContent='Load current role records when ready.'}
+  else explainAuth(auth?.status??'SESSION_REQUIRED');
+ }
+ loginForm.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;let supplied=password.value;password.value='';busy=true;loginButton.disabled=true;authMessage.textContent='Checking Owner password…';try{const r=await client.ownerLogin(supplied);supplied='';password.value='';if(r.status==='AUTHENTICATED'){showOwner(r);busy=false;await load()}else{showOwner(r);status(r.status)}}finally{supplied='';password.value='';busy=false;loginButton.disabled=false}});
+ logoutButton.addEventListener('click',async()=>{if(busy)return;busy=true;logoutButton.disabled=true;try{const r=await client.ownerLogout();loaded=null;body.replaceChildren();editor.replaceChildren();showOwner({status:'SESSION_REQUIRED'});status(r.status)}finally{busy=false;logoutButton.disabled=false}});
+ const ruleLabel=x=>(x.toolId??'products (initial policy)')+' · '+x.kind+' · '+x.operationId+' · '+Object.entries(x.scope).map(([k,v])=>k==='environment'&&v==='test'?'Live Alpha 2':v).join(' / ');
  function field(parent,label,type='text',value=''){const l=node(d,'label',label),x=node(d,'input');x.type=type;x.value=value;l.append(x);parent.append(l);return x}
  function select(parent,label,rows){const l=node(d,'label',label),s=node(d,'select');for(const [value,title] of rows){const o=node(d,'option',title);o.value=value;s.append(o)}l.append(s);parent.append(l);return s}
  const closeEditor=()=>{client.invalidate();editor.replaceChildren()};
@@ -26,27 +41,11 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
   try{
    const p=await client.requestPreview(kind,intent);if(g!==gen)return;
    if(p.status!=='PREVIEW'){status(p.status);editor.replaceChildren();return}
-   const summary=kind==='device'?p.impact:p.affectedCount+' employee session policy record(s) affected. Current permissions will be independently evaluated.';
+   const summary=p.affectedCount+' employee policy record(s) affected. Security will independently resolve permissions; the Live Alpha 2 label is presentation only and does not alter stored scope.';
    editor.replaceChildren(node(d,'h3','Confirm security change'),node(d,'p',summary),node(d,'p','Reason: '+intent.reason));
    const confirm=button('Confirm change',async()=>{if(busy||g!==gen)return;busy=true;confirm.disabled=true;editor.replaceChildren(node(d,'p','Submitting confirmed change…'));try{const r=await client.confirm();status(r.status);if(client.getUncertain()){editor.replaceChildren(node(d,'p','Inspect the recorded result; do not repeat the change.'),button('Inspect change status',()=>void inspect()))}else{editor.replaceChildren();if(r.status!=='COMMITTED_REPORTED'){busy=false;await load();status(r.status)}}}finally{busy=false}});
    editor.append(confirm,button('Cancel',closeEditor));
   }finally{busy=false}
- }
- function deviceIntent(kind,row){
-  if(busy||client.getUncertain())return;
-  closeEditor();editor.append(node(d,'h3',kind[0].toUpperCase()+kind.slice(1)+' '+row.label));
-  const reason=field(editor,'Reason'),nickname=kind==='rename'?field(editor,'New nickname','text',row.label):null;
-  if(kind==='approve')editor.append(node(d,'p','Verify the request code shown on the requesting computer: '+row.requestId.slice(0,8).toUpperCase()));
-  editor.append(button('Review change',()=>{const r=reason.value.trim(),l=nickname?.value.trim()??null;if(!r||r.length>250||nickname&&(!l||l.length>80)){status('Enter a valid reason and nickname.');return}void stage('device',{kind,target:row.requestId?{requestId:row.requestId}:{site:row.site,device:row.device,generation:row.generation},expectedRevision:row.revision,reason:r,label:l})}),button('Cancel',closeEditor));
- }
- function renderDevices(v){
-  const s=node(d,'section');s.id='computer-authorization';s.append(node(d,'h3','Computer authorization'));
-  if(v.status!=='OK'){s.append(node(d,'p','Device records unavailable or not authorized.'));body.append(s);return}
-  s.append(node(d,'h3','Pending requests'));if(!v.pending.length)s.append(node(d,'p','No current pending requests.'));
-  for(const r of v.pending){const x=node(d,'article');x.append(node(d,'strong',r.label),node(d,'p',r.site+' · Request '+r.requestId.slice(0,8).toUpperCase()),button('Approve',()=>deviceIntent('approve',r)),button('Decline',()=>deviceIntent('deny',r)));s.append(x)}
-  s.append(node(d,'h3','Authorized computers'));if(!v.devices.length)s.append(node(d,'p','No currently authorized computers returned.'));
-  for(const r of v.devices){const x=node(d,'article');x.append(node(d,'strong',r.label),node(d,'p',r.site+' · Expires '+new Date(r.expiresAt).toLocaleString()),button('Rename',()=>deviceIntent('rename',r)),button('Revoke',()=>deviceIntent('revoke',r)));s.append(x)}
-  body.append(s)
  }
  async function roleEditor(kind,row){
   if(busy||client.getUncertain()||loaded?.roles?.status!=='OK')return;closeEditor();const g=gen;busy=true;
@@ -61,7 +60,7 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
     const name=field(editor,'Role name','text',row?.label??''),checks=[];
     const search=field(editor,'Find operation, field or scope','search'),list=node(d,'div');editor.append(list);
     search.addEventListener('input',()=>{const term=search.value.trim().toLowerCase();for(const [,rule,l] of checks)l.hidden=!([rule.toolId??'products',rule.kind,rule.operationId,...Object.values(rule.scope)].join(' ').toLowerCase().includes(term))});
-    for(const rule of o.rules){const l=node(d,'label'),c=node(d,'input');c.type='checkbox';c.checked=!!row?.rules.some(x=>same(x,rule));l.append(c,node(d,'span',(rule.toolId??'products (initial policy)')+' · '+rule.kind+' · '+rule.operationId+' · '+Object.values(rule.scope).join(' / ')));list.append(l);checks.push([c,rule,l])}
+    for(const rule of o.rules){const l=node(d,'label'),c=node(d,'input');c.type='checkbox';c.checked=!!row?.rules.some(x=>same(x,rule));l.append(c,node(d,'span',ruleLabel(rule)));list.append(l);checks.push([c,rule,l])}
     value=()=>({label:name.value.trim(),rules:checks.filter(([c])=>c.checked).map(([,r])=>r)})
    }else if(kind==='role.retire'){target=row.id;editor.append(node(d,'p','Retire '+row.label+' and remove its memberships.'))}
    else{
@@ -71,7 +70,7 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
      const s=select(editor,'Role',[]);
      const refresh=()=>{const eligible=roles.filter(x=>r.document.memberships.some(m=>m.employeeId===e.value&&m.roleId===x.id)===(kind==='membership.revoke'));s.replaceChildren(...eligible.map(x=>{const opt=node(d,'option',x.label);opt.value=x.id;return opt}));s.value=eligible[0]?.id??''};
      e.addEventListener('change',refresh);refresh();value=()=>s.value||null
-    }else{let rules=[];const s=select(editor,'Exact operation and scope',[]);const refresh=()=>{rules=o.rules.filter(x=>r.document.individual.some(m=>m.employeeId===e.value&&same(m.rule,x))===(kind==='individual.revoke'));s.replaceChildren(...rules.map((x,i)=>{const opt=node(d,'option',(x.toolId??'products (initial policy)')+' · '+x.kind+' · '+x.operationId+' · '+Object.values(x.scope).join(' / '));opt.value=String(i);return opt}));s.value=rules.length?'0':''};e.addEventListener('change',refresh);refresh();value=()=>s.value===''?null:rules[Number(s.value)]??null}
+    }else{let rules=[];const s=select(editor,'Exact operation and scope',[]);const refresh=()=>{rules=o.rules.filter(x=>r.document.individual.some(m=>m.employeeId===e.value&&same(m.rule,x))===(kind==='individual.revoke'));s.replaceChildren(...rules.map((x,i)=>{const opt=node(d,'option',ruleLabel(x));opt.value=String(i);return opt}));s.value=rules.length?'0':''};e.addEventListener('change',refresh);refresh();value=()=>s.value===''?null:rules[Number(s.value)]??null}
    }
    editor.append(button('Review change',()=>{const why=reason.value.trim(),t=typeof target==='function'?target():target,v=value();if(!why||why.length>250){status('Enter a reason.');return}if((kind.startsWith('membership.')||kind.startsWith('individual.'))&&(!t||v===null)){status('No eligible employee, role or exact rule selected.');return}void stage('role',{kind,target:t,value:v,expectedRevision:r.revision,reason:why})}),button('Cancel',closeEditor));
   }finally{busy=false}
@@ -86,23 +85,8 @@ export function mountHcSecuritySettings({root,client=createHcSecuritySettingsCli
   if(busy)return;
   if(client.getUncertain()){editor.replaceChildren(button('Inspect change status',()=>void inspect()));return}
   clear();const g=gen;busy=true;loadButton.disabled=true;status('Loading current Security records…');
-  try{const r=await client.load();if(g!==gen||!r)return;loaded=r;renderDevices(r.devices);renderRoles(r.roles);status(r.devices.status==='OK'||r.roles.status==='OK'?'Current records loaded. Changes require server approval.':'Security administration unavailable or not authorized.')}finally{busy=false;loadButton.disabled=false}
+  try{const r=await client.load();if(g!==gen||!r)return;showOwner(r.owner);if(r.owner.status!=='AUTHENTICATED'){loaded=null;body.replaceChildren();editor.replaceChildren();status(r.owner.status);return}loaded={roles:r.roles};renderRoles(r.roles);status(r.roles.status==='OK'?'Current roles loaded. Changes require Owner authorization and server readback.':r.roles.status)}finally{busy=false;loadButton.disabled=false}
  }
- function deactivate(){clear();status('Load current authorization records.')}
+ function deactivate(){clear();status('Owner session required. Sign in with the separate Owner password.')}
  return Object.freeze({load,deactivate});
-}
-export function mountHcDeviceRequest({root,client=createHcSecuritySettingsClient(),documentRef=globalThis.document}={}){
- if(!root||!documentRef)throw Error('REQUEST_ROOT_REQUIRED');
- const d=documentRef,heading=node(d,'h2','Request computer authorization'),label=node(d,'label','Computer nickname'),name=node(d,'input'),loc=node(d,'label','Location'),site=node(d,'select'),send=node(d,'button','Request authorization'),check=node(d,'button','Check approval'),status=node(d,'p');
- name.maxLength=80;label.append(name);for(const v of ['store','home']){const o=node(d,'option',v);o.value=v;site.append(o)}loc.append(site);status.setAttribute('role','status');send.type=check.type='button';root.replaceChildren(heading,label,loc,send,check,status);
- let busy=false,attempted=false;
- function display(r){
-  status.textContent=({PENDING:()=> 'Pending. Ask an administrator to approve code '+r.requestId.slice(0,8).toUpperCase()+'. Request expires '+new Date(r.expiresAt).toLocaleString()+'.',APPROVED:()=> 'Approved until '+new Date(r.expiresAt).toLocaleString()+'. Return to the dashboard and enter your PIN.',EXPIRED:()=> 'Authorization expired. You may request authorization again.',DENIED:()=> 'Authorization denied or not available. Contact an administrator if this persists.',NOT_FOUND:()=> 'No request found. If this is a new computer, enter a nickname and request authorization.',INVALID:()=> 'Enter a valid computer nickname.',UNAVAILABLE:()=> 'Status could not be verified. Check approval before attempting another request.'})[r.status]?.()??'Authorization status unavailable.';
-  if(['PENDING','APPROVED'].includes(r.status)){attempted=true;send.disabled=true}
-  else if(['EXPIRED','NOT_FOUND'].includes(r.status)){attempted=false;send.disabled=false}
-  else if(r.status==='INVALID'){attempted=false;send.disabled=false}
-  else if(attempted)send.disabled=true;
- }
- send.addEventListener('click',async()=>{if(busy||send.disabled)return;const l=name.value.trim();if(!l||l.length>80){display({status:'INVALID'});return}busy=true;attempted=true;send.disabled=true;try{display(await client.requestDevice(site.value,l))}finally{busy=false}});
- check.addEventListener('click',async()=>{if(busy)return;busy=true;check.disabled=true;try{display(await client.requestStatus())}finally{busy=false;check.disabled=false}});
 }
