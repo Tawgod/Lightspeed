@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 18d249c35f91288eed6d3d992f06e7b020870577
+          ref: 8cb5d6af5aaa51f27416a7a3be623446c392a6ce
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -25,7 +25,10 @@ jobs:
           import {createPublicMounts} from './shared-web/public-mounts.mjs';
           import {createHash} from 'node:crypto';
           const manifest=[...createPublicMounts()].map(([path,m])=>({path:'/HobbyCorner'+path,type:m.type,csp:m.csp,sha256:createHash('sha256').update(m.body).digest('hex')}));
-          console.log('EMPLOYEE_MOUNT_MANIFEST '+JSON.stringify(manifest));
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          assert.deepEqual(manifest,JSON.parse(readFileSync('shared-web/public-mount-policy.json','utf8')));
+          console.log('EMPLOYEE_MOUNT_MANIFEST_VERIFIED '+manifest.length);
           NODE
       - name: Browser dependencies
         run: |
