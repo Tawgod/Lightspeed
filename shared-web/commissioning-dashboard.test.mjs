@@ -56,3 +56,11 @@ test('literal public mounts, hashes, navigation, no archives or protected fallba
  const dashboard=await(await fetch(root+'/')).text();for(const path of publicPagePaths)assert.ok(dashboard.includes('href="/HobbyCorner'+path+'"'),path);
  console.log('PUBLIC_MOUNT_POLICY_JSON '+JSON.stringify([...mounts].map(([path,m])=>({path:'/HobbyCorner'+path,type:m.type,csp:m.csp,sha256:requireHash(m.body)}))));
 });
+
+test('Employee Home personal PIN is page-scoped and uses only exact inline script hashes',async t=>{
+ const server=createCommissioningDashboard({basePath:'/HobbyCorner',gatewaySession:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const origin='http://127.0.0.1:'+server.address().port;const response=await fetch(origin+'/HobbyCorner/employee/');const html=await response.text();
+ assert.equal(response.status,200);assert.match(html,/Enter your Timeclock PIN/);assert.match(html,/up to 10 minutes/);assert.match(html,/hc-personal-lock/);assert.match(html,/keepalive:true/);assert.match(html,/employee\\/personal\\/unlock/);
+ const csp=response.headers.get('content-security-policy');const scriptHashes=[...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].map(([,s])=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'");assert.equal(scriptHashes.length,2);for(const hash of scriptHashes)assert.ok(csp.includes(hash),hash);assert.match(csp,/connect-src 'self'/);assert.doesNotMatch(csp,/unsafe-inline|unsafe-eval/);
+ const protectedResponse=await fetch(origin+'/HobbyCorner/private/employee/personal/session');assert.equal(protectedResponse.status,503);
+});
