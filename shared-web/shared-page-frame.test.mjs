@@ -19,7 +19,7 @@ test('all mounted pages have one identical global sidebar, one header, one PIN l
   if(path==='/employee/'){assert.match(html,/Locked\. Your workstation sign-in does not unlock personal employee information/);assert.match(html,/disabled>Unlock employee home/);assert.doesNotMatch(html,/href="\/HobbyCorner\/(?:employee\/(?:schedule|pto|pay-history)|timeclock)\//);}
   if(path==='/')for(const child of moduleChildPaths)assert.ok(!html.includes('href="/HobbyCorner'+child+'"'),child);
   if(path==='/tools/product-scanner/')assert.match(html,/Catalog connected · Identifier or product name/);
-  if(path==='/'){assert.doesNotMatch(html,/<h2>Administration<\/h2>|<h2>Operational status<\/h2>|connections pending/);assert.match(html,/Catalog API connected · Native edits pending/);}
+  if(path==='/'){assert.doesNotMatch(html,/<h2>Administration<\/h2>|<h2>Operational status<\/h2>|connections pending/);assert.match(html,/Catalog workspace · Individual edit interface available; bulk commit pending/);}
   if(path==='/admin/settings/')assert.match(html,/Employee sign-in does not grant Owner access/);
   if(path==='/tools/labels/')assert.match(html,/No separate label login/);
   if(path==='/downloads/')assert.match(html,/No releases available/);
