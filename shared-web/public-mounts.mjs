@@ -1,6 +1,7 @@
 // Owner-reviewed public, disconnected pages ONLY. Literal routes, pinned blobs,
 // no protected-denial fallback, arbitrary file serving, archives or data.
 import {readFileSync} from 'node:fs';
+import {decorateSecuritySettingsShell} from './security-settings-shell.mjs';
 import {patchPmReviewInterface} from '../product-manager/operational/demo-review-interface.mjs';
 import {createHash} from 'node:crypto';
 import {connectOperationalReadPage} from './native-operational-reads.mjs';
@@ -14,7 +15,11 @@ const pins={
  'inventory.html':'dd4c01c224b068784ebfd50cb3b106a84ed7ce62',
  'scanner.html':'bc8d2a13e2084a7c1f0e8be58c2757ed9f9c5997',
  'labels.html':'388a443dc7f58632637d983b8f07031ff7c5d9fb',
- 'settings.html':'a925b982e99360e77a4b0af5aac3d730a2db4337',
+ 'employee-schedule.html':'88b5953736ae74a5eb0ac046f38d7e880974d743',
+ 'employee-pto.html':'d48279a6780ee4756f28af3b64cae642a8747b04',
+ 'payroll.html':'8ff3b42de97cb735ffff289dd24f337dee75619e',
+ 'settings.html':'9d01ff435c4de95e45620708d48d854542f52bd8',
+ 'orders-settings.html':'bb43a6dafbb9afadc299671e2b6fbb8229f38a0f',
  'orders.html':'c127d0b673161c6b6ed707c4ceba3c1f6b948b11',
  'preorders.html':'6aaac23aa61343b1358c8b28e1ddf2506d450d0a',
  'gw-preorders.html':'77732a7cd24b08415c78c5d88e81ffd966bea161',
@@ -29,7 +34,7 @@ const pins={
 };
 const pageFiles={
  '/tools/product-manager/':'products.html','/tools/inventory-counting/':'inventory.html','/tools/product-scanner/':'scanner.html',
- '/tools/labels/':'labels.html','/admin/settings/':'settings.html','/tools/special-orders/':'orders.html',
+ '/tools/labels/':'labels.html','/admin/settings/':'settings.html','/admin/payroll/':'payroll.html','/employee/schedule/':'employee-schedule.html','/employee/pto/':'employee-pto.html','/tools/special-orders/':'orders.html','/tools/special-orders/settings/':'orders-settings.html',
  '/tools/preorders/':'preorders.html','/tools/gw-preorders/':'gw-preorders.html','/tools/receiving/':'receiving.html',
  '/tools/rewards/':'rewards/shell.html'
 };
@@ -68,10 +73,10 @@ export function createPublicMounts(){
   return [file,b.toString('utf8')];
  }));
  const result=new Map();
- const add=(path,body,type,csp)=>{if(type==='text/html'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp}result.set(path,Object.freeze({body,type,csp}))};
+ const add=(path,body,type,csp)=>{if(type==='text/html'){const decorated=decorateSharedToolShell(path,body,csp);body=decorated.html;csp=decorated.csp;if(path==='/admin/settings/'){const owner=decorateSecuritySettingsShell(body,csp);body=owner.html;csp=owner.csp}}result.set(path,Object.freeze({body,type,csp}))};
  const page=(path,title,body,extra='')=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://timcorp-projects.com/HobbyCorner'+path+'"><title>'+title+' | Hobby Corner</title><link rel="stylesheet" href="/HobbyCorner/portal-assets/portal.css">'+extra+'</head><body><main><h1>'+title+'</h1>'+body+'</main></body></html>';
  for(const [path,file] of Object.entries(pageFiles)){
-  let html=file==='products.html'?connectProductManager(data[file]):connectOperationalReadPage(file,connectNativeWorkflow(file,data[file]));const scripts=hashes(html,'script'),styles=hashes(html,'style');
+  let html=file==='products.html'?connectProductManager(data[file]):connectOperationalReadPage(file,connectNativeWorkflow(file,data[file]));if(file==='orders.html'){const nav=/<nav class="tabs" aria-label="Orders tools">[\s\S]*?<\/nav>/;if(!nav.test(html))throw Error('ORDERS_SETTINGS_NAV_SEAM');html=html.replace(nav,m=>m.replace('</nav>','<a href="/HobbyCorner/tools/special-orders/settings/">Settings</a></nav>'));}const scripts=hashes(html,'script'),styles=hashes(html,'style');
   if(file==='scanner.html')html=html.replace("script-src 'none'; style-src","script-src "+scripts.join(' ')+"; style-src");
   // Standalone owner workflow content is retained; shared frame supplies global navigation.
   const sameOrigin=file==='rewards/shell.html';

@@ -4,10 +4,12 @@
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
+import {employeePersonalScript} from './employee-personal-browser.mjs';
 import {moduleChildPaths,sharedFrameStart,sharedFrameEnd,sharedFrameStyle,sharedFrameScript,sharedHeaderScript,frameStyleHash,headerScriptHash,navScriptHash} from './shared-page-frame.mjs';
 import {createPublicMounts,publicPagePaths} from './public-mounts.mjs';
 import {routes,sharedPortalStylesheet} from './portal.mjs';
 import {intendedOrigin,intendedBase} from './route-directory.mjs';
+const employeePersonalScriptHash="'sha256-"+createHash('sha256').update(employeePersonalScript).digest('base64')+"'";
 const target=Object.freeze({project:'bb6eb74e-5990-44d0-abb5-d65ed89e4154',environment:'64f32196-52c6-4f42-a299-406e181adde8'});
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const head={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive, nosnippet','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
@@ -19,17 +21,19 @@ export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime
  const mounts=basePath===intendedBase?createPublicMounts():new Map();
  if(gatewaySession===true&&basePath!==intendedBase)throw TypeError('Canonical gateway session required');
  const pinEnabled=pinRuntime!==null||gatewaySession===true;
+ const personalPinEnabled=gatewaySession===true||pinRuntime?.employeePersonalPinEnabled===true;
  const pageHead={...head,'Content-Security-Policy':head['Content-Security-Policy'].replace("style-src 'self'","style-src 'self' "+frameStyleHash)+"; script-src "+(pinEnabled?headerScriptHash:navScriptHash)+(pinEnabled?"; connect-src 'self'":"")};
+ const personalCsp=personalPinEnabled?pageHead['Content-Security-Policy'].replace(headerScriptHash,headerScriptHash+' '+employeePersonalScriptHash).replace("connect-src 'self'","connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout https://timcorp-projects.com/HobbyCorner/private/employee/personal/unlock https://timcorp-projects.com/HobbyCorner/private/employee/personal/logout"):pageHead['Content-Security-Policy'];
  const canonical=p=>intendedOrigin+intendedBase+p;
  const groups=['Store tools','Orders & purchasing','Resources'];
  // Deployed capabilities, not fabricated runtime health or a permission grant.
  // Keep status aligned with actual released backend features; a session event
  // independently updates the current user's tool access using the header check.
- const capabilities=Object.freeze({inventory:['count','Catalog API connected · Count workflow pending'],products:['products','Catalog API connected · Native edits pending'],scanner:['scanner','Exact lookup connected · Creation workflow pending'],orders:['orders','Customer creation connected · Order workflow pending'],labels:['','Label page available · Data connection pending']});
+ const capabilities=Object.freeze({inventory:['count','Catalog API connected · Count workflow pending'],products:['products','Catalog workspace · Individual edit interface available; bulk commit pending'],scanner:['scanner','Catalog lookup and item creation interface · Verify current access'],orders:['orders','Customer and item entry · Durable order save pending'],labels:['','Label page available · Data connection pending']});
  const cards=ids=>ids.map(r=>{const cap=capabilities[r.id];return '<article class="card"><h2>'+esc(r.label)+'</h2>'+(mounts.has(r.path)?'<span class="status-pill">'+esc(cap?.[1]??(r.id==='downloads'?'Downloads available':'Workflow integration pending'))+'</span>'+(cap?.[0]?'<span class="status-pill" data-hc-dashboard-tool="'+cap[0]+'"></span>':'')+'<a href="'+url(r.path)+'">Open '+esc(r.label)+'</a>':'<span class="status-pill">Not available yet</span><button disabled type="button">Unavailable</button>')+'</article>'}).join('');
- const page=(active,title,body)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"><style>'+sharedFrameStyle+'</style></head><body class="hc-framed">'+sharedFrameStart(active,{basePath,pinEnabled})+'<main><h1>'+title+'</h1>'+body+'</main>'+sharedFrameEnd+'<script>'+(pinEnabled?sharedHeaderScript:sharedFrameScript)+'</script></body></html>';
+ const page=(active,title,body,extraScript='')=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' | Hobby Corner</title><meta name="robots" content="noindex, nofollow, noarchive, nosnippet"><link rel="canonical" href="'+canonical(active)+'"><link rel="stylesheet" href="'+url('/portal-assets/portal.css')+'"><style>'+sharedFrameStyle+'</style></head><body class="hc-framed">'+sharedFrameStart(active,{basePath,pinEnabled})+'<main><h1>'+title+'</h1>'+body+'</main>'+sharedFrameEnd+'<script>'+(pinEnabled?sharedHeaderScript:sharedFrameScript)+'</script>'+(extraScript?'<script>'+extraScript+'</script>':'')+'</body></html>';
  const home=page('/','Tool Dashboard','<p class="intro">Shared workspace for Hobby Corner store operations.</p>'+groups.map(g=>'<section><h2>'+g+'</h2><div class="dashboard-links">'+cards(routes.filter(r=>r.group===g&&!moduleChildPaths.includes(r.path)))+'</div></section>').join(''));
- const employee=page('/employee/','Employee Home','<section class="panel"><div class="panel-body"><h2>Personal employee access</h2><p>Locked. Your workstation sign-in does not unlock personal employee information.</p><p>Separate personal PIN verification is not connected yet.</p><button type="button" disabled>Unlock employee home</button></div></section>');
+ const employee=page('/employee/','Employee Home','<section class="panel"><div class="panel-body"><h2>Personal employee access</h2><p id="hc-personal-message" role="status" aria-live="polite">Locked. Re-enter the same four-digit Timeclock PIN you use for the website. '+(personalPinEnabled?'':'Personal PIN verification is not connected.')+'</p><form id="hc-personal-pin-form" autocomplete="off"><label for="hc-personal-pin">Your existing Timeclock PIN</label><input id="hc-personal-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="off" required><button type="submit"'+(personalPinEnabled?'':' disabled')+'>Unlock employee home</button></form><section id="hc-personal-content" hidden><h2>Employee page unlocked</h2><p>Personal access verified for <strong id="hc-personal-name"></strong>.</p><p>Access closes when you leave Employee Home or after ten minutes. Personal services will be available when their authorized connections are ready.</p><ul><li>My Timeclock &amp; recorded hours</li><li>My schedule &amp; available shifts</li><li>My PTO &amp; time-off requests</li><li>My pay history</li></ul><p>No personal records are loaded yet.</p><button type="button" id="hc-personal-lock">Lock employee home</button></section></div></section>',personalPinEnabled?employeePersonalScript:'');
  const publicHandler=(req,res)=>{
   const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{...pageHead,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body)};
   const path=req.url;
@@ -41,7 +45,7 @@ export function createCommissioningDashboard({basePath='/HobbyCorner',pinRuntime
   if(path===url('/'))return send(200,home,'text/html; charset=utf-8');
   if(path===url('/admin')||path===url('/admin/'))return send(308,'','text/plain; charset=utf-8',{Location:url('/admin/settings/')});
   if(path===url('/employee'))return send(308,'','text/plain; charset=utf-8',{Location:url('/employee/')});
-  if(path===url('/employee/'))return send(200,employee,'text/html; charset=utf-8');
+  if(path===url('/employee/'))return send(200,employee,'text/html; charset=utf-8',{'Content-Security-Policy':personalCsp});
   if(path===url('/portal-assets/portal.css'))return send(200,styles,'text/css; charset=utf-8');
   if(!path.startsWith(basePath+'/'))return send(404,'Not found');
   const mount=mounts.get(path.slice(basePath.length));
