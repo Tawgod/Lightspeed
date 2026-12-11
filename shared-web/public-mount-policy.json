@@ -26,8 +26,26 @@
   {
     "path": "/HobbyCorner/admin/settings/",
     "type": "text/html",
-    "csp": "default-src 'none'; script-src 'sha256-nVkl0rLGd/r7AT3RoYmoIpxMdBDc/4jDtiZaZRZiowU=' 'sha256-pEfXWPWvBEYBbh2q4+MCykh+j5Man49tpQUOOTflYis='; style-src 'sha256-wOMdJN4HzB51MW0MboM9Zlknx+PnaEA7D+065l3rDy8=' 'sha256-/VfosscmPtbuApyOK5e3cN+joTnJL2tfYS8VvzovC4g='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-    "sha256": "a8968f492fe1ef702106c7ba44b76d718067e14b01fe0f4df1200d8b4bfcfdfc"
+    "csp": "default-src 'none'; script-src 'sha256-nVkl0rLGd/r7AT3RoYmoIpxMdBDc/4jDtiZaZRZiowU=' 'sha256-pEfXWPWvBEYBbh2q4+MCykh+j5Man49tpQUOOTflYis=' 'sha256-8vTcBdiGfjubGs+pGIWxsM1Y/+d1dIOqDVKyJBt+pkE='; style-src 'sha256-Rd/ptPydgnTuCnDQqBHPCWr0WAKNA3NqXGCnH7sntrQ=' 'sha256-/VfosscmPtbuApyOK5e3cN+joTnJL2tfYS8VvzovC4g='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/security/owner/session https://timcorp-projects.com/HobbyCorner/private/security/owner/login https://timcorp-projects.com/HobbyCorner/private/security/owner/logout https://timcorp-projects.com/HobbyCorner/private/security/roles https://timcorp-projects.com/HobbyCorner/private/security/role/options https://timcorp-projects.com/HobbyCorner/private/security/role/preview https://timcorp-projects.com/HobbyCorner/private/security/role/confirm https://timcorp-projects.com/HobbyCorner/private/security/role/change-status https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "3d691d50aa1e4afe6b0426371b4811ca3a9c20d361816d2789a162f21c8d8802"
+  },
+  {
+    "path": "/HobbyCorner/admin/payroll/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-qeNuYvRjernAkCtntFGmOb9wONELbOESQs+qA2A8K4c=' 'sha256-pEfXWPWvBEYBbh2q4+MCykh+j5Man49tpQUOOTflYis='; style-src 'sha256-YVxz26seH092pln/Xvpom3dPAIlTofEjRSpJ/oC8uoI=' 'sha256-/VfosscmPtbuApyOK5e3cN+joTnJL2tfYS8VvzovC4g='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "181c1141d2f112cdb3ce19ab5a183f1cc407b5255c981df6b7051c9f297f835f"
+  },
+  {
+    "path": "/HobbyCorner/employee/schedule/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-WzI9XBcseqdacQxaOJjx6BRfaT2N02NLdGyANe4vAbE=' 'sha256-pEfXWPWvBEYBbh2q4+MCykh+j5Man49tpQUOOTflYis='; style-src 'sha256-p1LNw3rukQS9LBrcSnlyuXvjiYvGq5S4aFnHM/pq8io=' 'sha256-/VfosscmPtbuApyOK5e3cN+joTnJL2tfYS8VvzovC4g='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "75da01986045f1b4f4f3f3ac751e0b9f5fdd910041c4b59b6e9a95573562c091"
+  },
+  {
+    "path": "/HobbyCorner/employee/pto/",
+    "type": "text/html",
+    "csp": "default-src 'none'; script-src 'sha256-WzI9XBcseqdacQxaOJjx6BRfaT2N02NLdGyANe4vAbE=' 'sha256-pEfXWPWvBEYBbh2q4+MCykh+j5Man49tpQUOOTflYis='; style-src 'sha256-p1LNw3rukQS9LBrcSnlyuXvjiYvGq5S4aFnHM/pq8io=' 'sha256-/VfosscmPtbuApyOK5e3cN+joTnJL2tfYS8VvzovC4g='; connect-src https://timcorp-projects.com/HobbyCorner/private/session https://timcorp-projects.com/HobbyCorner/private/session/login https://timcorp-projects.com/HobbyCorner/private/session/logout; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "sha256": "5792780a884046318f2d7a344d18e63c8608129fdbbcaabe67cd4f99ec4c8c88"
   },
   {
     "path": "/HobbyCorner/tools/special-orders/",

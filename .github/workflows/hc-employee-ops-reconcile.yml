@@ -1,7 +1,7 @@
 name: Current Hobby Corner employee and admin reconciliation
 on:
   pull_request:
-    branches: [feature/hc-web-reconcile-current-20261211]
+    branches: [release/hc-product-edit-db-link-20261211]
     paths: ['shared-web/**','tests/hc-security-settings-*.mjs','.github/workflows/hc-employee-ops-reconcile.yml']
 permissions:
   contents: read
@@ -19,4 +19,6 @@ jobs:
         with:
           node-version: '22.16.0'
       - name: Native mount and access boundary checks
-        run: node --test shared-web/employee-ops-reconcile.test.mjs shared-web/shared-page-frame.test.mjs tests/hc-security-settings-client.test.mjs
+        run: node --test shared-web/employee-ops-reconcile.test.mjs shared-web/shared-page-frame.test.mjs shared-web/employee-personal-browser.test.mjs tests/hc-security-settings-client.test.mjs
+      - name: Verify current production image with exact pinned mounts
+        run: docker build -f shared-web/Dockerfile.pin-release .

@@ -12,9 +12,9 @@ function frame(html,path){
  const nav=html.match(/<nav class="hc-global-sidebar"[\s\S]*?<\/nav>/)?.[0];assert.ok(nav,'missing shared sidebar');
  const links=[...nav.matchAll(/href="([^"]+)"/g)].map(x=>x[1]);
  assert.equal(links.length,11);assert.equal(links.at(-1),root+'/employee/');for(const child of children)assert.ok(!links.includes(root+child));
- assert.ok(nav.includes('href="'+(children.includes(path)?root+'/tools/special-orders/':root+path)+'" aria-current="page"'),'wrong active module');
+ assert.ok(nav.includes('href="'+(children.includes(path)?root+'/tools/special-orders/':path==='/admin/payroll/'?root+'/admin/settings/':['/employee/schedule/','/employee/pto/'].includes(path)?root+'/employee/':root+path)+'" aria-current="page"'),'wrong active module');
  assert.match(html,/id="hc-nav-toggle"/);
- if(path==='/employee/'){assert.match(html,/Locked\. Your workstation sign-in does not unlock personal employee information/);assert.doesNotMatch(html,/href="\/HobbyCorner\/employee\/(?:schedule|pto|pay-history)\//)}
+ if(path==='/employee/'){assert.match(html,/Locked\. Re-enter the same four-digit Timeclock PIN/);assert.doesNotMatch(html,/href="\/HobbyCorner\/employee\/(?:schedule|pto|pay-history)\//)}
 }
 for(const [label,origin] of origins){
  if(label==='canonical'){const r=await get(origin,root+'/');if(r.status===403&&r.headers.get('cf-mitigated')==='challenge'){console.log('SKIP canonical Cloudflare challenge (not accepted)');continue}}
@@ -25,7 +25,7 @@ for(const [label,origin] of origins){
   assert.equal((await get(origin,row.path,'HEAD')).status,200);
  });
  for(const path of ['/','/employee/'])await verify(label+' '+root+path,async()=>{const r=await get(origin,root+path);assert.equal(r.status,200);frame(await r.text(),path)});
- for(const path of ['/employee/schedule/','/employee/pto/','/employee/pay-history/','/employee/api/hc/v1/me','/downloads/chrome-addon/unapproved.zip'])await verify(label+' denied '+path,async()=>{const r=await get(origin,root+path);assert.ok([401,403,404,503].includes(r.status),'unexpected public access '+r.status)});
+ for(const path of ['/employee/schedule/api/hc/v1/self','/employee/pto/api/hc/v1/self','/employee/pay-history/','/employee/api/hc/v1/me','/admin/payroll/api/hc/v1/report','/private/employee/personal/session','/private/security/owner/session','/downloads/chrome-addon/unapproved.zip'])await verify(label+' denied '+path,async()=>{const r=await get(origin,root+path);assert.ok([401,403,404,503].includes(r.status),'unexpected public access '+r.status)});
  if(label==='gateway')await verify(label+' noncanonical session denial',async()=>{const r=await get(origin,root+'/private/session');assert.equal(r.status,403,'PIN endpoints must reject noncanonical host')});
  if(label==='canonical')await verify(label+' anonymous session',async()=>{const r=await get(origin,root+'/private/session');assert.equal(r.status,401,'anonymous canonical status should be 401 when login available')});
 }
