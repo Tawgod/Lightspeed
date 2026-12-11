@@ -7,12 +7,14 @@ import {createHcSecurePinLinks} from './hcSecurePinLinks.mjs';
 import {createHcPinAuthorityEdge} from './hcPinAuthorityEdge.mjs';
 import {readHcPinLink} from './hcPinLinkProfiles.mjs';
 import {createHcOwnerLocalPinSession} from './hcOwnerLocalPinSession.mjs';
+import {createHcEmployeePersonalPinSession} from './hcEmployeePersonalPinSession.mjs';
+import {createHcPersonalTimeclockClient} from './hcPersonalTimeclockClient.mjs';
 import {createHcRequestIdentity} from './hcRequestIdentity.mjs';
 import {createLaunchToolRead} from './hcLaunchToolRead.mjs';
 import {createLaunchToolWrite} from './hcLaunchToolWrite.mjs';
 import {createAlphaCatalogTestGrant,createAlphaCatalogClient,createAlphaWriteClient} from './hcAlphaCatalogLaunchPorts.mjs';
 const fail=()=>Error('PIN_OWNER_UNAVAILABLE');
-export async function createHcSecurePinOwner({environment:e,deployment,sessionPool,admissionPool,review,verifySessionTransport,verifyAdmissionConnection,verifyControlPlane,now=Date.now}={}){
+export async function createHcSecurePinOwner({environment:e,deployment,sessionPool,admissionPool,review,verifySessionTransport,verifyAdmissionConnection,verifyControlPlane,personalStore,now=Date.now}={}){
  if(e?.HC_PIN_SECURE_ENABLED!=='true')return null;
  if(e.RAILWAY_PROJECT_ID!==deployment?.projectId||e.RAILWAY_ENVIRONMENT_ID!==deployment?.environmentId||e.RAILWAY_SERVICE_ID!==deployment?.serviceId||e.HC_PIN_TENANT!=='hobby-corner'||e.HC_PIN_AUDIENCE!=='hc-tools'||![verifySessionTransport,verifyAdmissionConnection,verifyControlPlane].every(f=>typeof f==='function'))throw fail();
  const tenant=e.HC_PIN_TENANT,audience=e.HC_PIN_AUDIENCE;
@@ -68,8 +70,40 @@ export async function createHcSecurePinOwner({environment:e,deployment,sessionPo
    }});
    launchRead=createLaunchToolRead({scope,now,...(alphaCatalog?{execute:runtime.executeAlphaCatalog}:{})});
    launchWrite=createLaunchToolWrite({scope,now,...(alphaCatalog?.writer?{execute:runtime.executeAlphaWrite}:{})});
+   // The existing control-plane custodian supplies the already reviewed personal
+   // store. Do not create a new runtime, DB, schema, or duplicate PIN limiter.
+   let personal;
+   if(e.HC_PERSONAL_TIMECLOCK_ENABLED==='true'&&personalStore){
+    const client=createHcPersonalTimeclockClient({serviceSecret:e.HC_PERSONAL_TIMECLOCK_SERVICE_SECRET,now});
+    const active=async id=>{
+     const a=await links.legacyIdentity.authorize(id);
+     return a?.id===id&&a.canLookup===true&&typeof a.name==='string'?{employeeId:id,name:a.name}:null;
+    };
+    personal=createHcEmployeePersonalPinSession({store:personalStore,now,verifyActiveEmployee:active,
+     async verifyIngress(context){
+      const token=/^__Secure-hc-session=([A-Za-z0-9_-]{43})(?:; __Secure-hc-personal=[A-Za-z0-9_-]{43})?$/.exec(context.cookie)?.[1];
+      if(!token||await isCurrent()!==true)return null;
+      const result=await runtime.invoke('verify',scope,context.verifiedGateway.deadline,{token});
+      return result?.status==='AUTHENTICATED'&&result.employee?.active===true?{employeeId:result.employee.id,webSessionId:token}:null;
+     },
+     async authenticatePin(pin){
+      const bucket=await admission.resolveLoginBucket(scope);
+      if(bucket!=='device:hc-launch-pin-only'||await links.verifyCaller()!==true)return {status:'UNAVAILABLE'};
+      const result=await links.legacyIdentity.reserveAndVerifyPin(pin,scope,bucket);
+      if(result?.status!=='VERIFIED')return {status:result?.status==='RATE_LIMITED'?'RATE_LIMITED':result?.status==='NOT_VERIFIED'?'NOT_VERIFIED':'UNAVAILABLE'};
+      const employee=await active(String(result.employee?.id));
+      return employee?{status:'VERIFIED',employee}:{status:'UNAVAILABLE'};
+     },
+     runOperation:client.execute
+    });
+   }
    launchBrowser=async x=>{
-    if(!x||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==4||!['method','path','body','cookie'].every(k=>Object.hasOwn(x,k)&&typeof x[k]==='string')||Buffer.byteLength(x.body)>512||x.cookie.length>128||await isCurrent()!==true)throw fail();
+    if(!x||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==4||!['method','path','body','cookie'].every(k=>Object.hasOwn(x,k)&&typeof x[k]==='string')||Buffer.byteLength(x.body)>1024||x.cookie.length>256||await isCurrent()!==true)throw fail();
+    if(x.path.startsWith('/HobbyCorner/private/employee/personal/')){
+     if(!personal)return {status:503,body:'{"status":"UNAVAILABLE"}',cookie:''};
+     return personal.handle({...x,query:'',requestOrigin:x.method==='POST'?'https://timcorp-projects.com':'',contentType:x.method==='POST'?'application/json':'',verifiedGateway:{device:{site:scope.site,device:scope.device,generation:scope.generation},deadline:now()+6500,proof:null}});
+    }
+    if(Buffer.byteLength(x.body)>512||x.cookie.length>128)throw fail();
     return runtime.browser({...x,scope,deadline:now()+6500});
    };
   }else edge=createHcPinAuthorityEdge({enabled:true,deployment,tenant,audience,authority,resolveLoginBucket:admission.resolveLoginBucket,verifyLink:()=>isCurrent(),consumeReplay:admission.consumeReplay,kid:web.kid,requestKey:web.requestKey,responseKey:web.responseKey,now});
