@@ -18,7 +18,7 @@ export function groupPreorderCatalog({campaigns,products,complete,today,now}={})
  for(const c of map.values()){
  if(c.items.length===1&&c.type==='GENERAL')singles.push(c);else groups.push(c);
  if(['DRAFT','CANCELLED','COMPLETED'].includes(c.status))continue;
- for(const p of c.items){if(p.released)continue;if(p.overdueExpected){review.push({campaignId:c.id,productId:p.id,releaseDate:p.releaseDate});continue}
+ for(const p of c.items){if(p.released)continue;if(p.overdueExpected)review.push({campaignId:c.id,productId:p.id,releaseDate:p.releaseDate});
  for(const ch of c.channelIds){if(!channels.has(ch))channels.set(ch,[]);channels.get(ch).push({campaignId:c.id,productId:p.id,campaignName:c.name,name:p.name,releaseDate:p.releaseDate,accepting:p.accepting,state:p.publicState})}
  }
  }
