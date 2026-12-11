@@ -14,6 +14,14 @@ export function ordersNotificationMode({settings,toolMode}={}){
  const mode=settings.mode==='test'||toolMode.mode==='test'?'test':'normal';
  return {state:'CURRENT',mode,forced:settings.mode==='test',settingsRevision:settings.revision,modeRevision:toolMode.revision,sendAllowed:false};
 }
+// Server host supplies both readings from the existing admitted Admin settings
+// source. The Bot still rechecks authority and both revisions before delivery.
+export function projectOrdersDiscordSettings({settings,toolMode,expectedSettingsRevision,expectedModeRevision}={}){
+ const current=ordersNotificationMode({settings,toolMode});
+ if(current.state!=='CURRENT')return current;
+ if(current.settingsRevision!==expectedSettingsRevision||current.modeRevision!==expectedModeRevision)return deny('MODE_CHANGED');
+ return {...current,snapshot:{...settings,mode:current.mode}};
+}
 export function planOrdersNotification({page,event,channel,intentMode,settings,toolMode,expectedSettingsRevision,expectedModeRevision,resolveDiscordPreview,resolveOtherTestDestination}={}){
  if(!pages.has(page)||!events.has(event)||!['discord','sms','email'].includes(channel)||!['normal','test'].includes(intentMode))return deny('INVALID_EVENT');
  const current=ordersNotificationMode({settings,toolMode});
@@ -25,10 +33,8 @@ export function planOrdersNotification({page,event,channel,intentMode,settings,t
  if(current.mode==='normal')return {state:'NORMAL_OWNER_PATH_REQUIRED',sendAllowed:false,mode:'normal',settingsRevision:current.settingsRevision,modeRevision:current.modeRevision};
  if(channel==='discord'){
   if(typeof resolveDiscordPreview!=='function')return deny('TEST_DESTINATION_UNAVAILABLE');
-  // Admin owns event/override precedence. Use the existing event for reminder
-  // transport routing until Admin registers the separate reminder event.
-  const routedEvent=event==='special-order.pickup-reminder'?'special-order.ready':event;
-  let p;try{p=resolveDiscordPreview({snapshot:{...settings,mode:'test'},tool:ordersNotificationTool,event:routedEvent,expectedRevision:current.settingsRevision})}catch{return deny('TEST_DESTINATION_UNAVAILABLE')}
+  const projection=projectOrdersDiscordSettings({settings,toolMode,expectedSettingsRevision,expectedModeRevision});
+  let p;try{p=resolveDiscordPreview({snapshot:projection.snapshot,tool:ordersNotificationTool,event,expectedRevision:projection.settingsRevision})}catch{return deny('TEST_DESTINATION_UNAVAILABLE')}
   if(p?.status!=='PREVIEW_ONLY'||p.sendAllowed!==false||p.settingsRevision!==current.settingsRevision||!p.destination||typeof p.payload?.content!=='string'||!p.payload.content.includes('[TEST]'))return deny('TEST_DESTINATION_UNAVAILABLE');
   return {state:'TEST_OWNER_PATH_REQUIRED',sendAllowed:false,mode:'test',channel,settingsRevision:current.settingsRevision,modeRevision:current.modeRevision,destination:p.destination,payload:p.payload,realQueueCompletionAllowed:false};
  }

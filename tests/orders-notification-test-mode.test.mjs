@@ -11,3 +11,20 @@ test('queued normal and test intents cannot cross mode change',()=>{assert.equal
 test('missing test destination blocks rather than falling back',()=>{assert.equal(plan({resolveDiscordPreview:undefined}).state,'BLOCKED');assert.equal(plan({resolveDiscordPreview:()=>({status:'UNAVAILABLE'})}).state,'BLOCKED');assert.equal(plan({channel:'sms'}).state,'BLOCKED');assert.equal(plan({channel:'email'}).state,'BLOCKED')});
 test('verified SMS/email only, sanitized content, reminder same scope',()=>{for(const [channel,destination] of [['sms','+15550100123'],['email','test@example.invalid']]){const resolveOtherTestDestination=()=>({verified:true,channel,destination,settingsRevision:'s1'});const p=plan({channel,event:'special-order.pickup-reminder',resolveOtherTestDestination});assert.equal(p.destination,destination);assert.ok(p.payload.content.startsWith('[TEST]'));assert.equal(p.realQueueCompletionAllowed,false);assert.equal(plan({channel,resolveOtherTestDestination:()=>({...resolveOtherTestDestination(),verified:false})}).state,'BLOCKED')}});
 test('normal path explicitly delegated, never authorized by mode alone',()=>{const p=plan({intentMode:'normal',toolMode:{...toolMode,mode:'normal'}});assert.equal(p.state,'NORMAL_OWNER_PATH_REQUIRED');assert.equal(p.sendAllowed,false)});
+
+import {projectOrdersDiscordSettings} from '../orders-notification-test-mode.mjs';
+import {resolveNotificationPreview} from '../admin-settings/notification-preview.mjs';
+test('pickup reminder uses the Admin event override independently of ready notices',()=>{
+ const destination={...settings.testDefaults,channelId:'345678901234567890'};
+ const configured={...settings,eventOverrides:{'special-order.pickup-reminder':destination}};
+ const args={settings:configured,toolMode,expectedSettingsRevision:'s1',expectedModeRevision:'m1'};
+ const projected=projectOrdersDiscordSettings(args);
+ assert.equal(projected.snapshot.mode,'test');
+ assert.equal(projected.modeRevision,'m1');
+ assert.equal(projectOrdersDiscordSettings({...args,expectedModeRevision:'old'}).reason,'MODE_CHANGED');
+ const result=plan({event:'special-order.pickup-reminder',settings:configured,resolveDiscordPreview:resolveNotificationPreview});
+ assert.deepEqual(result.destination,destination);
+ assert.match(result.payload.content,/^\[TEST\] Special order pickup reminder/);
+ assert.equal(result.realQueueCompletionAllowed,false);
+ assert.equal(plan({settings:configured,resolveDiscordPreview:resolveNotificationPreview}).destination.channelId,settings.testDefaults.channelId);
+});
