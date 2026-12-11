@@ -12,7 +12,7 @@ const same=(a,b)=>utcMicros(a)===utcMicros(b);
 const valid=(r,id)=>exact(r,fields)&&isCanonicalId(r.id)&&r.employeeId===id&&Number.isSafeInteger(r.breakMinutes)&&r.breakMinutes>=0&&typeof r.needsReview==='boolean';
 export function createRoutinePunchStage({enabled=false,environment,verifyLockedAuthority}={}){
  if(enabled!==true||environment!=='test'||typeof verifyLockedAuthority!=='function')return null;
- return Object.freeze({async stage(client,{operation,actorEmployeeId,admittedContext,entryId,expectedUpdatedAt,systemTargetEmployeeId}={}){
+ return Object.freeze({async stage(client,{operation,actorEmployeeId,admittedContext,entryId,expectedUpdatedAt,systemTargetEmployeeId,receiptContext}={}){
   const auto=operation==='auto-clock-out';
   const closing=auto||operation==='clock-out';
   // System jobs have a distinct host-owned authority, not an employee impersonation.
@@ -21,6 +21,7 @@ export function createRoutinePunchStage({enabled=false,environment,verifyLockedA
   const employeeId=auto?systemTargetEmployeeId:actorEmployeeId;
   if(closing?(!isCanonicalId(entryId)||typeof expectedUpdatedAt!=='string'):(entryId!==undefined||expectedUpdatedAt!==undefined))fail();
   if(closing)utcMicros(expectedUpdatedAt);
+  if(receiptContext!==undefined&&(auto||!exact(receiptContext,['requestId','requestDigest'])||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(receiptContext.requestId)||!/^[a-f0-9]{64}$/.test(receiptContext.requestDigest)))fail();
   const decision=Object.freeze(auto?{effect:operation,systemActor:'SYSTEM',employeeId,entryId,expectedUpdatedAt}:{effect:operation,actorEmployeeId,entryId:entryId??null,expectedUpdatedAt:expectedUpdatedAt??null});
   const fence=async phase=>{if(await verifyLockedAuthority({client,admittedContext,decision,phase})!==true)fail();};
   await fence('before-preflight');
@@ -55,7 +56,7 @@ export function createRoutinePunchStage({enabled=false,environment,verifyLockedA
   if(!exact(event,['id'])||!isCanonicalId(event.id))fail();
   const eventProof=one(await client.query("SELECT id::text AS id FROM clock_events WHERE id=$5::bigint AND employee_id=$1::bigint AND event_type=$2 AND timestamp_utc=$3::timestamptz AND source=$4",[...ev,event.id]));
   if(!exact(eventProof,['id'])||eventProof.id!==event.id)fail();
-  const av=[actor,action,saved.id,before===null?null:JSON.stringify(before),JSON.stringify({...saved,clockEventId:event.id})];
+  const av=[actor,action,saved.id,before===null?null:JSON.stringify(before),JSON.stringify({...saved,clockEventId:event.id,...(receiptContext??{})})];
   const audit=one(await client.query("INSERT INTO audit_log(actor,action,object_type,object_id,before_json,after_json) VALUES($1,$2,'time_entry',$3,$4::jsonb,$5::jsonb) RETURNING id::text AS id",av));
   if(!exact(audit,['id'])||!isCanonicalId(audit.id))fail();
   const proof=one(await client.query("SELECT id::text AS id FROM audit_log WHERE id=$6::bigint AND actor=$1 AND action=$2 AND object_type='time_entry' AND object_id=$3 AND before_json IS NOT DISTINCT FROM $4::jsonb AND after_json=$5::jsonb",[...av,audit.id]));
