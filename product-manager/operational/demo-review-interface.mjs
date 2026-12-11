@@ -134,7 +134,17 @@ export function pmDraftIntent(draft, detail, validate) {
  return validate(detail, draft.field, next);
 }
 
-export function installPmReviewInterface({root,model,filter,plan,revalidate,validateIntent,readValue,readDetail,readPoList,loadPo,readReferences,connected}){
+export function filterPurchaseOrders(items,status,from,through,sort){
+ const known=['open','received','closed'];
+ const state=p=>String(p.status??'').toLowerCase();
+ const day=p=>/^\d{4}-\d{2}-\d{2}/.test(p.date??'')?p.date.slice(0,10):'';
+ return items.filter(p=>(status==='all'||known.includes(status)&&state(p)===status)&&
+  (!from||day(p)&&day(p)>=from)&&(!through||day(p)&&day(p)<=through))
+  .sort((a,b)=>(sort==='status'?state(a).localeCompare(state(b)):0)||
+   (!day(a)||!day(b)?Number(!day(a))-Number(!day(b)):(sort==='early'?1:-1)*day(a).localeCompare(day(b)))||a.poId.localeCompare(b.poId));
+}
+
+export function installPmReviewInterface({root,model,filter,plan,revalidate,validateIntent,readValue,readDetail,readPoList,loadPo,findProducts,appendProducts,readReferences,connected}){
  const doc=root.ownerDocument,$=id=>root.querySelector('#'+id),put=(parent,tag,label='')=>{const n=doc.createElement(tag);n.textContent=label;parent.append(n);return n};
  const btn=(parent,label,fn)=>{const b=put(parent,'button',label);b.type='button';b.onclick=fn;return b};
  const select=(parent,options)=>{const s=put(parent,'select');for(const [v,t] of options){const o=put(s,'option',t);o.value=v}return s};
@@ -167,7 +177,7 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
  filterButton.onclick=()=>{filterStatus.textContent='';draft=rules.map(x=>({...x}));mode.value=activeMode;showFilterRows();filters.d.showModal()};
  btn(filters.body,'Add condition',()=>{if(draft.length<20){draft.push({field:'name',op:'contains',value:''});showFilterRows()}});
  btn(filters.body,'Clear',()=>{draft=[];showFilterRows()});
- btn(filters.body,'Apply',()=>{try{filter({},draft,mode.value,displayValue);if(draft.some(r=>!['empty','notEmpty'].includes(r.op)&&!r.value))throw Error('Enter a value for each condition');rules=draft.map(x=>({...x}));activeMode=mode.value;profileFilters.set(model.slot(),filterState());filterButton.textContent='Filters ('+rules.length+')';currentPlan=null;model.render();filters.d.close()}catch(e){filterStatus.textContent=e.message}});
+ btn(filters.body,'Apply',()=>{try{filter({},draft,mode.value,displayValue);if(draft.some(r=>!['empty','notEmpty'].includes(r.op)&&!r.value))throw Error('Enter a value for each condition');rules=draft.map(x=>({...x}));activeMode=mode.value;profileFilters.set(model.slot(),filterState());filterButton.textContent='Filters ('+rules.length+')';model.render();filters.d.close()}catch(e){filterStatus.textContent=e.message}});
  const oldLayout=$('alphaLayout');if(oldLayout){oldLayout.addEventListener('change',()=>{profileSort.set(activeProfile,{sortField,sortAsc,issues:issues.checked,active:$('alphaActiveOnly')?.checked??false,local:$('alphaFilter').value,sort:$('alphaSort').value});activeProfile=model.slot();const p=profileFilters.get(activeProfile),order=profileSort.get(activeProfile);rules=p?.rules??[];activeMode=p?.combine??'AND';sortField=order?.sortField??null;sortAsc=order?.sortAsc??true;issues.checked=order?.issues??false;if($('alphaActiveOnly'))$('alphaActiveOnly').checked=order?.active??false;$('alphaFilter').value=order?.local??'';$('alphaSort').value=order?.sort??'source';filterButton.textContent='Filters ('+rules.length+')';model.render();bindDetails()})}
  const issueLabel=put(top,'label','Known issues only '),issues=put(issueLabel,'input');issues.type='checkbox';issues.onchange=()=>{currentPlan=null;model.render()};
  const checked=$('alphaCheckedOnly');if(checked){const label=put(top,'label','Selected only ');label.append(checked)}
@@ -240,12 +250,99 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
   menu.onchange=adjust;adjust();btn(top,'Custom fields',()=>custom.d.showModal());
  }
  // Actual PO source is a host port, not a synthetic catalog or implicit grant.
- const po=select(top,[['','Select purchase order']]);po.disabled=true;
- const poLoad=btn(top,'Load POs',()=>refreshPo(false)),poMore=btn(top,'More POs',()=>refreshPo(true));poMore.disabled=true;
- const poPage=btn(top,'Next 20 PO items',()=>openPo(true));poPage.disabled=true;let poOffset=0;
- async function refreshPo(append){if(!connected||!readPoList||closed||append&&!poCursor)return;const n=++poEpoch;poLoad.disabled=poMore.disabled=true;try{const page=await readPoList(append?poCursor:null);if(closed||n!==poEpoch)return;if(!append){poOptions.clear();po.replaceChildren();const o=put(po,'option','Select purchase order');o.value='';}for(const p of page.items)if(!poOptions.has(p.poId)){poOptions.set(p.poId,p);const o=put(po,'option',[p.number??p.name??p.poId,p.date,p.supplierName??p.supplierId,p.status].filter(Boolean).join(' · '));o.value=p.poId;}poCursor=page.next;po.disabled=!poOptions.size;msg.textContent=poOptions.size+' purchase orders retrieved.'}catch{if(!closed&&n===poEpoch)msg.textContent='PO list unavailable or access not assigned.'}finally{if(!closed&&n===poEpoch){poLoad.disabled=false;poMore.disabled=!poCursor}}}
- async function openPo(next){if(!connected||!loadPo||!poOptions.has(po.value)||closed)return;const n=++poEpoch,id=po.value,offset=next?poOffset+20:0;poPage.disabled=true;msg.textContent='Retrieving PO products…';try{const r=await loadPo(id,offset);if(closed||n!==poEpoch)return;poOffset=offset;poPage.disabled=!r.more;msg.textContent=r.matched+' exact products loaded from '+r.total+' unique PO items · '+r.unresolved+' unresolved on this page. Invoice exceptions require the shared queue; no PO changes made.'}catch{if(!closed&&n===poEpoch)msg.textContent='PO retrieval unavailable or access not assigned.'}}
- po.onchange=()=>openPo(false);poLoad.disabled=!connected||!readPoList;
+ const lookup=makeDialog('Add Items'),purchase=makeDialog('Purchase Order');
+ const term=put(lookup.body,'input');term.placeholder='Name or exact identifier';term.setAttribute('aria-label','Name or exact identifier');
+ const kinds=select(lookup.body,[['','Product name'],...['SKU','CUSTOM','UPC','EAN','ISBN','ITF','JAN'].map(k=>[k,k])]);
+ kinds.setAttribute('aria-label','Lookup type');
+ const matches=put(lookup.body,'div'),lookupStatus=put(lookup.body,'p');lookupStatus.setAttribute('role','status');
+ let lookupEpoch=0,listEpoch=0;
+ async function findMatches(){
+  if(!term.value.trim())return;
+  const ticket=++lookupEpoch, listVersion=listEpoch;
+  matches.replaceChildren();lookupStatus.textContent='Searching Lightspeed…';
+  try{
+   const result=await findProducts(term.value.trim(),kinds.value);
+   if(closed||ticket!==lookupEpoch||listVersion!==listEpoch||!lookup.d.open)return;
+   lookupStatus.textContent=result.candidates.length?'Choose an item to add.':'No candidates returned.';
+   for(const t of result.candidates){
+    const add=btn(matches,'Add '+t.name,async()=>{
+     add.disabled=true;
+     try{
+      const verified=await result.verify(t);
+      if(closed||ticket!==lookupEpoch||listVersion!==listEpoch||!lookup.d.open)return;
+      const count=appendProducts({revision:result.revision,candidates:[t]},[verified]);
+      lookupStatus.textContent=count?'Added '+t.name: 'Already in the list';
+     }catch{if(!closed&&ticket===lookupEpoch)lookupStatus.textContent='Could not verify or add the item.'}
+     finally{add.disabled=false}
+    });
+   }
+  }catch{if(!closed&&ticket===lookupEpoch)lookupStatus.textContent='Catalog lookup is unavailable.'}
+ }
+ btn(lookup.body,'Search Lightspeed',findMatches);
+ term.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();findMatches()}};
+ lookup.d.addEventListener('close',()=>{lookupEpoch++;matches.replaceChildren();lookupStatus.textContent=''});
+ const seed=put(filters.body,'input');seed.placeholder='Catalog starting term';seed.setAttribute('aria-label','Catalog starting term');
+ put(filters.body,'p','Load a bounded Lightspeed name search into this list. Apply conditions to narrow the loaded results.');
+ const loadGroup=btn(filters.body,'Load catalog candidates',async()=>{
+  if(!seed.value.trim()){filterStatus.textContent='Enter a catalog starting term.';return}
+  loadGroup.disabled=true;const listVersion=listEpoch;
+  try{const result=await findProducts(seed.value.trim(),'');if(closed||listVersion!==listEpoch)return;
+   const added=appendProducts(result,[]);filterStatus.textContent=added+' added · '+result.candidates.length+' returned. Catalog-wide filtering requires the shared catalog query.';
+  }catch{if(!closed)filterStatus.textContent='Catalog lookup is unavailable or the catalog revision changed.'}
+  finally{loadGroup.disabled=!connected}
+ });loadGroup.disabled=!connected;
+ const po=select(purchase.body,[['','Select purchase order']]);po.setAttribute('aria-label','Purchase order');po.disabled=true;
+ const poStatus=select(purchase.body,[['open','Open'],['received','Received'],['closed','Closed'],['all','All statuses']]);
+ poStatus.setAttribute('aria-label','PO status');
+ const dateField=(label)=>{const l=put(purchase.body,'label',label+' '),d=put(l,'input');d.type='date';return d};
+ const from=dateField('From'),through=dateField('Through');
+ const orderBy=select(purchase.body,[['recent','Newest date'],['early','Oldest date'],['status','Status']]);
+ orderBy.setAttribute('aria-label','PO sort');
+ const poNotice=put(purchase.body,'p');poNotice.setAttribute('role','status');
+ put(purchase.body,'p','Invoice comparison is unavailable for this picker. Use Show all PO items for manual review.');
+ const manual=btn(purchase.body,'Show all PO items',()=>openPo(false));manual.disabled=true;
+ const poLoad=btn(purchase.body,'Reload purchase orders',()=>refreshPo(false));
+ const poMore=btn(purchase.body,'Load more purchase orders',()=>refreshPo(true));poMore.disabled=true;
+ const poPage=btn(purchase.body,'Add next 20 PO items',()=>openPo(true));poPage.disabled=true;
+ let poOffset=0,pagePo=null;
+ function renderPoList(){
+  const selected=po.value;
+  po.replaceChildren();put(po,'option','Select purchase order').value='';
+  const items=filterPurchaseOrders([...poOptions.values()],poStatus.value,from.value,through.value,orderBy.value);
+  for(const p of items)put(po,'option',[p.number??p.name??p.poId,p.date,p.supplierName??p.supplierId,p.status].filter(Boolean).join(' · ')).value=p.poId;
+  if(items.some(p=>p.poId===selected))po.value=selected;
+  po.disabled=!items.length;manual.disabled=!po.value;
+  poPage.disabled=!pagePo||pagePo!==po.value;
+  poNotice.textContent=items.length+' shown of '+poOptions.size+' loaded'+(poCursor?' · More pages available.':'.');
+ }
+ for(const control of [poStatus,from,through,orderBy])control.onchange=renderPoList;
+ po.onchange=()=>{manual.disabled=!po.value;poPage.disabled=!pagePo||pagePo!==po.value};
+ async function refreshPo(append){
+  if(!connected||!readPoList||closed||(append&&!poCursor)||poLoad.disabled)return;
+  const n=++poEpoch;poLoad.disabled=poMore.disabled=true;
+  poNotice.textContent='Loading Lightspeed purchase orders…';
+  try{
+   const page=await readPoList(append?poCursor:null);
+   if(closed||n!==poEpoch)return;
+   if(!append)poOptions.clear();
+   for(const p of page.items)poOptions.set(p.poId,p);
+   poCursor=page.next;renderPoList();
+  }catch{if(!closed&&n===poEpoch)poNotice.textContent='Purchase-order list unavailable or access not assigned.'}
+  finally{if(!closed&&n===poEpoch){poLoad.disabled=false;poMore.disabled=!poCursor}}
+ }
+ async function openPo(next){
+  if(!connected||!loadPo||!poOptions.has(po.value)||closed)return;
+  const n=++poEpoch,listVersion=listEpoch,id=po.value,offset=next?poOffset+20:0;
+  poPage.disabled=manual.disabled=true;poNotice.textContent='Retrieving PO products…';
+  try{
+   const r=await loadPo(id,offset,()=>!closed&&n===poEpoch&&listVersion===listEpoch&&purchase.d.open&&po.value===id);
+   if(closed||n!==poEpoch)return;
+   poOffset=offset;pagePo=r.more?id:null;
+   poNotice.textContent=r.added+' added · '+r.unresolved+' unresolved on this page.';
+  }catch{if(!closed&&n===poEpoch)poNotice.textContent='PO retrieval unavailable or access not assigned.'}
+  finally{if(!closed&&n===poEpoch){manual.disabled=!po.value;poPage.disabled=!pagePo||pagePo!==po.value}}
+ }
+ poLoad.disabled=!connected||!readPoList;
  hydrate.disabled=prepare.disabled=bulkButton.disabled=!connected;
  function bindDetails(){
   const box=$('alphaDetails');if(!box)return;const rows=Array.from(box.children).filter(x=>x.classList?.contains('detail-row')&&x.querySelector('label'));if(!rows.length)return;
@@ -259,7 +356,7 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
    row.ondragover=e=>{if(dragged?.box===box&&dragged.slot===model.slot())e.preventDefault()};row.ondrop=e=>{if(dragged?.box!==box||dragged.slot!==model.slot())return;e.preventDefault();const labels=Array.from(box.children).filter(x=>x.pmDetailGrip).map(x=>x.querySelector('label').textContent),from=labels.indexOf(dragged.k),to=labels.indexOf(k);dragged=null;if(from<0||to<0||from===to)return;const [v]=labels.splice(from,1);labels.splice(to,0,v);detailOrders.set(model.slot(),labels);bindDetails()};grip.ondragend=()=>{dragged=null};
   }
  }
- const refreshGrid=arrangeProductGrid({root,model,top,columns,filters,bulkButton,reviewButton,issueLabel,selectVisible,hydrate,refButton,po,poLoad,poMore,poPage,msg,makeDialog,btn,put,connected,currentReview:()=>currentPlan&&planSignature===signature()?currentPlan:null,discardReview:()=>{currentPlan=null;planSignature=null}});
+ const refreshGrid=arrangeProductGrid({root,model,top,columns,filters,bulkButton,reviewButton,issueLabel,selectVisible,hydrate,refButton,msg,lookupDialog:lookup,purchaseDialog:()=>{purchase.d.showModal();if(!poOptions.size)refreshPo(false)},makeDialog,btn,put,connected,currentReview:()=>currentPlan&&planSignature===signature()?currentPlan:null,discardReview:()=>{currentPlan=null;planSignature=null}});
  function bindResize(){
   const head=root.querySelector('thead tr');
   for(const cell of head.children){
@@ -281,14 +378,14 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
   }
  }
  bindResize();
- return {refreshGrid(){refreshGrid();model.summaryChanged?.()},bindDetails,loadGrid(){if(!connected||closed||!model.candidates().length)return;ensureNames();hydrate.onclick()},getPreparedReview(){return currentPlan&&planSignature===signature()?JSON.parse(JSON.stringify(currentPlan)):null},displayValue,sortRows(rows,detail){if(!sortField)return rows;const value=t=>displayValue({...t,...(detail&&key(detail)===key(t)?detail:cache.get(key(t)))},sortField);const scalar=x=>Array.isArray(x)?x.join(' · '):x;const cmp=(a,b)=>{if(a===undefined||a===null)return b===undefined||b===null?0:1;if(b===undefined||b===null)return -1;const av=scalar(a),bv=scalar(b),monetary=['retail','supplierCost'].includes(sortField),dec=x=>{const [w,f='']=String(x).split('.');return BigInt(w)*1000000n+BigInt(f.padEnd(6,'0'))};let n;if(monetary&&/^\d+(?:\.\d{1,6})?$/.test(av)&&/^\d+(?:\.\d{1,6})?$/.test(bv)){const x=dec(av),y=dec(bv);n=x===y?0:x>y?1:-1}else n=String(av).localeCompare(String(bv),undefined,{numeric:false,sensitivity:'base'});return sortAsc?n:-n};return [...rows].sort((a,b)=>cmp(value(a),value(b)))},bindSort(){bindResize();const fields=['name','productId','variantId','active',null,'sku','retail',null,'categoryId','brandId','identifiers',null,'description','tagIds','supplierId','upc','supplier','supplierCode','supplierCost','brand','category'];const head=root.querySelector('thead tr');for(const cell of Array.from(head?.children??[])){const f=fields[cell.pmColumn];if(!f)continue;const run=()=>{if(closed)return;if(sortField===f)sortAsc=!sortAsc;else{sortField=f;sortAsc=true}model.render()};cell.tabIndex=0;cell.setAttribute('aria-sort',sortField===f?(sortAsc?'ascending':'descending'):'none');cell.onclick=run;cell.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();run()}}}},hasReview:()=>!!currentPlan,reset(){serial++;hydrateEpoch++;cache.clear();currentPlan=null;planSignature=null;hydrate.disabled=!connected;prepare.disabled=!connected;for(const d of [bulk.d,review.d])if(d.open)d.close()},filterRows(rows,detail){let unknown=0;const visible=rows.filter(t=>{const d=detail&&key(detail)===key(t)?detail:cache.get(key(t));const state=filter({...t,...d},rules,activeMode,displayValue);if(state===null)unknown++;if(issues.checked){const i=readValue({...t,...d},'issues');if(i===undefined)return false;}return state===true});return {visible,unknown}},rowDetail(t){return cache.get(key(t))??null},invalidateDetail(t){if(t)cache.set(key(t),t)},dispose(){closed=true;serial++;cache.clear();currentPlan=null;poEpoch++;poOptions.clear();for(const x of [columns,filters,bulk,review,custom])if(x.d.open)x.d.close()}};
+ return {matchesList(t,d,q){return !q||['name','sku','upc','description','brand','category','supplier','supplierCode','retail'].some(field=>String(displayValue({...t,...d},field)??'').toLowerCase().includes(q))},remember(ds){for(const d of ds)cache.set(key(d),d)},refreshGrid(){refreshGrid();model.summaryChanged?.()},bindDetails,loadGrid(){if(!connected||closed||!model.candidates().length)return;ensureNames();hydrate.onclick()},getPreparedReview(){return currentPlan&&planSignature===signature()?JSON.parse(JSON.stringify(currentPlan)):null},displayValue,sortRows(rows,detail){if(!sortField)return rows;const value=t=>displayValue({...t,...(detail&&key(detail)===key(t)?detail:cache.get(key(t)))},sortField);const scalar=x=>Array.isArray(x)?x.join(' · '):x;const cmp=(a,b)=>{if(a===undefined||a===null)return b===undefined||b===null?0:1;if(b===undefined||b===null)return -1;const av=scalar(a),bv=scalar(b),monetary=['retail','supplierCost'].includes(sortField),dec=x=>{const [w,f='']=String(x).split('.');return BigInt(w)*1000000n+BigInt(f.padEnd(6,'0'))};let n;if(monetary&&/^\d+(?:\.\d{1,6})?$/.test(av)&&/^\d+(?:\.\d{1,6})?$/.test(bv)){const x=dec(av),y=dec(bv);n=x===y?0:x>y?1:-1}else n=String(av).localeCompare(String(bv),undefined,{numeric:false,sensitivity:'base'});return sortAsc?n:-n};return [...rows].sort((a,b)=>cmp(value(a),value(b)))},bindSort(){bindResize();const fields=['name','productId','variantId','active',null,'sku','retail',null,'categoryId','brandId','identifiers',null,'description','tagIds','supplierId','upc','supplier','supplierCode','supplierCost','brand','category'];const head=root.querySelector('thead tr');for(const cell of Array.from(head?.children??[])){const f=fields[cell.pmColumn];if(!f)continue;const run=()=>{if(closed)return;if(sortField===f)sortAsc=!sortAsc;else{sortField=f;sortAsc=true}model.render()};cell.tabIndex=0;cell.setAttribute('aria-sort',sortField===f?(sortAsc?'ascending':'descending'):'none');cell.onclick=run;cell.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();run()}}}},hasReview:()=>!!currentPlan,reset(){listEpoch++;serial++;hydrateEpoch++;cache.clear();currentPlan=null;planSignature=null;hydrate.disabled=!connected;prepare.disabled=!connected;for(const d of [bulk.d,review.d])if(d.open)d.close()},filterRows(rows,detail){let unknown=0;const visible=rows.filter(t=>{const d=detail&&key(detail)===key(t)?detail:cache.get(key(t));const state=filter({...t,...d},rules,activeMode,displayValue);if(state===null)unknown++;if(issues.checked){const i=readValue({...t,...d},'issues');if(i===undefined)return false;}return state===true});return {visible,unknown}},rowDetail(t){return cache.get(key(t))??null},invalidateDetail(t){if(t)cache.set(key(t),t)},dispose(){closed=true;serial++;cache.clear();currentPlan=null;poEpoch++;poOptions.clear();for(const x of [columns,filters,bulk,review,custom])if(x.d.open)x.d.close()}};
 }
 export function patchPmReviewInterface(html,{hashStyle}={}){
  if(typeof hashStyle!=='function')throw Error('PM_REVIEW_STYLE_HASH_REQUIRED');
  const styleMatches=[...html.matchAll(/<style>([\s\S]*?)<\/style>/g)];if(styleMatches.length!==1)throw Error('PM_REVIEW_STYLE_SEAM_CHANGED');
  const oldStyleHash=hashStyle(styleMatches[0][1]);if(typeof oldStyleHash!=='string'||html.split(oldStyleHash).length!==2)throw Error('PM_REVIEW_STYLE_CSP_CHANGED');
  const replace=(from,to)=>{if(html.split(from).length!==2)throw Error('PM_REVIEW_SEAM_CHANGED '+from.slice(0,80));html=html.replace(from,()=>to)};
- const funcs=[arrangeProductGrid,buildPmGridDraft,pmDraftIntent,pmReviewValue,pmReviewFilter,pmPlanBulk,pmRevalidateReview,pmBuildCreateIntent,pmVerifiedReceipt,mountPmExpandedCreate,installPmReviewInterface].map(f=>f.toString()).join('\n');
+ const funcs=[arrangeProductGrid,filterPurchaseOrders,buildPmGridDraft,pmDraftIntent,pmReviewValue,pmReviewFilter,pmPlanBulk,pmRevalidateReview,pmBuildCreateIntent,pmVerifiedReceipt,mountPmExpandedCreate,installPmReviewInterface].map(f=>f.toString()).join('\n');
  replace('const reader=(()=>{',funcs+'\nconst reader=(()=>{');
  const oldCols="['Product','Product ID','Variant','Active','Selection','Primary SKU','Retail','Wholesale','Category ID','Brand ID','Identifiers','Detail evidence','Description','Tag IDs','Supplier links']",newCols=oldCols.slice(0,-1)+",'UPC','Supplier','Supplier item code','Supplier cost','Brand','Category','On hand','Weight (lb)','Dimensions']";if(html.split(oldCols).length!==3)throw Error('PM_REVIEW_COLUMN_SEAM_CHANGED');html=html.split(oldCols).join(newCols);
  replace('<th>Supplier links</th></tr>','<th>Supplier links</th><th>UPC</th><th>Supplier</th><th>Supplier item code</th><th>Supplier cost</th><th>Brand</th><th>Category</th><th>On hand</th><th>Weight (lb)</th><th>Dimensions</th></tr>');
@@ -319,7 +416,7 @@ export function patchPmReviewInterface(html,{hashStyle}={}){
  replace("   if(selectedDetail&&workspace)for(const [index,field]","   if(extra){const fmt=v=>v===undefined?'Not supplied':v===null?'None':Array.isArray(v)?v.join(' · '):String(v);for(const field of ['upc','supplier','supplierCode','supplierCost','brand','category'])text('td',d?fmt(pmReview?.displayValue(d,field)): 'Not loaded',row);for(const label of ['On hand','Weight','Dimensions']){const cell=text('td','—',row);cell.className='pm-unknown';cell.title=label+' unavailable in this catalog projection';}}\n   if(selectedDetail&&workspace)for(const [index,field]");
  replace('  visibleTargets=visible;nodes.alphaCount.textContent=', '  if(pmReview)visible=pmReview.sortRows(visible,detail);visibleTargets=visible;nodes.alphaCount.textContent=');
  replace('  applyColumns();renderBulk();\n }','  applyColumns();pmReview?.bindSort();renderBulk();\n }');
- replace(" return Object.freeze({clear,dispose(){disposed=true;", " if(workspace&&extended){pmReview=installPmReviewInterface({root,connected:!disconnected&&typeof reviewGet==='function',filter:pmReviewFilter,plan:pmPlanBulk,revalidate:pmRevalidateReview,validateIntent:pmMutationIntent,readValue:pmReviewValue,readReferences:!disconnected&&reviewGet?async()=>{const out={};for(const [k,route] of [['brand','brands'],['category','categories'],['supplier','suppliers']]){const r=await reviewGet('/api/hc/v1/'+route);if(r.status!==200||r.body?.version!=='hc.alpha.read/1'||r.body.readOnly!==true||!Array.isArray(r.body.data)||r.body.data.length>5000||r.body.data.some(x=>typeof x?.id!=='string'||typeof x.name!=='string')||new Set(r.body.data.map(x=>x.id)).size!==r.body.data.length)throw Error('INVALID_REFERENCES');out[k]=r.body.data;}return out}:undefined,readPoList:!disconnected&&consumer?.pmPoList?after=>consumer.pmPoList(after):undefined,loadPo:!disconnected&&consumer?.pmLoadPo?async(id,offset)=>{if((pmReview?.hasReview()||workspace?.hasProposals())&&!doc.defaultView.confirm('Discard staged review and load PO items?'))throw Error('CANCELLED');clear();const n=epoch;const p=await consumer.pmLoadPo(id,offset);if(disposed||n!==epoch)throw Error('STALE_REQUEST');result=p.result;renderRows();pmReview?.loadGrid();return p}:undefined,readDetail:async t=>{if(!reviewGet||disposed)throw Error('SESSION_REQUIRED');const readerOne=reader.createReviewedProductReadConsumer({get:reviewGet,target:{productId:t.productId,variantId:t.variantId}});try{return await readerOne.read()}finally{readerOne.dispose()}},model:{detail:()=>detail,canCreate:!!liveWrites,saveDraft:liveWrites?.submitReviewed,refreshTarget:t=>{if(detail&&detail.productId===t.productId&&detail.variantId===t.variantId)return choose(t);renderRows()},removeDraft:p=>{workspace.remove(p);const active=consumer?.review();if(active&&active.productId===p.productId&&active.variantId===p.variantId&&active.field===p.field)consumer.undo();renderRows();renderShelf()},revision:()=>result?.revision,resetWidths:()=>{workspace.resetWidths();renderLayout()},resize:(i,w)=>{workspace.width(i,w);applyColumns()},applyWidths:renderLayout,discardDrafts:()=>{workspace.list().forEach(p=>workspace.remove(p));workspace.discardBulk();consumer?.undo();syncAmount();renderRows();renderShelf()},selectVisible:on=>{if(on){extra.alphaBulkVisible.click();return}for(const t of visibleTargets)bulkTargets.delete(bulkKey(t));renderRows()},candidates:()=>result?.candidates??[],selected:()=>[...bulkTargets.values()],visible:()=>visibleTargets,drafts:()=>workspace.list(),slot:()=>workspace.slot(),render:renderRows}});}\n return Object.freeze({clear,dispose(){pmReview?.dispose();disposed=true;");
+ replace(" return Object.freeze({clear,dispose(){disposed=true;", " if(workspace&&extended){pmReview=installPmReviewInterface({root,connected:!disconnected&&typeof reviewGet==='function',filter:pmReviewFilter,plan:pmPlanBulk,revalidate:pmRevalidateReview,validateIntent:pmMutationIntent,readValue:pmReviewValue,readReferences:!disconnected&&reviewGet?async()=>{const out={};for(const [k,route] of [['brand','brands'],['category','categories'],['supplier','suppliers']]){const r=await reviewGet('/api/hc/v1/'+route);if(r.status!==200||r.body?.version!=='hc.alpha.read/1'||r.body.readOnly!==true||!Array.isArray(r.body.data)||r.body.data.length>5000||r.body.data.some(x=>typeof x?.id!=='string'||typeof x.name!=='string')||new Set(r.body.data.map(x=>x.id)).size!==r.body.data.length)throw Error('INVALID_REFERENCES');out[k]=r.body.data;}return out}:undefined,findProducts:async(value,namespace)=>{const lookup=reader.createProductManagerReadConsumer({get:reviewGet});const found=await lookup.lookup({kind:namespace?'exact':'name',value,...(namespace?{namespace}:{})});return {...found,verify:t=>lookup.select(t)}},appendProducts,readPoList:!disconnected&&reviewGet?after=>reader.createProductManagerReadConsumer({get:reviewGet}).pmPoList(after):undefined,loadPo:!disconnected&&reviewGet?async(id,offset,current)=>{const p=await reader.createProductManagerReadConsumer({get:reviewGet}).pmLoadPo(id,offset);if(!current())throw Error('STALE_REQUEST');return {...p,added:appendProducts(p.result,[])} }:undefined,readDetail:async t=>{if(!reviewGet||disposed)throw Error('SESSION_REQUIRED');const readerOne=reader.createReviewedProductReadConsumer({get:reviewGet,target:{productId:t.productId,variantId:t.variantId}});try{return await readerOne.read()}finally{readerOne.dispose()}},model:{addLayout:()=>{try{const next=workspace.addLayout();const option=text('option',workspace.profiles()[next-1],extra.alphaLayout);option.value=String(next-1);extra.alphaLayout.value=String(next-1);extra.alphaLayout.dispatchEvent(new doc.defaultView.Event('change'));}catch(e){status(e.message)}},detail:()=>detail,canCreate:!!liveWrites,saveDraft:liveWrites?.submitReviewed,refreshTarget:t=>{if(detail&&detail.productId===t.productId&&detail.variantId===t.variantId)return choose(t);renderRows()},removeDraft:p=>{workspace.remove(p);const active=consumer?.review();if(active&&active.productId===p.productId&&active.variantId===p.variantId&&active.field===p.field)consumer.undo();renderRows();renderShelf()},revision:()=>result?.revision,resetWidths:()=>{workspace.resetWidths();renderLayout()},resize:(i,w)=>{workspace.width(i,w);applyColumns()},applyWidths:renderLayout,discardDrafts:()=>{workspace.list().forEach(p=>workspace.remove(p));workspace.discardBulk();consumer?.undo();syncAmount();renderRows();renderShelf()},selectVisible:on=>{if(on){extra.alphaBulkVisible.click();return}for(const t of visibleTargets)bulkTargets.delete(bulkKey(t));renderRows()},candidates:()=>result?.candidates??[],selected:()=>[...bulkTargets.values()],visible:()=>visibleTargets,drafts:()=>workspace.list(),slot:()=>workspace.slot(),render:renderRows}});}\n return Object.freeze({clear,dispose(){pmReview?.dispose();disposed=true;");
  replace('{extended:true,liveWrites,workspace:createWorkspace({buildLabelPrintRequest}),renderLabelPdf:', '{extended:true,liveWrites,reviewGet:protectedGet,workspace:createWorkspace({buildLabelPrintRequest}),renderLabelPdf:');
  replace("  reset(){Object.assign(current(),fresh());},","  resetWidths(){current().widths=fresh().widths;},\n  reset(){Object.assign(current(),fresh());},");
  replace("  extra.alphaBulkClear.disabled=locked||!bulkTargets.size;", "  extra.alphaBulkClear.disabled=locked||!bulkTargets.size;pmReview?.refreshGrid();");
@@ -342,6 +439,19 @@ export function patchPmReviewInterface(html,{hashStyle}={}){
  }
  function stageValue(field,value){`);
  replace("nodes.alphaActiveOnly.checked||t.active===true","nodes.alphaActiveOnly.checked||t.active!==false");
+ replace("  layout:()=>clone(current()),","  addLayout(){if(profiles.length>=50)throw Error('Maximum 50 layouts for this session');return profiles.push({name:'Layout '+profiles.length,...fresh()});},\n  layout:()=>clone(current()),");
+ replace("lookup,select,pmPoList,pmLoadPo,references","lookup,select,pmPoList,pmLoadPo,references,admitResults(next){search=next;}");
+ replace(" function renderRows(){",` function appendProducts(incoming,verified){
+  if(disposed||!incoming.candidates.length)return 0;
+  if(result&&result.revision!==incoming.revision)throw Error('Catalog revision changed. Clear the list explicitly before loading the new revision.');
+  const members=new Map((result?.candidates??[]).map(t=>[bulkKey(t),t])),before=members.size;
+  for(const t of incoming.candidates)members.set(bulkKey(t),t);
+  result={revision:incoming.revision,status:'CANDIDATES',complete:false,candidates:[...members.values()]};
+  consumer.admitResults(result);
+  pmReview?.remember(verified);renderRows();pmReview?.loadGrid();return members.size-before;
+ }
+ function renderRows(){`);
+ replace("[t.name,t.productId,t.variantId??''].some(v=>v.toLowerCase().includes(q))","(pmReview?pmReview.matchesList(t,detail?.productId===t.productId&&detail?.variantId===t.variantId?detail:pmReview.rowDetail(t),q):t.name.toLowerCase().includes(q))");
  const css='.hc-pm .pm-review-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%}.hc-pm .pm-review-modal{width:min(850px,92vw);max-height:85vh;padding:0;border:1px solid #cbd5e1;border-radius:10px;background:white;color:#243244}.hc-pm .pm-review-modal::backdrop{background:rgba(25,43,60,.48)}.hc-pm .pm-review-modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px;border-bottom:1px solid #dce3ea}.hc-pm .pm-review-modal-body{padding:16px;overflow:auto;display:grid;gap:10px}.hc-pm .pm-capability-note{background:#fff7e4;border:1px solid #f1d9a0;border-radius:6px;padding:10px;color:#795a24}.hc-pm .pm-picture-slot{border:1px solid #d1d9e5;border-radius:8px;padding:9px;margin:10px 0}.hc-pm .pm-picture-preview{height:115px;display:grid;place-items:center;background:#f4f6f8;border-radius:5px;margin:8px 0;color:#788596}.hc-pm .pm-picture-slot button{font-size:11px;margin-right:4px}.hc-pm .pm-detail-grip{padding:2px 4px;font-size:12px;cursor:grab;color:#58799b}.hc-pm .pm-create-fields{display:grid;gap:7px;margin:8px 0}.hc-pm .pm-create-fields label{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,1fr);align-items:center;gap:6px}.hc-pm .pm-create-fields input,.hc-pm .pm-create-fields select,.hc-pm .pm-create-fields textarea{min-width:0;width:100%}.hc-pm .pm-create-codes .pm-rule{grid-template-columns:90px minmax(80px,1fr) auto}.hc-pm #alphaDetails .detail-row{grid-template-columns:auto minmax(90px,1fr) minmax(90px,1fr);align-items:center}.hc-pm #alphaDetails .detail-row button:not(.pm-detail-grip){grid-column:2/-1;justify-self:end}.hc-pm .pm-review-toolbar span[role=status]{font-size:12px;color:#526276}.hc-pm .pm-rule{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;margin:6px 0}.hc-pm [hidden]{display:none!important}.hc-pm .workspace{align-items:start}.hc-pm .table-wrap{overflow:auto}.hc-pm aside{max-height:calc(100vh - 180px);overflow:auto}.hc-pm .pm-review-modal #alphaColumns{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}.hc-pm .pm-review-modal #alphaColumns label{background:#f4f6fa;padding:8px;border-radius:6px}.hc-pm .pm-review-modal table{width:100%;border-collapse:collapse}.hc-pm .pm-review-modal td,.hc-pm .pm-review-modal th{padding:8px;text-align:left;border-bottom:1px solid #ddd}@media(max-width:700px){.hc-pm .pm-rule{grid-template-columns:1fr}.hc-pm aside{max-height:none}}';
  replace('</style>',css+workspaceCss+'</style>');
  const newStyleHash=hashStyle([...html.matchAll(/<style>([\s\S]*?)<\/style>/g)][0][1]);if(typeof newStyleHash!=='string'||newStyleHash===oldStyleHash)throw Error('PM_REVIEW_STYLE_HASH_UNCHANGED');replace(oldStyleHash,newStyleHash);

@@ -41,3 +41,12 @@ test('live partial detail can stage and review an exact retail original without 
   productId:detail.productId,variantId:null,before:'0',value:'4.75'}});
  assert.throws(()=>buildPmGridDraft(detail,'sku','0012',pmMutationIntent));
 });
+
+import {filterPurchaseOrders} from './demo-review-interface.mjs';
+test('PO filters preserve blank dates and show unknown statuses only under All',()=>{
+ const orders=[{poId:'a',status:'OPEN',date:'2026-12-01'},{poId:'b',status:'OPEN',date:'2026-12-10'},
+  {poId:'c',status:'RECEIVED',date:'2026-12-10T00:00:00Z'},{poId:'d',status:'UNMAPPED'}];
+ assert.deepEqual(filterPurchaseOrders(orders,'open','','','recent').map(x=>x.poId),['b','a']);
+ assert.deepEqual(filterPurchaseOrders(orders,'all','2026-12-10','2026-12-10','recent').map(x=>x.poId),['b','c']);
+ assert.equal(filterPurchaseOrders(orders,'all','','','recent').at(-1).poId,'d');
+});

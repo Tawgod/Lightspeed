@@ -2,7 +2,7 @@
 // Existing lookup, exact selection, edit, receipt and layout handlers own the controls.
 export function arrangeProductGrid({root, model, top, columns, filters, bulkButton, reviewButton,
   issueLabel, selectVisible, hydrate, refButton, po, poLoad, poMore, poPage, msg,
-  makeDialog, btn, put, currentReview, discardReview, connected}) {
+  makeDialog, btn, put, currentReview, discardReview, connected, lookupDialog, purchaseDialog}) {
   const byId = id => root.querySelector('#' + id);
   const section = root.querySelector('.hc-pm');
   const toolbar = section.querySelector('.toolbar');
@@ -17,7 +17,6 @@ export function arrangeProductGrid({root, model, top, columns, filters, bulkButt
   const findButton = (parent, text) => [...parent.querySelectorAll('button')].find(b => b.textContent === text);
   const dialogButton = (parent, text, dialog) => btn(parent, text, () => dialog.d.showModal());
   const labelOf = id => byId(id).closest('label');
-  const options = makeDialog('Product sources');
   const rename = makeDialog('Rename layout');
   const creation = makeDialog('New product');
   const renameSave = byId('alphaRenameLayout');
@@ -27,10 +26,12 @@ export function arrangeProductGrid({root, model, top, columns, filters, bulkButt
   });
   left.append(labelOf('alphaLayout'));
   dialogButton(left, 'Rename', rename);
+  btn(left, 'Add layout', model.addLayout);
   const colButton = findButton(top, 'Columns / layouts');
   colButton.textContent = 'Columns';
   left.append(colButton, findButton(top, 'Filters'), findButton(top, 'Custom fields'));
-  dialogButton(left, 'Sources', options);
+  dialogButton(left, 'Add Items', lookupDialog).disabled = !connected;
+  btn(left, 'Purchase Order', purchaseDialog).disabled = !connected;
   const newButton = dialogButton(left, 'New product', creation);
   newButton.disabled = !model.canCreate;
   const createForm = byId('alphaCreateName').closest('details');
@@ -49,36 +50,29 @@ export function arrangeProductGrid({root, model, top, columns, filters, bulkButt
   });
   right.append(reviewButton);
 
-  const namespace = byId('alphaNamespace');
-  namespace.setAttribute('aria-label','Search by');
-  namespace.options[0].textContent = 'Name';
-  const searchBy = labelOf('alphaNamespace');
-  searchBy.firstChild.textContent = '';
-  const query = byId('alphaQuery');
-  query.placeholder = 'Search products by name or exact identifier…';
-  query.setAttribute('aria-label','Search products');
-  const go = btn(search, 'Search', () => byId(namespace.value ? 'alphaExact' : 'alphaName').click());
-  go.disabled = !connected;
-  byId('alphaExact').hidden = byId('alphaName').hidden = true;
+  for (const obsolete of [...search.children]) obsolete.hidden = true;
   const active = labelOf('alphaActiveOnly');
   active.replaceChildren(byId('alphaActiveOnly'), ' Hide inactive');
   const issue = issueLabel.querySelector('input');
   issueLabel.replaceChildren(issue, ' Issues only');
   const selected = labelOf('alphaCheckedOnly');
   selected.replaceChildren(byId('alphaCheckedOnly'), ' Selected only');
-  search.append(searchBy, go, active, issueLabel, selected, byId('alphaCount'));
-
   const local = labelOf('alphaFilter');
-  filters.body.prepend(local, labelOf('alphaSort'));
-  options.body.append(poLoad, po, poMore, poPage, hydrate, refButton, byId('alphaClear'));
-  po.setAttribute('aria-label', 'Purchase order');
-  byId('alphaClear').textContent = 'Clear results and drafts';
+  local.firstChild.textContent = '';
+  local.className = 'search-input';
+  const listQuery = byId('alphaFilter');
+  listQuery.placeholder = 'Search this editing list…';
+  listQuery.setAttribute('aria-label', 'Search this editing list');
+  search.append(local, active, issueLabel, selected, byId('alphaCount'));
+  filters.body.prepend(labelOf('alphaSort'));
+  filters.body.append(hydrate, refButton);
   const clearAll = byId('alphaClear').onclick;
-  byId('alphaClear').onclick = () => {
-    if (!(currentReview() || model.drafts().length) || root.ownerDocument.defaultView.confirm('Clear results and drafts?')) {
-      clearAll(); options.d.close(); refresh();
+  btn(right, 'Clear List', () => {
+    if (!(currentReview() || model.drafts().length) || root.ownerDocument.defaultView.confirm('Clear the list and discard staged changes?')) {
+      clearAll(); refresh();
     }
-  };
+  });
+  byId('alphaClear').hidden = true;
 
   const selectAll = put(footer, 'label');
   const checkbox = put(selectAll, 'input');
