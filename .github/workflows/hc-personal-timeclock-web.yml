@@ -1,0 +1,33 @@
+name: Personal Timeclock browser and Security bridge
+on:
+  push:
+    branches: [feature/hc-personal-timeclock-web-20261211]
+    paths: ['.github/workflows/hc-personal-timeclock-web.yml']
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e5d3a2e785ee24b7c971a087d1cd4916f72c9303
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 5d17135d1aebb8fd4753ad118915131b67d0ef87
+          path: .personal-secure
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Existing personal PIN plus scoped Timeclock integration
+        run: |
+          node --check .personal-secure/services/security/hcSecurePinOwner.mjs
+          node --test .personal-secure/tests/hc-employee-personal-pin-session.test.mjs .personal-secure/tests/hc-personal-timeclock-connection.test.mjs
+      - name: Browser dependencies
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - run: node --test tests/hc-personal-timeclock-web.test.mjs
