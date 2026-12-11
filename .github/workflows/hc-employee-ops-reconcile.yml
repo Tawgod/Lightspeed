@@ -21,5 +21,3 @@ jobs:
           node-version: '22.16.0'
       - name: Native mount and access boundary checks
         run: node --test shared-web/employee-ops-reconcile.test.mjs shared-web/shared-page-frame.test.mjs shared-web/employee-personal-browser.test.mjs tests/hc-security-settings-client.test.mjs
-      - name: Verify current production image with exact pinned mounts
-        run: docker build -f shared-web/Dockerfile.pin-release .

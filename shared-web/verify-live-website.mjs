@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const manifest=JSON.parse(readFileSync(new URL('./public-mount-policy.json',import.meta.url)));
-const root='/HobbyCorner',children=['/tools/preorders/','/tools/gw-preorders/','/tools/receiving/'];
+const root='/HobbyCorner',children=['/tools/special-orders/settings/','/tools/preorders/','/tools/gw-preorders/','/tools/receiving/'];
 const origins=[['upstream','https://hobby-corner-tools-web-development.up.railway.app'],['gateway','https://timcorp-gateway-git-preview-production.up.railway.app'],['canonical','https://timcorp-projects.com']];
 const get=(origin,path,method='GET')=>fetch(origin+path,{method,redirect:'manual',signal:AbortSignal.timeout(12000),headers:{accept:'*/*'}});
 let failures=0;

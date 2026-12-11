@@ -44,23 +44,23 @@ const writeTools=new Set(['products','scanner','orders']);
 const alphaConnect=tool=>'https://timcorp-projects.com/HobbyCorner'+sharedToolPaths[tool]+'/api/hc/v1/';
 const tools=new Map(Object.entries(sharedToolPaths).map(([id,p])=>[p+'/',id]));
 export function decorateSharedToolShell(path,html,csp){
- const labels=path==='/tools/labels/',tool=labels?'receiving':tools.get(path),admin=tool==='settings';
+ const orderSettings=path==='/tools/special-orders/settings/',labels=path==='/tools/labels/',tool=orderSettings?'orders':labels?'receiving':tools.get(path),admin=tool==='settings';
  if(!tool&&!labels)return {html,csp};
  if(typeof html!=='string'||typeof csp!=='string'||!csp.includes("connect-src 'none'")||!/<body(?:\s[^>]*)?>/i.test(html)||!/<\/body>/i.test(html)||!/<\/head>/i.test(html))throw Error('REVIEWED_TOOL_SHELL_REQUIRED');
  const privateView=['schedule','pto','payroll'].includes(tool);
- const session=!!tool&&!admin&&!privateView;
+ const session=!!tool&&!admin&&!privateView&&!orderSettings;
  const toolScript=(tool==='orders'||tool==='products')?ordersSessionScript:sharedToolSessionScript;
  const sessionHash=session?(tool==='orders'||tool==='products'?hash(toolScript):sharedToolSessionHash):headerScriptHash;
  const extend=p=>{
   if(!p.includes("connect-src 'none'")||!/(?:^|; )script-src [^;]+/.test(p)||!/(?:^|; )style-src [^;]+/.test(p))throw Error('REVIEWED_TOOL_CSP_REQUIRED');
   let out=p.replace(/((?:^|; )style-src )([^;]+)/,(_m,prefix,value)=>prefix+(value==="'none'"?sharedToolUiStyleHash:value+' '+sharedToolUiStyleHash));
-  out=out.replace(/((?:^|; )script-src )([^;]+)/,(_m,prefix,value)=>prefix+(value==="'none'"?sessionHash:value+' '+sessionHash)).replace("connect-src 'none'","connect-src "+sessionConnect+' '+sessionConnect+'/login '+sessionConnect+'/logout'+(alphaTools.has(tool)||writeTools.has(tool)?' '+alphaConnect(tool):''));
+  out=out.replace(/((?:^|; )script-src )([^;]+)/,(_m,prefix,value)=>prefix+(value==="'none'"?sessionHash:value+' '+sessionHash)).replace("connect-src 'none'","connect-src "+sessionConnect+' '+sessionConnect+'/login '+sessionConnect+'/logout'+(!orderSettings&&(alphaTools.has(tool)||writeTools.has(tool))?' '+alphaConnect(tool):''));
   return out;
  };
  let seen=0;
  html=html.replace(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)">/gi,(_m,p)=>{seen++;return '<meta http-equiv="Content-Security-Policy" content="'+extend(p)+'">'});
  if(seen>1||(/http-equiv\s*=\s*["']?content-security-policy/i.test(html)&&seen!==1))throw Error('UNKNOWN_TOOL_META_CSP');
- const banner=privateView?'<p class="hc-tool-access">'+(tool==='payroll'?'Owner payroll access · reporting connection pending':'Personal employee access · return to Employee Home and re-enter your existing Timeclock PIN')+'</p>':session?'<p class="hc-tool-access" data-hc-tool-session="'+tool+'" role="group"><span role="status" aria-live="polite">Checking assigned tool access…</span></p>':labels?'<p class="hc-tool-access">Label tools · Employee PIN is optional</p>':'<p class="hc-tool-access">Owner administration · Employee sign-in does not grant Owner access</p>';
+ const banner=orderSettings?'<p class="hc-tool-access">Order settings · Assigned configuration permission required</p>':privateView?'<p class="hc-tool-access">'+(tool==='payroll'?'Owner payroll access · reporting connection pending':'Personal employee access · return to Employee Home and re-enter your existing Timeclock PIN')+'</p>':session?'<p class="hc-tool-access" data-hc-tool-session="'+tool+'" role="group"><span role="status" aria-live="polite">Checking assigned tool access…</span></p>':labels?'<p class="hc-tool-access">Label tools · Employee PIN is optional</p>':'<p class="hc-tool-access">Owner administration · Employee sign-in does not grant Owner access</p>';
  // Remove only the original outer page header; inner workflow headers/tabs remain intact.
  html=html.replace(/(<body(?:\s[^>]*)?>)\s*<header\b[^>]*>[\s\S]*?<\/header>/i,'$1');
  html=html.replace(/<\/head>/i,'<style>'+sharedToolUiStyle+'</style></head>').replace(/<body(?:\s[^>]*)?>/i,'<body class="hc-framed">'+sharedFrameStart(path)+banner);

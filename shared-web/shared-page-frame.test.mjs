@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import {cre
 const sha=x=>createHash('sha256').update(x).digest('hex');
 test('all mounted pages have one identical global sidebar, one header, one PIN location, and exact CSP',async t=>{
  const server=createCommissioningDashboard({pinRuntime:{handle:async()=>false,close:()=>{}}});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
- const base='http://127.0.0.1:'+server.address().port+'/HobbyCorner',mounts=createPublicMounts();assert.equal(mounts.size,21);assert.deepEqual([...mountedFramePaths].sort(),['/','/employee/',...publicPagePaths].sort());
+ const base='http://127.0.0.1:'+server.address().port+'/HobbyCorner',mounts=createPublicMounts();assert.equal(mounts.size,22);assert.deepEqual([...mountedFramePaths].sort(),['/','/employee/',...publicPagePaths].sort());
  let hrefs=null;
  const rows=[];
  for(const path of mountedFramePaths){
