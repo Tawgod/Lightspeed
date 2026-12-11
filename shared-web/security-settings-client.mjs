@@ -11,7 +11,7 @@ const employee=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
 const role=x=>exact(x,['id','label','active','rules'])&&uuid(x.id)&&str(x.label,80)&&typeof x.active==='boolean'&&Array.isArray(x.rules)&&x.rules.length<=100&&x.rules.every(rule);
 const roleDoc=x=>exact(x,['roles','memberships','individual'])&&Array.isArray(x.roles)&&x.roles.length<=100&&x.roles.every(role)&&Array.isArray(x.memberships)&&x.memberships.length<=1000&&x.memberships.every(m=>exact(m,['employeeId','roleId'])&&employee(m.employeeId)&&uuid(m.roleId))&&Array.isArray(x.individual)&&x.individual.length<=1000&&x.individual.every(m=>exact(m,['employeeId','rule'])&&employee(m.employeeId)&&rule(m.rule));
 const equals=(a,b)=>a===b||a&&b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&equals(a[k],b[k]));
-const errors=new Set(['DENIED','NOT_FOUND','INVALID','STALE','EXPIRED','UNAVAILABLE','UNKNOWN','SESSION_REQUIRED','RATE_LIMITED','ALREADY_SIGNED_IN','LOGGED_OUT']);
+const errors=new Set(['DENIED','NOT_FOUND','INVALID','STALE','EXPIRED','UNAVAILABLE','UNKNOWN','SESSION_REQUIRED','NOT_VERIFIED','RATE_LIMITED','ALREADY_SIGNED_IN','LOGGED_OUT']);
 export function createHcSecuritySettingsClient({fetchImpl=globalThis.fetch,randomId=()=>globalThis.crypto.randomUUID(),now=Date.now}={}){
  if(typeof fetchImpl!=='function'||typeof randomId!=='function'||typeof now!=='function')throw Error('INVALID_CLIENT');
  let epoch=0,preview=null,uncertain=null,confirming=false,inflight=null,owner=null;
