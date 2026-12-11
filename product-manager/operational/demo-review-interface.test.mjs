@@ -15,3 +15,15 @@ test('reject duplicate identity and unsupported action/field',()=>{assert.throws
 test('unsupported variant edit and missing exact value remain blocked',()=>{assert.equal(plan({rows:[{...a,variantId:a.productId}]}).items[0].state,'BLOCKED');assert.equal(plan({rows:[{...a,name:undefined}]}).items[0].state,'UNAVAILABLE')});
 test('revalidate exact originals, reject altered target, value or revision',()=>{const p=plan(),newer=plan({rows:[{...a,observedAt:'2026-12-10T20:05:00.000Z'},b]});assert.equal(pmRevalidateReview(p,newer).revalidated,true);for(const altered of [{...a,name:'Changed'},{...a,revision:'new'},{...a,productId:'different'}])assert.throws(()=>pmRevalidateReview(p,plan({rows:[altered,b]})),/changed/);assert.equal(pmRevalidateReview(p,newer).executionEnabled,false)});
 test('human reference predicates can use current admitted name projection',()=>{const projection=(d,k)=>k==='brand'?'Pokemon Company':pmReviewValue(d,k);assert.equal(pmReviewFilter(a,[{field:'brand',op:'contains',value:'pokemon'}],'AND',projection),true)});
+
+import {pmDraftIntent} from './demo-review-interface.mjs';
+test('one reviewed field binds the original, exact variant, product and revision',()=>{
+ const detail={productId:'product-a',variantId:null,revision:'rev-a',retail:{currency:'USD',amount:'0',basis:'price_excluding_tax'}};
+ const draft={...detail,field:'retail',original:detail.retail,proposed:{...detail.retail,amount:'5.10'}};
+ const intent=(d,k,v)=>({id:d.productId,k,v});
+ assert.deepEqual(pmDraftIntent(draft,detail,intent),{id:'product-a',k:'retail',v:'5.10'});
+ for(const changed of [{productId:'other'},{variantId:'variant'},{revision:'rev-b'},{retail:{...detail.retail,amount:'1'}}]){
+  assert.throws(()=>pmDraftIntent(draft,{...detail,...changed},intent));
+ }
+ assert.throws(()=>pmDraftIntent({...draft,field:'wholesale'},detail,intent));
+});
