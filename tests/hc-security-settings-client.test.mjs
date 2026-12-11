@@ -71,3 +71,5 @@ test('exact Settings module parses and only the Settings mount receives Owner AP
  const mounts=createPublicMounts();
  for(const [path,page] of mounts){if(path==='/admin/settings/'){assert.ok(page.csp.includes(securitySettingsHash));assert.ok(page.body.includes(securitySettingsScript));assert.ok(page.csp.includes('/private/security/owner/login'));assert.ok(!page.csp.includes('/private/security/device/'))}else assert.ok(!page.csp.includes('/private/security/'))}
 });
+
+test('invalid Owner password is not misreported as disconnected service',async()=>{const {client}=rig(()=>response(401,{status:'NOT_VERIFIED'}));assert.equal((await client.ownerLogin('fixture-wrong-password')).status,'NOT_VERIFIED');assert.equal(client.getOwner(),null)});
