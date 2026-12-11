@@ -77,12 +77,13 @@ export function createHcEmployeePersonalPinSession({verifyPin,authenticatePin,ru
    if(route==='operation'){
     if(typeof runOperation!=='function')return reply(503,'UNAVAILABLE');
     let input;try{input=JSON.parse(body)}catch{return reply(400,'INVALID')}
-    if(!exact(input,['operation','input'])||!['read','schedule','pto','clock-in','clock-out'].includes(input.operation)||!input.input||Object.getPrototypeOf(input.input)!==Object.prototype)return reply(400,'INVALID');
+    const fields={read:[],schedule:['from','to'],pto:['from','to'],'clock-in':['requestId','expectedRevision'],'clock-out':['requestId','expectedRevision','entryId','expectedUpdatedAt']};
+    if(!exact(input,['operation','input'])||!Object.hasOwn(fields,input.operation)||!exact(input.input,fields[input.operation]))return reply(400,'INVALID');
     const deadline=Math.min(rec.expiresAt,context.verifiedGateway.deadline??now()+6500,now()+6500);
     if(deadline<=now())return reply(401,'LOCKED',{},cookie(''));
     const data=await runOperation({employeeId:rec.employeeId,operation:input.operation,input:input.input,deadline});
     const current=await store.get(rec.key);
-    if(now()>=deadline||!current||current.revoked||current.expiresAt<=now()||!sameBinding(await verifyIngress(context),bound))return reply(401,'LOCKED',{},cookie(''));
+    if(now()>=deadline||!current||current.revoked||current.expiresAt<=now()||current.employeeId!==rec.employeeId||current.webSessionDigest!==rec.webSessionDigest||!(await verifyActiveEmployee(rec.employeeId))||!sameBinding(await verifyIngress(context),bound))return reply(401,'LOCKED',{},cookie(''));
     return reply(200,'AUTHORIZED',{data});
    }
    return reply(200,'AUTHORIZED',{employee:{employeeId:rec.employeeId,name:cleanName(active.name)},expiresAt:rec.expiresAt});
