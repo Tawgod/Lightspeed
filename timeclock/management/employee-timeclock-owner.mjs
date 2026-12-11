@@ -2,6 +2,7 @@
 // personal-session authority and reviewed scoped transport. No PIN or identity
 // store, browser actor, alternate attendance ledger, or manual punches.
 import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {isCanonicalId,isCalendarDate,utcMicros} from './attendance-validation.mjs';
 import {aggregateDailyAttendanceExact,roundDailyAttendanceToMinutes} from './daily-attendance.mjs';
 import {createEmployeeSchedulePtoReader} from './employee-schedule-pto-reader.mjs';
@@ -69,11 +70,11 @@ export function createEmployeeTimeclockOwner({pool,resolveActor,verifyAuthority,
    assert(staged?.status==='staged');
    const saved={status:'committed',requestId,fingerprint,employeeId,operation,entry:safeEntry(staged.entry),eventId:staged.eventId,auditId:staged.auditId};
    const q=await c.query("INSERT INTO audit_log(actor,action,object_type,object_id,after_json) VALUES($1,'PERSONAL_PUNCH_RECEIPT','time_entry',$2,$3::jsonb)",[actor,staged.entry.id,JSON.stringify(saved)]);assert(q.rowCount===1);
-   assert(hash(await receipt(c))===hash(saved)||JSON.stringify((await receipt(c))?.entry)===JSON.stringify(saved.entry),'Receipt readback failed');
+   assert(isDeepStrictEqual(await receipt(c),saved),'Receipt readback failed');
    await fence('before-host-commit');return saved;
   });
   // Never automatically redispatch after an uncertain commit/response.
-  const c=await pool.connect();try{const p=await receipt(c);assert(p&&p.fingerprint===result.fingerprint&&p.status==='committed'&&p.entry?.id===result.entry.id,'Committed receipt unavailable');await fence('after-read');return {status:'verified',requestId,operation,entry:p.entry}}finally{c.release()}
+  const c=await pool.connect();try{const p=await receipt(c);assert(isDeepStrictEqual(p,result),'Committed receipt unavailable');await fence('after-read');return {status:'verified',requestId,operation,entry:p.entry}}finally{c.release()}
  }
  const other=createEmployeeSchedulePtoReader({pool,resolveActor,verifyAuthority,now});
  return Object.freeze({read,schedule:other.schedule,pto:other.pto,punch});
