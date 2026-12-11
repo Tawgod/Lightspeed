@@ -4,6 +4,7 @@ import express from 'express';
 import cors from 'cors';
 import pg from 'pg';
 import crypto from 'crypto';
+import {mountEmployeeTimeclockHttp} from './management/employee-timeclock-http.mjs';
 
 const { Pool } = pg;
 const app = express();
@@ -27,6 +28,7 @@ const pool = new Pool({
 
 app.use(cors());
 app.use(express.json());
+mountEmployeeTimeclockHttp({app,pool});
 
 const minutesBetween = (start, end) => Math.max(0, Math.round((new Date(end) - new Date(start)) / 60000));
 
