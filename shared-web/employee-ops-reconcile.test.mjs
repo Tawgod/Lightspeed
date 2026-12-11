@@ -9,7 +9,7 @@ const actual=[...mounts].map(([path,m])=>({path:'/HobbyCorner'+path,type:m.type,
 test('preserve existing tool mounts including Czar Product Manager; only Settings plus new data-free mounts',()=>{
  const pinned=JSON.parse(readFileSync(new URL('./public-mount-policy.json',import.meta.url)));
  assert.equal(mounts.size,22);
- for(const row of pinned){if(/\/(?:admin\/settings|tools\/special-orders)\/$/.test(row.path))continue;assert.deepEqual(actual.find(x=>x.path===row.path),row,row.path)}
+ assert.deepEqual(actual,pinned);
  assert.equal(actual.find(x=>x.path.endsWith('/tools/product-manager/')).sha256,'d207cbfe07a65ddb37e303debf639a5f64e608a11f5bd6c768124bc17ac59ce2');
  for(const path of ['/employee/schedule/','/employee/pto/','/admin/payroll/']){
   const m=mounts.get(path);assert.ok(m);
