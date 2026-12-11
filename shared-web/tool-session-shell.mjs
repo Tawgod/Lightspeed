@@ -47,7 +47,8 @@ export function decorateSharedToolShell(path,html,csp){
  const labels=path==='/tools/labels/',tool=labels?'receiving':tools.get(path),admin=tool==='settings';
  if(!tool&&!labels)return {html,csp};
  if(typeof html!=='string'||typeof csp!=='string'||!csp.includes("connect-src 'none'")||!/<body(?:\s[^>]*)?>/i.test(html)||!/<\/body>/i.test(html)||!/<\/head>/i.test(html))throw Error('REVIEWED_TOOL_SHELL_REQUIRED');
- const session=!!tool&&!admin;
+ const privateView=['schedule','pto','payroll'].includes(tool);
+ const session=!!tool&&!admin&&!privateView;
  const toolScript=(tool==='orders'||tool==='products')?ordersSessionScript:sharedToolSessionScript;
  const sessionHash=session?(tool==='orders'||tool==='products'?hash(toolScript):sharedToolSessionHash):headerScriptHash;
  const extend=p=>{
@@ -59,7 +60,7 @@ export function decorateSharedToolShell(path,html,csp){
  let seen=0;
  html=html.replace(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)">/gi,(_m,p)=>{seen++;return '<meta http-equiv="Content-Security-Policy" content="'+extend(p)+'">'});
  if(seen>1||(/http-equiv\s*=\s*["']?content-security-policy/i.test(html)&&seen!==1))throw Error('UNKNOWN_TOOL_META_CSP');
- const banner=session?'<p class="hc-tool-access" data-hc-tool-session="'+tool+'" role="group"><span role="status" aria-live="polite">Checking assigned tool access…</span></p>':labels?'<p class="hc-tool-access">Label tools · Employee PIN is optional</p>':'<p class="hc-tool-access">Owner administration · Employee sign-in does not grant Owner access</p>';
+ const banner=privateView?'<p class="hc-tool-access">'+(tool==='payroll'?'Owner payroll access · reporting connection pending':'Personal employee access · return to Employee Home and re-enter your existing Timeclock PIN')+'</p>':session?'<p class="hc-tool-access" data-hc-tool-session="'+tool+'" role="group"><span role="status" aria-live="polite">Checking assigned tool access…</span></p>':labels?'<p class="hc-tool-access">Label tools · Employee PIN is optional</p>':'<p class="hc-tool-access">Owner administration · Employee sign-in does not grant Owner access</p>';
  // Remove only the original outer page header; inner workflow headers/tabs remain intact.
  html=html.replace(/(<body(?:\s[^>]*)?>)\s*<header\b[^>]*>[\s\S]*?<\/header>/i,'$1');
  html=html.replace(/<\/head>/i,'<style>'+sharedToolUiStyle+'</style></head>').replace(/<body(?:\s[^>]*)?>/i,'<body class="hc-framed">'+sharedFrameStart(path)+banner);
