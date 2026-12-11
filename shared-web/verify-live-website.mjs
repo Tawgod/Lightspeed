@@ -26,6 +26,7 @@ for(const [label,origin] of origins){
  });
  for(const path of ['/','/employee/'])await verify(label+' '+root+path,async()=>{const r=await get(origin,root+path);assert.equal(r.status,200);frame(await r.text(),path)});
  for(const path of ['/employee/schedule/','/employee/pto/','/employee/pay-history/','/employee/api/hc/v1/me','/downloads/chrome-addon/unapproved.zip'])await verify(label+' denied '+path,async()=>{const r=await get(origin,root+path);assert.ok([401,403,404,503].includes(r.status),'unexpected public access '+r.status)});
- if(label!=='upstream')await verify(label+' anonymous session',async()=>{const r=await get(origin,root+'/private/session');assert.equal(r.status,401,'anonymous status should be 401 when login available')});
+ if(label==='gateway')await verify(label+' noncanonical session denial',async()=>{const r=await get(origin,root+'/private/session');assert.equal(r.status,403,'PIN endpoints must reject noncanonical host')});
+ if(label==='canonical')await verify(label+' anonymous session',async()=>{const r=await get(origin,root+'/private/session');assert.equal(r.status,401,'anonymous canonical status should be 401 when login available')});
 }
 if(failures){console.log('LIVE_WEBSITE_CHECK_FAILED '+failures);process.exitCode=1}else console.log('LIVE_WEBSITE_CHECK_PASS (see any skips)');
