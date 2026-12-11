@@ -9,6 +9,8 @@ import {createSharedWriter} from './sharedWriter.mjs';
 import {createPostgresRemoteWriterStore} from './postgresRemoteWriterStore.mjs';
 import {planModernCatalogVendorWrite} from './modernCatalogWritePlan.mjs';
 import {catalogEvidence,createLiveCatalogReferences,equalCollection,canonicalMoney} from './hcLiveCatalogEvidence.mjs';
+import {createLightspeedCustomersRead} from './customers.js';
+import {planCustomerVendorWrite} from './customerVendorWriter.mjs';
 import {decodeAlphaWrite,alphaWriteOperations as ops} from '../security/hcAlphaWriteContract.mjs';
 export {decodeAlphaWrite} from '../security/hcAlphaWriteContract.mjs';
 const tenant='hobby-corner';
@@ -31,6 +33,7 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
  const read=createLightspeedTransport({domain,token,fetchImpl,timeoutMs:3000,readRetries:0,mutationsAllowed:false});
  const write=createLightspeedTransport({domain,token,fetchImpl,timeoutMs:4000,readRetries:0,mutationsAllowed:true});
  const products=createLightspeedProductsRead({transport:read,apiVersion:'2026-10'});
+ const customers=createLightspeedCustomersRead({transport:read,apiVersion:'2026-10'});
  const refs=createLiveCatalogReferences({transport:read});
  // Only scoped scalar evidence; no raw customer/vendor records retained.
  async function observeMember(id,variant){
@@ -40,6 +43,18 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
   const legacy={productId:id,variantId:variant,familyId:f.id,classification:f.classification,name:f.name??null,retail:canon(p.prices?.price_excluding_tax),codes:Array.isArray(p.codes)?p.codes:null};
   const snapshot=catalogEvidence(p,f,legacy);
   return {p,f,snapshot,legacy,revision:'alpha2-'+hash(snapshot),legacyRevision:'alpha2-'+hash(legacy)};
+ }
+ async function observeCustomer(customerId,fields=[]){
+  const raw=row(await customers.get(customerId));
+  requireThat(raw?.id===customerId&&uuid(raw.id)&&obj(raw));
+  const observed={};
+  for(const field of fields){
+   requireThat(Object.hasOwn(raw,field)&&(raw[field]===null||typeof raw[field]==='string'&&raw[field].length<=512&&!/[\x00-\x1f\x7f]/.test(raw[field])));
+   observed[field]=raw[field];
+  }
+  requireThat(typeof raw.first_name==='string'&&typeof raw.last_name==='string');
+  const revision='alpha2-'+hash({customerId,fields:Object.fromEntries(fields.map(k=>[k,raw[k]])),version:String(raw.version??'')});
+  return {raw,observed,revision};
  }
  async function findOriginal(key,actor){
   const r=(await pool.query('SELECT actor_id,execution_digest,original_digest,original FROM hc_shared_writer.catalog_originals WHERE tenant=$1 AND key=$2',[tenant,key])).rows[0];
@@ -120,6 +135,13 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
    // values are used in the current authenticated request and readback.
    values={customerInputDigest:hash(v)};
    target={productId:'customer-'+q.requestId,variantId:null};
+  }else if(q.operation==='customer.update'){
+   const fields=Object.keys(v.value),seen=await observeCustomer(v.customerId,fields);
+   requireThat(same(seen.observed,v.before));
+   before={fieldDigests:Object.fromEntries(fields.map(k=>[k,hash(seen.observed[k])]))};
+   predecessor=seen.revision;providerId=v.customerId;familyId=null;standalone=false;
+   values={customerUpdateDigest:hash({customerId:v.customerId,before:v.before,value:v.value}),fieldDigests:Object.fromEntries(fields.map(k=>[k,hash(v.value[k])]))};
+   target={productId:'customer-'+v.customerId,variantId:null};
   }else if(q.operation==='product.create'){
    values=structuredClone(v);target={productId:'new-'+q.requestId,variantId:null};
    try{await noCodeCollision(codeSet(values));await validateRefs(values)}catch{return null}
@@ -153,7 +175,7 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
    return {...outcome('verified'),result:{requestId:q.requestId,providerId:ack.providerId,revision:prior.receipt.revision}};
   };
   const existing=await store.lookup(m);if(existing)return replay(existing);
-  const contacts=q.operation==='customer.create'?[['email',q.input.email],['phone',q.input.phone]].filter(([,value])=>value!==null).map(([kind,value])=>['customerContact',kind,hash(kind==='email'?value.toLowerCase():value.replace(/[ ()+.-]/g,''))]):[];
+  const contacts=q.operation==='customer.create'?[['email',q.input.email],['phone',q.input.phone]].filter(([,value])=>value!==null).map(([kind,value])=>['customerContact',kind,hash(kind==='email'?value.toLowerCase():value.replace(/[ ()+.-]/g,''))]):q.operation==='customer.update'?[['email',q.input.value.email],['phone',q.input.value.phone]].filter(([kind,value])=>value!==null&&value!==undefined&&q.input.before[kind]!==value).map(([kind,value])=>['customerContact',kind,hash(kind==='email'?value.toLowerCase():value.replace(/[ ()+.-]/g,''))]):[];
   const keys=[['target',command.target.productId,command.target.variantId],...contacts,...(command.predecessor?[['revision',command.target.productId,command.target.variantId,command.predecessor]]:[]),...([...new Set(newCodes(command.values,original.before).map(c=>c.value))].map(value=>['sku',value]))];
   const reservation=await store.reserve({...m,keys});
   if(reservation?.state!=='claimed')return reservation?.state==='conflict'?outcome('conflict'):replay(reservation);
@@ -169,6 +191,18 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
      const result=await read.request('/api/2026-10/search?'+new URLSearchParams({type:'customers',[param]:value,include_related:'false',page_size:'1'}));
      requireThat(Array.isArray(result?.data)&&result.data.length===0&&(result.total_count===undefined||result.total_count===0));}
     plan={method:'POST',path:'/api/2026-10/customers',body:{first_name,last_name,...(email===null?{}:{email}),...(phone===null?{}:{phone}),do_not_email:true,enable_promotional_sms:false}};
+   }else if(q.operation==='customer.update'){
+    const fields=Object.keys(q.input.value);
+    requireThat(hash({customerId:q.input.customerId,before:q.input.before,value:q.input.value})===command.values.customerUpdateDigest);
+    const current=await observeCustomer(original.providerId,fields);
+    requireThat(current.revision===command.predecessor&&same(current.observed,q.input.before)&&same(Object.fromEntries(fields.map(k=>[k,hash(current.observed[k])])),original.before.fieldDigests));
+    for(const [field,param] of [['email','email'],['phone','phone']]){
+     const value=q.input.value[field];if(value===null||value===undefined||q.input.before[field]===value)continue;
+     const matches=await read.request('/api/2026-10/search?'+new URLSearchParams({type:'customers',[param]:value,include_related:'false',page_size:'10'}));
+     requireThat(Array.isArray(matches?.data)&&matches.data.length<=10&&matches.data.every(row=>row?.id===original.providerId)&&(matches.total_count===undefined||matches.total_count<=matches.data.length));
+    }
+    const customerCommand={tenant,requestId:q.requestId,customerId:original.providerId,providerId:original.providerId,predecessor:command.predecessor,values:q.input.value};
+    plan=planCustomerVendorWrite({command:customerCommand,digest:hash(customerCommand),before:current.raw});
    }else{
     if(command.predecessor!==null){
      const current=await observeMember(original.providerId,command.target.variantId);
@@ -189,6 +223,8 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
     providerId=a.product_ids[0];returnedFamily=a.product_family_id;
    }else if(q.operation==='customer.create'){
     providerId=response?.data?.id??response?.id;requireThat(uuid(providerId));
+   }else if(q.operation==='customer.update'){
+    providerId=original.providerId;const ack=response?.data?.id??response?.id;requireThat(ack===undefined||ack===null||ack===providerId);
    }else{
     providerId=original.providerId;
     const ack=response?.data?.id??response?.id;
@@ -200,6 +236,11 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
     const actual=row(await read.request('/api/2026-10/customers/'+providerId,{correlationId:eventId}));requireThat(actual?.id===providerId);
     requireThat(actual.first_name===q.input.first_name&&actual.last_name===q.input.last_name&&(q.input.email===null||actual.email===q.input.email)&&(q.input.phone===null||actual.phone===q.input.phone));
     revision='alpha2-'+hash({providerId,inputDigest:hash(q.input),version:String(actual.version??'')});
+   }else if(q.operation==='customer.update'){
+    const fields=Object.keys(q.input.value),actual=await observeCustomer(providerId,fields);
+    requireThat(same(actual.observed,q.input.value)&&actual.revision!==command.predecessor);
+    requireThat(same(Object.fromEntries(fields.map(k=>[k,hash(actual.observed[k])])),command.values.fieldDigests));
+    revision=actual.revision;
    }else{
     const a=await observeMember(providerId,command.target.variantId);
     if(q.operation==='product.create')requireThat(a.f.id===returnedFamily&&a.f.classification==='STANDARD');
@@ -219,7 +260,7 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
  const execute=async input=>{
   const q=decodeAlphaWrite(input);if(!q||!await isEnabled())return outcome('undisclosed');
   const ctx=Object.freeze({q});
-  const domain=q.operation==='customer.create'?'customerSales':'catalog';
+  const domain=q.operation.startsWith('customer.')?'customerSales':'catalog';
   const adapter={run:({context,request})=>context===ctx&&request.requestId===q.requestId?run(q):outcome('undisclosed')};
   const engine=createSharedWriter({enabled:true,adapters:{[domain]:adapter},authorize:({context,domain:d,requestId})=>context===ctx&&d===domain&&requestId===q.requestId&&isEnabled()});
   return engine.execute({context:ctx,domain,requestId:q.requestId});
@@ -238,6 +279,11 @@ export function createAlphaLiveWrites({pool,domain,token,fetchImpl=globalThis.fe
    const v={first_name:d.first_name,last_name:d.last_name,email:d.email===''||d.email===undefined?null:d.email,phone:d.phone===''||d.phone===undefined?null:d.phone};
    requireThat(hash(v)===command.values.customerInputDigest);
    revision='alpha2-'+hash({providerId:id,inputDigest:hash(v),version:String(d.version??'')});
+  }else if(original.operation==='customer.update'){
+   requireThat(original.providerId===id);
+   const fields=Object.keys(command.values.fieldDigests),seen=await observeCustomer(id,fields);
+   requireThat(same(Object.fromEntries(fields.map(k=>[k,hash(seen.observed[k])])),command.values.fieldDigests));
+   revision=seen.revision;
   }else{
    requireThat(original.providerId===null||original.providerId===id);
    const seen=await observeMember(id,command.target.variantId);

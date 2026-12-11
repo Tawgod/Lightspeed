@@ -2,7 +2,7 @@
 // not an identity/authorization issuer; the trusted owner supplies actor.
 const roots=Object.freeze({'product-manager':'products','product-scanner':'scanner','special-orders':'orders'});
 const catalogTools=Object.freeze(['products','scanner','orders']);
-export const alphaWriteOperations=Object.freeze({'product.create':catalogTools,'product.retail':catalogTools,'product.name':catalogTools,'product.sku':catalogTools,'product.codes':catalogTools,'product.description':catalogTools,'product.brand':catalogTools,'product.category':catalogTools,'product.supplier':catalogTools,'customer.create':Object.freeze(['orders'])});
+export const alphaWriteOperations=Object.freeze({'product.create':catalogTools,'product.retail':catalogTools,'product.name':catalogTools,'product.sku':catalogTools,'product.codes':catalogTools,'product.description':catalogTools,'product.brand':catalogTools,'product.category':catalogTools,'product.supplier':catalogTools,'customer.create':Object.freeze(['orders']),'customer.update':Object.freeze(['orders'])});
 export const alphaWriteUuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 export const alphaEmployee=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x);
 const text=(x,n=256)=>typeof x==='string'&&x.length>0&&x.length<=n&&x.trim()===x&&!/[\x00-\x1f\x7f]/.test(x);
@@ -13,6 +13,7 @@ const optionalText=x=>x===null||text(x);
 const desc=x=>x===null||typeof x==='string'&&x.length>0&&x.length<=2000&&x.trim()===x&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(x);
 const reference=x=>x===null||alphaWriteUuid(x);
 const kinds=new Set(['CUSTOM','UPC','EAN','ISBN','ITF','JAN']);
+const customerFields=new Set(['first_name','last_name','company_name','email','phone','mobile','physical_address_1','physical_address_2','physical_city','physical_state','physical_postcode','physical_country_id','postal_address_1','postal_address_2','postal_city','postal_state','postal_postcode','postal_country_id','note']);
 export const validCodes=x=>Array.isArray(x)&&x.length>0&&x.length<=16&&x.every(c=>exact(c,['kind','value'])&&kinds.has(c.kind)&&text(c.value))&&new Set(x.map(c=>JSON.stringify([c.kind,c.value]))).size===x.length;
 const supplierValue=x=>exact(x,['code','price'])&&optionalText(x.code)&&(x.price===null||money(x.price));
 const createSupplier=x=>exact(x,['supplierId','code','price'])&&alphaWriteUuid(x.supplierId)&&supplierValue({code:x.code,price:x.price});
@@ -39,6 +40,15 @@ export function validAlphaIntent(tool,op,v){
   if(op==='product.brand'||op==='product.category')return v.variantId===null&&reference(v.before)&&reference(v.value);
  }
  if(op==='customer.create')return exact(v,['first_name','last_name','email','phone'])&&text(v.first_name,128)&&text(v.last_name,128)&&(v.email===null||text(v.email,256)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))&&(v.phone===null||text(v.phone,64));
+ if(op==='customer.update'){
+  if(!exact(v,['customerId','before','value'])||!alphaWriteUuid(v.customerId)||!v.before||!v.value||Object.getPrototypeOf(v.before)!==Object.prototype||Object.getPrototypeOf(v.value)!==Object.prototype)return false;
+  const keys=Object.keys(v.value);
+  if(!keys.length||keys.length>customerFields.size||keys.some(k=>!customerFields.has(k)||!Object.hasOwn(v.before,k)||!(v.value[k]===null||typeof v.value[k]==='string'&&v.value[k].length<=512&&!/[\x00-\x1f\x7f]/.test(v.value[k]))||!(v.before[k]===null||typeof v.before[k]==='string'&&v.before[k].length<=512&&!/[\x00-\x1f\x7f]/.test(v.before[k]))||!changed(v.before[k],v.value[k])))return false;
+  if(Object.keys(v.before).length!==keys.length||Object.keys(v.before).some(k=>!Object.hasOwn(v.value,k)))return false;
+  if(Object.hasOwn(v.value,'first_name')&&!text(v.value.first_name,128)||Object.hasOwn(v.value,'last_name')&&!text(v.value.last_name,128))return false;
+  if(Object.hasOwn(v.value,'email')&&v.value.email!==null&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.value.email))return false;
+  return true;
+ }
  return false;
 }
 export function decodeAlphaWrite(q){

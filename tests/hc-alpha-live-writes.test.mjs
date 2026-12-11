@@ -34,6 +34,7 @@ function vendor(){
   if(method==='GET'&&path==='/api/2026-10/search')return json({data:c?[C]:[]});
   if(method==='POST'&&path==='/api/2026-10/customers'){assert.equal(b.do_not_email,true);assert.equal(b.enable_promotional_sms,false);c={id:C,version:1,...b};if(drop)throw Error('lost acknowledgement');return json({data:{id:C}})}
   if(method==='GET'&&path==='/api/2026-10/customers/'+C)return json({data:c});
+  if(method==='PUT'&&path==='/api/2026-10/customers/'+C){c={...c,...b,version:Number(c.version??0)+1};if(drop)throw Error('lost customer update acknowledgement');return json({data:{id:C}})}
   throw Error('unexpected vendor call');
  };
  return {fetchImpl,calls,drop:()=>drop=true,interruptReadback:()=>failReadback=true,writes:()=>calls.filter(x=>x.method!=='GET').length};
@@ -93,9 +94,14 @@ test('disposable PG18 actual shared ledger, create/edit/readback, replay, stale 
  assert.equal((await w.execute(afterCancel)).state,'verified');assert.equal(f.writes(),9);
  const customer=q('customer.create',{first_name:'Fixture',last_name:'Customer',email:null,phone:null},'orders');
  const createdC=await w.execute(customer);assert.equal(createdC.state,'verified');assert.equal(createdC.result.providerId,C);assert.deepEqual(await make().execute(customer),createdC);assert.equal(f.writes(),10);
- assert.equal((await make().status({actor:'43',tool:'orders',requestId:customer.requestId})).state,'unknown');assert.equal(f.writes(),10);
+ const updateCustomer=q('customer.update',{customerId:C,before:{first_name:'Fixture'},value:{first_name:'Updated'}},'orders');
+ const updatedC=await w.execute(updateCustomer);assert.equal(updatedC.state,'verified');assert.equal(updatedC.result.providerId,C);assert.equal(f.writes(),11);
+ assert.deepEqual(await make().execute(updateCustomer),updatedC);assert.equal(f.writes(),11);
+ const updateRaw=(await pool.query('SELECT original FROM hc_shared_writer.catalog_originals WHERE tenant=$1 AND key=$2',['hobby-corner','alpha2:'+updateCustomer.requestId])).rows[0].original;
+ assert.ok(!JSON.stringify(updateRaw).includes('Fixture'));assert.ok(!JSON.stringify(updateRaw).includes('Updated'));
+ assert.equal((await make().status({actor:'43',tool:'orders',requestId:customer.requestId})).state,'unknown');assert.equal(f.writes(),11);
  f.drop();const uncertain=q('customer.create',{first_name:'Second',last_name:'Fixture',email:null,phone:null},'orders');
- assert.equal((await w.execute(uncertain)).state,'unknown');assert.equal((await make().execute(uncertain)).state,'unknown');assert.equal(f.writes(),11);
+ assert.equal((await w.execute(uncertain)).state,'unknown');assert.equal((await make().execute(uncertain)).state,'unknown');assert.equal(f.writes(),12);
  const a=await pool.query('SELECT count(*)::int AS n FROM hc_shared_writer.audit');assert.ok(a.rows[0].n>=16);
  await assert.rejects(pool.query('UPDATE hc_shared_writer.audit SET record=record'));
  await assert.rejects(pool.query('DELETE FROM hc_shared_writer.catalog_originals'));
