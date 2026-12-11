@@ -1,0 +1,7 @@
+FROM postgres:18
+WORKDIR /commission
+COPY staging/hc-control-restore-rehearsal.sh ./rehearsal.sh
+COPY staging/hc-verify-control-schema.sql ./verify-control-schema.sql
+COPY services/security/migrations/hc-pin-admin-device-review.sql services/security/migrations/hc-launch-owner-sessions.sql services/security/migrations/hc-employee-personal-pin-sessions.sql ./
+USER postgres
+ENTRYPOINT ["/bin/sh","/commission/rehearsal.sh"]
