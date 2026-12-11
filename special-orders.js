@@ -69,7 +69,8 @@ export function verifiedReceivedQuantity(line) {
 
 export function planPreorderAllocation(rows, capacity, method, manual=[]) {
   if (!Number.isSafeInteger(capacity) || capacity < 0) throw new Error('Invalid capacity.');
-  const need=rows.map(r=>({...r,left:Number(r.requested_quantity)-Number(r.already_allocated),give:0}));
+  const seenRequests=new Set();
+  const need=rows.map(r=>{const key=String(r.id);if(!r.id||seenRequests.has(key))throw new Error('Duplicate or missing request identity.');seenRequests.add(key);const requested=verifiedReceivedQuantity({received_quantity:r.requested_quantity}),allocated=verifiedReceivedQuantity({received_quantity:r.already_allocated});if(requested===null||allocated===null)throw new Error('Invalid request quantity.');return {...r,left:requested-allocated,give:0}});
   if(need.some(r=>!Number.isSafeInteger(r.left)||r.left<=0)) throw new Error('Invalid outstanding quantity.');
   let remaining=capacity;
   if (method === 'MANUAL') {
@@ -81,12 +82,12 @@ export function planPreorderAllocation(rows, capacity, method, manual=[]) {
       seen.add(String(r.id)); r.give=qty; remaining-=qty;
     }
   } else if (method === 'FAIR_SHARE') {
-    while(remaining>0 && need.some(r=>r.left>0)) {
-      for(const r of need) {
-        if(remaining<=0) break;
-        if(r.left<=0) continue;
-        r.left--; r.give++; remaining--;
-      }
+    // Equivalent round-robin, batching complete rounds.
+    let active=need.filter(r=>r.left>0);
+    while(remaining>0 && active.length){
+      const rounds=Math.min(Math.floor(remaining/active.length),active.reduce((m,r)=>Math.min(m,r.left),Number.MAX_SAFE_INTEGER));
+      if(rounds>0){for(const r of active){r.left-=rounds;r.give+=rounds}remaining-=rounds*active.length;active=active.filter(r=>r.left>0);}
+      else{for(const r of active){if(!remaining)break;r.left--;r.give++;remaining--;}break;}
     }
   } else if (method === 'QUEUE') {
     for(const r of need) { r.give=Math.min(r.left,remaining); remaining-=r.give; }
@@ -2933,8 +2934,8 @@ export function createSpecialOrdersRouter({
   });
 
   router.patch('/items/:id', requireDb, async (req, res) => {
-    const quantity = Number(req.body?.quantity);
-    if (!Number.isInteger(quantity) || quantity < 1) {
+    const quantity = verifiedReceivedQuantity({received_quantity:req.body?.quantity});
+    if (quantity===null || quantity < 1 || quantity>2147483647) {
       return res.status(400).json({ error:'quantity must be a positive whole number.' });
     }
 
@@ -2949,17 +2950,23 @@ export function createSpecialOrdersRouter({
         await client.query('ROLLBACK');
         return res.status(404).json({ error:'Order item not found.' });
       }
-      if (['RECEIVED','HELD','COMPLETED','CANCELLED'].includes(current.rows[0].status)) {
+      if (['RECEIVED','HELD','CUSTOMER_NOTIFIED','COMPLETED','CANCELLED'].includes(current.rows[0].status)) {
         await client.query('ROLLBACK');
         return res.status(409).json({ error:'This item has progressed too far to change quantity directly.' });
       }
 
+      const old=current.rows[0];
+      if(Number(old.quantity)===quantity){await client.query('ROLLBACK');return res.json(old);}
+      const reserved=await client.query('SELECT COALESCE(sum(quantity),0)::text AS qty FROM inventory_allocations WHERE special_order_item_id=$1 AND released_at IS NULL',[req.params.id]);
+      if(!reserved.rows[0]||!/^\d+$/.test(String(reserved.rows[0].qty))||BigInt(reserved.rows[0].qty)>BigInt(quantity)){await client.query('ROLLBACK');return res.status(409).json({error:'Quantity cannot be below current reserved stock.'});}
       const supplierLines = await client.query(`
-        SELECT soi.id,soi.quantity_received,so.status
+        SELECT soi.id,soi.quantity_received,soi.floor_quantity,so.status
         FROM supplier_order_items soi
         JOIN supplier_orders so ON so.id=soi.supplier_order_id
         WHERE soi.special_order_item_id=$1
+        FOR UPDATE OF soi,so
       `, [req.params.id]);
+      if(supplierLines.rows.length>1){await client.query('ROLLBACK');return res.status(409).json({error:'Review multiple supplier lines before adjusting quantity.'});}
 
       const nonDraft = supplierLines.rows.find(x => String(x.status || '').toUpperCase() !== 'DRAFT');
       if (nonDraft) {
@@ -2978,10 +2985,12 @@ export function createSpecialOrdersRouter({
       );
       if (supplierLines.rows.length) {
         await client.query(
-          'UPDATE supplier_order_items SET quantity=$1 WHERE special_order_item_id=$2',
-          [quantity,req.params.id]
+          'UPDATE supplier_order_items SET special_order_quantity=$1,quantity=$1+COALESCE(floor_quantity,0) WHERE id=$2',
+          [quantity,supplierLines.rows[0].id]
         );
       }
+      await client.query("INSERT INTO special_order_item_activity (special_order_item_id,activity_type,message,old_value,new_value,changed_by) VALUES ($1,'OTHER','Quantity changed',$2,$3,NULL)",[req.params.id,String(old.quantity),String(quantity)]);
+      await client.query('UPDATE special_orders SET updated_at=now() WHERE id=$1',[old.special_order_id]);
       await client.query('COMMIT');
       res.json(updated.rows[0]);
     } catch (error) {
