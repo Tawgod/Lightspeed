@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateWorkspaceSnapshot,createWorkspaceRepository} from './workspace-repository.mjs';
+const product={productId:'P',variantId:null,revision:'R',observedAt:'2026-12-11T18:00:00Z',fields:{sku:'0007',name:'Original',retail:'0'}};
+const base={version:'hc.edit-workspace/1',sources:[{kind:'PO',sourceId:'PO1',revision:'R',coverage:'PARTIAL'}],products:[product],changes:[{productId:'P',variantId:null,field:'name',original:'Original',proposed:'PKU: Original'}],selection:[{productId:'P',variantId:null}],layoutId:null,invoiceLines:[{draftId:'D',lineId:'L',revision:'R',poId:'PO1'}]};
+test('literal identifiers and exact originals survive checkpoint',()=>{const x=validateWorkspaceSnapshot(base);assert.deepEqual(x,base);assert.notEqual(x,base)});
+test('reject incorrect original, duplicate member, unobserved field',()=>{assert.throws(()=>validateWorkspaceSnapshot({...base,changes:[{...base.changes[0],original:'Other'}]}),/INVALID_CHANGE/);assert.throws(()=>validateWorkspaceSnapshot({...base,products:[product,product]}),/INVALID_PRODUCT/);assert.throws(()=>validateWorkspaceSnapshot({...base,changes:[{...base.changes[0],field:'description',original:null}]}),/INVALID_CHANGE/)});
+test('reject unauthorized payload shape and credential keys',()=>{assert.throws(()=>validateWorkspaceSnapshot({...base,token:'x'}),/INVALID_WORKSPACE/);assert.throws(()=>validateWorkspaceSnapshot({...base,products:[{...product,fields:{identifiers:[{token:'x'}]}}],changes:[]}),/INVALID_PRODUCT/)});
+test('reject duplicate invoice link and unknown selected member',()=>{assert.throws(()=>validateWorkspaceSnapshot({...base,invoiceLines:[...base.invoiceLines,...base.invoiceLines]}),/INVALID_INVOICE_REFERENCE/);assert.throws(()=>validateWorkspaceSnapshot({...base,selection:[{productId:'Q',variantId:null}]}),/INVALID_SELECTION/)});
+test('host must supply independent authorization and evidence admission',()=>assert.throws(()=>createWorkspaceRepository({pool:{connect(){}}}),/WORKSPACE_HOST_REQUIRED/));
+test('denied session cannot connect to database',async()=>{let calls=0;const repo=createWorkspaceRepository({pool:{connect(){calls++;throw Error()}},authorize:async()=>null,admitSnapshot:async()=>{}});await assert.rejects(()=>repo.list({}),/WORKSPACE_DENIED/);assert.equal(calls,0)});
