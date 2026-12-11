@@ -135,13 +135,35 @@ export function pmDraftIntent(draft, detail, validate) {
 }
 
 export function filterPurchaseOrders(items,status,from,through,sort){
- const known=['open','received','closed'];
- const state=p=>String(p.status??'').toLowerCase();
+ const state=p=>String(p.status??'').trim().toLowerCase();
+ const groups={open:['open','sent','dispatched','pending'],received:['received'],closed:['closed','cancelled']};
  const day=p=>/^\d{4}-\d{2}-\d{2}/.test(p.date??'')?p.date.slice(0,10):'';
- return items.filter(p=>(status==='all'||known.includes(status)&&state(p)===status)&&
+ return items.filter(p=>(status==='all'||groups[status]?.includes(state(p)))&&
   (!from||day(p)&&day(p)>=from)&&(!through||day(p)&&day(p)<=through))
   .sort((a,b)=>(sort==='status'?state(a).localeCompare(state(b)):0)||
    (!day(a)||!day(b)?Number(!day(a))-Number(!day(b)):(sort==='early'?1:-1)*day(a).localeCompare(day(b)))||a.poId.localeCompare(b.poId));
+}
+
+export function productNameProbes(query){
+ const words=query.split(/[^\p{L}\p{N}]+/u).filter(word=>word.length>=3);
+ const parts=[...words.map(word=>word.slice(0,4)),...words.filter(word=>word.length>=7).map(word=>word.slice(-4))];
+ return [...new Map(parts.filter(part=>part.toLowerCase()!==query.toLowerCase()).map(part=>[part.toLowerCase(),part])).values()].slice(0,3);
+}
+export async function searchPmMatches(query,namespace,lookup){
+ const primary=await lookup(query,namespace);
+ if(namespace||primary.candidates.length)return primary;
+ const keys=new Map();
+ const probes=await Promise.allSettled(productNameProbes(query).map(term=>lookup(term,'')));
+ for(const response of probes){
+  if(response.status!=='fulfilled'||response.value.revision!==primary.revision)continue;
+  for(const t of response.value.candidates){
+   const key=JSON.stringify([t.productId,t.variantId]);
+   if(!keys.has(key))keys.set(key,{target:t,verify:response.value.verify});
+  }
+ }
+ return {...primary,broadened:keys.size>0,partial:probes.some(x=>x.status==='rejected'||x.value.revision!==primary.revision),
+  candidates:[...keys.values()].map(x=>x.target),
+  verify:t=>keys.get(JSON.stringify([t.productId,t.variantId])).verify(t)};
 }
 
 export function installPmReviewInterface({root,model,filter,plan,revalidate,validateIntent,readValue,readDetail,readPoList,loadPo,findProducts,appendProducts,readReferences,connected}){
@@ -163,7 +185,7 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
  const mode=select(filters.body,[['AND','All conditions (AND)'],['OR','Any condition (OR)']]);const rulesHost=put(filters.body,'div');
  let rules=[],draft=[],activeMode='AND',closed=false,serial=0,selectedSource=null,cache=new Map(),currentPlan=null,planSignature=null;
  const key=t=>JSON.stringify([t.productId,t.variantId]),signature=()=>JSON.stringify(model.selected().map(key).sort());
- const getRows=()=>model.candidates();const profileFilters=new Map();let poEpoch=0,poCursor=null;const poOptions=new Map();
+ const getRows=()=>model.candidates();const profileFilters=new Map();let poEpoch=0;const poOptions=new Map();
  const detailOrders=new Map(),profileSort=new Map();let activeProfile=model.slot(),dragged=null;
  const filterState=()=>({rules:rules.map(x=>({...x})),combine:activeMode});
  const referenceNames={brand:new Map(),category:new Map(),supplier:new Map()};let sortField=null,sortAsc=true;
@@ -261,9 +283,10 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
   const ticket=++lookupEpoch, listVersion=listEpoch;
   matches.replaceChildren();lookupStatus.textContent='Searching Lightspeed…';
   try{
-   const result=await findProducts(term.value.trim(),kinds.value);
+   const mode=kinds.value, query=term.value.trim();
+   const result=await searchPmMatches(mode?query:query.replace(/\s+/g,' '),mode,findProducts);
    if(closed||ticket!==lookupEpoch||listVersion!==listEpoch||!lookup.d.open)return;
-   lookupStatus.textContent=result.candidates.length?'Choose an item to add.':'No candidates returned.';
+   lookupStatus.textContent=result.candidates.length?(result.broadened?'Possible matches from shorter search terms. Choose an item to add.':'Choose an item to add.'):(result.partial?'Some search terms were unavailable. Try a shorter name or an exact code.':'No candidates returned. Try a shorter name or an exact code.');
    for(const t of result.candidates){
     const add=btn(matches,'Add '+t.name,async()=>{
      add.disabled=true;
@@ -291,56 +314,73 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
   }catch{if(!closed)filterStatus.textContent='Catalog lookup is unavailable or the catalog revision changed.'}
   finally{loadGroup.disabled=!connected}
  });loadGroup.disabled=!connected;
- const po=select(purchase.body,[['','Select purchase order']]);po.setAttribute('aria-label','Purchase order');po.disabled=true;
+ let selectedPo='';
  const poStatus=select(purchase.body,[['open','Open'],['received','Received'],['closed','Closed'],['all','All statuses']]);
  poStatus.setAttribute('aria-label','PO status');
  const dateField=(label)=>{const l=put(purchase.body,'label',label+' '),d=put(l,'input');d.type='date';return d};
  const from=dateField('From'),through=dateField('Through');
- const orderBy=select(purchase.body,[['recent','Newest date'],['early','Oldest date'],['status','Status']]);
+ const orderBy=select(purchase.body,[['supplier','Supplier, then newest date'],['recent','Newest date'],['early','Oldest date'],['status','Status']]);
  orderBy.setAttribute('aria-label','PO sort');
  const poNotice=put(purchase.body,'p');poNotice.setAttribute('role','status');
- put(purchase.body,'p','Invoice comparison is unavailable for this picker. Use Show all PO items for manual review.');
- const manual=btn(purchase.body,'Show all PO items',()=>openPo(false));manual.disabled=true;
- const poLoad=btn(purchase.body,'Reload purchase orders',()=>refreshPo(false));
- const poMore=btn(purchase.body,'Load more purchase orders',()=>refreshPo(true));poMore.disabled=true;
- const poPage=btn(purchase.body,'Add next 20 PO items',()=>openPo(true));poPage.disabled=true;
- let poOffset=0,pagePo=null;
+ const poList=put(purchase.body,'ul');poList.className='pm-po-list';
+ const poLoad=btn(purchase.body,'Reload purchase orders',refreshPo);
+ const poPage=btn(purchase.body,'Load next 20 PO products',()=>openPo(selectedPo,true));poPage.hidden=true;
+ let poOffset=0,pagePo=null,loadingItems=false,pagesRead=false;
+ const supplierName=p=>p.supplierName||referenceNames.supplier.get(p.supplierId)||'Supplier unavailable';
  function renderPoList(){
-  const selected=po.value;
-  po.replaceChildren();put(po,'option','Select purchase order').value='';
+  poList.replaceChildren();
   const items=filterPurchaseOrders([...poOptions.values()],poStatus.value,from.value,through.value,orderBy.value);
-  for(const p of items)put(po,'option',[p.number??p.name??p.poId,p.date,p.supplierName??p.supplierId,p.status].filter(Boolean).join(' · ')).value=p.poId;
-  if(items.some(p=>p.poId===selected))po.value=selected;
-  po.disabled=!items.length;manual.disabled=!po.value;
-  poPage.disabled=!pagePo||pagePo!==po.value;
-  poNotice.textContent=items.length+' shown of '+poOptions.size+' loaded'+(poCursor?' · More pages available.':'.');
+  if(orderBy.value==='supplier')items.sort((a,b)=>supplierName(a).localeCompare(supplierName(b)));
+  for(const p of items){
+   const row=put(poList,'li'),button=btn(row,'',()=>openPo(p.poId,false));
+   button.disabled=loadingItems;
+   put(button,'strong',supplierName(p));
+   put(button,'span',[p.date?.slice(0,10),p.number?'PO '+p.number:p.name||'Purchase order',p.status].filter(Boolean).join(' · '));
+   if(selectedPo===p.poId)button.setAttribute('aria-current','true');
+  }
+  poPage.hidden=!pagePo||pagePo!==selectedPo;
+  poPage.disabled=loadingItems;
  }
  for(const control of [poStatus,from,through,orderBy])control.onchange=renderPoList;
- po.onchange=()=>{manual.disabled=!po.value;poPage.disabled=!pagePo||pagePo!==po.value};
- async function refreshPo(append){
-  if(!connected||!readPoList||closed||(append&&!poCursor)||poLoad.disabled)return;
-  const n=++poEpoch;poLoad.disabled=poMore.disabled=true;
-  poNotice.textContent='Loading Lightspeed purchase orders…';
+ async function refreshPo(){
+  if(!connected||!readPoList||closed||poLoad.disabled||loadingItems)return;
+  const n=++poEpoch,cursors=new Set();poLoad.disabled=true;pagesRead=false;
+  poNotice.textContent='Loading Lightspeed purchase orders…';poOptions.clear();renderPoList();
   try{
-   const page=await readPoList(append?poCursor:null);
-   if(closed||n!==poEpoch)return;
-   if(!append)poOptions.clear();
-   for(const p of page.items)poOptions.set(p.poId,p);
-   poCursor=page.next;renderPoList();
-  }catch{if(!closed&&n===poEpoch)poNotice.textContent='Purchase-order list unavailable or access not assigned.'}
-  finally{if(!closed&&n===poEpoch){poLoad.disabled=false;poMore.disabled=!poCursor}}
+   const loadNames=readReferences?.(['supplier']).then(refs=>{
+    if(closed||n!==poEpoch)return;
+    referenceNames.supplier=new Map(refs.supplier.map(x=>[x.id,x.name]));renderPoList();
+   }).catch(()=>{});
+   let cursor=null;
+   do{
+    const page=await readPoList(cursor);
+    if(closed||n!==poEpoch||!purchase.d.open)return;
+    for(const p of page.items)poOptions.set(p.poId,p);
+    cursor=page.next;
+    if(cursor&&cursors.has(cursor))throw Error('REPEATED_CURSOR');
+    cursors.add(cursor);
+   }while(cursor&&cursors.size<100);
+   pagesRead=!cursor;renderPoList();
+   poNotice.textContent=cursor?'Only the first 100 pages were loaded.':poOptions.size?'Select a purchase order to load its products.':'No purchase orders returned.';
+   await loadNames;
+  }catch{if(!closed&&n===poEpoch){renderPoList();poNotice.textContent=poOptions.size?'Some purchase orders could not be loaded.':'Purchase-order list unavailable.'}}
+  finally{if(!closed&&n===poEpoch)poLoad.disabled=false}
  }
- async function openPo(next){
-  if(!connected||!loadPo||!poOptions.has(po.value)||closed)return;
-  const n=++poEpoch,listVersion=listEpoch,id=po.value,offset=next?poOffset+20:0;
-  poPage.disabled=manual.disabled=true;poNotice.textContent='Retrieving PO products…';
+ async function openPo(id,next){
+  if(!loadPo||!poOptions.has(id)||closed||loadingItems||poLoad.disabled)return;
+  const n=++poEpoch,listVersion=listEpoch,offset=next?poOffset+20:0;
+  selectedPo=id;loadingItems=true;pagePo=null;renderPoList();
+  poNotice.textContent='Retrieving purchase-order products…';
   try{
-   const r=await loadPo(id,offset,()=>!closed&&n===poEpoch&&listVersion===listEpoch&&purchase.d.open&&po.value===id);
+   const r=await loadPo(id,offset,()=>!closed&&n===poEpoch&&listVersion===listEpoch&&purchase.d.open);
    if(closed||n!==poEpoch)return;
    poOffset=offset;pagePo=r.more?id:null;
-   poNotice.textContent=r.added+' added · '+r.unresolved+' unresolved on this page.';
-  }catch{if(!closed&&n===poEpoch)poNotice.textContent='PO retrieval unavailable or access not assigned.'}
-  finally{if(!closed&&n===poEpoch){manual.disabled=!po.value;poPage.disabled=!pagePo||pagePo!==po.value}}
+   const detail=r.unresolved?' · '+r.unresolved+' could not be verified on this page. Select the PO again to retry from the first page.':'.';
+   msg.textContent=r.added+' products added from '+supplierName(poOptions.get(id))+detail;
+   poNotice.textContent=msg.textContent+(r.matched>r.added?' Some products were already in the list.':'');
+   if(!r.more&&!r.unresolved&&r.matched)purchase.d.close();
+  }catch(e){if(!closed&&n===poEpoch)poNotice.textContent=e.message==='PO_EMPTY'?'This purchase order contains no items.':e.message==='PO_CATALOG_CHANGED'?'The catalog revision changed. Clear the editing list before importing a newer revision.':'Could not load these purchase-order products. Select the order to try again.'}
+  finally{if(!closed&&n===poEpoch){loadingItems=false;renderPoList()}}
  }
  poLoad.disabled=!connected||!readPoList;
  hydrate.disabled=prepare.disabled=bulkButton.disabled=!connected;
@@ -356,7 +396,7 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
    row.ondragover=e=>{if(dragged?.box===box&&dragged.slot===model.slot())e.preventDefault()};row.ondrop=e=>{if(dragged?.box!==box||dragged.slot!==model.slot())return;e.preventDefault();const labels=Array.from(box.children).filter(x=>x.pmDetailGrip).map(x=>x.querySelector('label').textContent),from=labels.indexOf(dragged.k),to=labels.indexOf(k);dragged=null;if(from<0||to<0||from===to)return;const [v]=labels.splice(from,1);labels.splice(to,0,v);detailOrders.set(model.slot(),labels);bindDetails()};grip.ondragend=()=>{dragged=null};
   }
  }
- const refreshGrid=arrangeProductGrid({root,model,top,columns,filters,bulkButton,reviewButton,issueLabel,selectVisible,hydrate,refButton,msg,lookupDialog:lookup,purchaseDialog:()=>{purchase.d.showModal();if(!poOptions.size)refreshPo(false)},makeDialog,btn,put,connected,currentReview:()=>currentPlan&&planSignature===signature()?currentPlan:null,discardReview:()=>{currentPlan=null;planSignature=null}});
+ const refreshGrid=arrangeProductGrid({root,model,top,columns,filters,bulkButton,reviewButton,issueLabel,selectVisible,hydrate,refButton,msg,lookupDialog:lookup,purchaseDialog:()=>{purchase.d.showModal();if(!pagesRead)refreshPo()},makeDialog,btn,put,connected,currentReview:()=>currentPlan&&planSignature===signature()?currentPlan:null,discardReview:()=>{currentPlan=null;planSignature=null}});
  function bindResize(){
   const head=root.querySelector('thead tr');
   for(const cell of head.children){
@@ -385,12 +425,12 @@ export function patchPmReviewInterface(html,{hashStyle}={}){
  const styleMatches=[...html.matchAll(/<style>([\s\S]*?)<\/style>/g)];if(styleMatches.length!==1)throw Error('PM_REVIEW_STYLE_SEAM_CHANGED');
  const oldStyleHash=hashStyle(styleMatches[0][1]);if(typeof oldStyleHash!=='string'||html.split(oldStyleHash).length!==2)throw Error('PM_REVIEW_STYLE_CSP_CHANGED');
  const replace=(from,to)=>{if(html.split(from).length!==2)throw Error('PM_REVIEW_SEAM_CHANGED '+from.slice(0,80));html=html.replace(from,()=>to)};
- const funcs=[arrangeProductGrid,filterPurchaseOrders,buildPmGridDraft,pmDraftIntent,pmReviewValue,pmReviewFilter,pmPlanBulk,pmRevalidateReview,pmBuildCreateIntent,pmVerifiedReceipt,mountPmExpandedCreate,installPmReviewInterface].map(f=>f.toString()).join('\n');
+ const funcs=[arrangeProductGrid,filterPurchaseOrders,productNameProbes,searchPmMatches,buildPmGridDraft,pmDraftIntent,pmReviewValue,pmReviewFilter,pmPlanBulk,pmRevalidateReview,pmBuildCreateIntent,pmVerifiedReceipt,mountPmExpandedCreate,installPmReviewInterface].map(f=>f.toString()).join('\n');
  replace('const reader=(()=>{',funcs+'\nconst reader=(()=>{');
  const oldCols="['Product','Product ID','Variant','Active','Selection','Primary SKU','Retail','Wholesale','Category ID','Brand ID','Identifiers','Detail evidence','Description','Tag IDs','Supplier links']",newCols=oldCols.slice(0,-1)+",'UPC','Supplier','Supplier item code','Supplier cost','Brand','Category','On hand','Weight (lb)','Dimensions']";if(html.split(oldCols).length!==3)throw Error('PM_REVIEW_COLUMN_SEAM_CHANGED');html=html.split(oldCols).join(newCols);
  replace('<th>Supplier links</th></tr>','<th>Supplier links</th><th>UPC</th><th>Supplier</th><th>Supplier item code</th><th>Supplier cost</th><th>Brand</th><th>Category</th><th>On hand</th><th>Weight (lb)</th><th>Dimensions</th></tr>');
  replace('const fresh=()=>({order:[...indexes],hidden:[],widths:{}});','const fresh=()=>({order:[4,5,0,19,20,16,17,18,6,21,22,12,23,15,3,1,2,7,8,9,10,11,13,14],hidden:[1,2,3,7,8,9,10,11,13,14,15,16],widths:{0:240,5:115,19:130,20:145,17:125,18:105,6:105,15:135,12:260}});');
- replace('return Object.freeze({lookup,select,'," async function pmPoList(after=null){const epoch=generation,b=await read(path('purchase-orders',after===null?{}:{after}),epoch),d=b.data;if(!Array.isArray(d?.items)||d.items.length>100||d.items.some(p=>!id(p?.poId))||new Set(d.items.map(p=>p.poId)).size!==d.items.length||!(d.next===null||typeof d.next==='string'&&/^\\d{1,20}$/.test(d.next)))throw Error('INVALID_PO_LIST');return clone(d);}\n async function pmLoadPo(poId,offset=0){\n  clear();const epoch=generation;if(!id(poId)||!Number.isSafeInteger(offset)||offset<0||offset%20!==0)throw Error('INVALID_PO');\n  const b=await read(path('purchase-orders/'+poId,{}),epoch),p=b.data;if(p?.poId!==poId||!Array.isArray(p.lines)||p.lines.length>1000||p.lines.some(l=>!id(l?.productId)))throw Error('INVALID_PO');\n  const ids=[...new Set(p.lines.map(l=>l.productId))],page=ids.slice(offset,offset+20);if(!page.length)throw Error('EMPTY_PO_PAGE');\n  const batch=await read(path('catalog/items',{ids:page.join(',')}),epoch);if(!Array.isArray(batch.data)||batch.data.some(x=>!page.includes(x.productId))||new Set(batch.data.map(x=>x.productId)).size!==batch.data.length)throw Error('INVALID_PO_ITEMS');\n  const results=[];let unresolved=0;\n  // Legacy consignment/product batch does not carry canonical variant identity.\n  // Use exact SKU lookup and require the returned canonical member to equal the\n  // PO product ID, never infer null variant or match by description alone.\n  for(let i=0;i<page.length;i+=4){\n   const slice=page.slice(i,i+4),group=await Promise.all(slice.map(async productId=>{const item=batch.data.find(x=>x.productId===productId);if(!literal(item?.sku))return null;\n    const lookup=await read(path('catalog/lookup',{kind:'SKU',value:item.sku}),epoch),r=candidates(lookup,'exact');if(lookup.revision!==b.revision)throw Error('STALE_REVISION');const matches=r.candidates.filter(x=>x.productId===productId);return matches.length===1?matches[0]:null}));\n   for(const t of group)if(t)results.push(t);else unresolved++;\n  }\n  search={status:results.length?'CANDIDATES':'INCOMPLETE',complete:false,revision:b.revision,candidates:results};\n  return {result:clone(search),matched:results.length,unresolved,total:ids.length,more:offset+page.length<ids.length};\n }\n"+'return Object.freeze({lookup,select,pmPoList,pmLoadPo,');
+ replace('return Object.freeze({lookup,select,'," async function pmPoList(after=null){const epoch=generation,b=await read(path('purchase-orders',after===null?{}:{after}),epoch),d=b.data;if(!Array.isArray(d?.items)||d.items.length>100||d.items.some(p=>!id(p?.poId))||new Set(d.items.map(p=>p.poId)).size!==d.items.length||!(d.next===null||typeof d.next==='string'&&/^\\d{1,20}$/.test(d.next)))throw Error('INVALID_PO_LIST');return clone(d);}\n async function pmLoadPo(poId,offset=0){\n  clear();const epoch=generation;if(!id(poId)||!Number.isSafeInteger(offset)||offset<0||offset%20!==0)throw Error('INVALID_PO');\n  const b=await read(path('purchase-orders/'+poId,{}),epoch),p=b.data;if(p?.poId!==poId||!Array.isArray(p.lines)||p.lines.length>1000||p.lines.some(l=>!id(l?.productId)))throw Error('INVALID_PO');\n  const ids=[...new Set(p.lines.map(l=>l.productId))],page=ids.slice(offset,offset+20);if(!page.length)throw Error('PO_EMPTY');\n  const batch=await read(path('catalog/items',{ids:page.join(',')}),epoch);if(!Array.isArray(batch.data)||batch.data.some(x=>!page.includes(x.productId))||new Set(batch.data.map(x=>x.productId)).size!==batch.data.length)throw Error('INVALID_PO_ITEMS');\n  const results=[];let unresolved=0;\n  // Legacy consignment/product batch does not carry canonical variant identity.\n  // Use exact SKU lookup and require the returned canonical member to equal the\n  // PO product ID, never infer null variant or match by description alone.\n  for(let i=0;i<page.length;i+=4){\n   const slice=page.slice(i,i+4),group=await Promise.allSettled(slice.map(async productId=>{const item=batch.data.find(x=>x.productId===productId);const sku=item?.sku??p.lines.find(l=>l.productId===productId&&literal(l.sku))?.sku;if(!literal(sku))return null;\n    const lookup=await read(path('catalog/lookup',{kind:'SKU',value:sku}),epoch),r=candidates(lookup,'exact');if(lookup.revision!==b.revision)throw Error('STALE_REVISION');const matches=r.candidates.filter(x=>x.productId===productId);return matches.length===1?matches[0]:null}));\n   for(const t of group)if(t.status==='fulfilled'&&t.value)results.push(t.value);else unresolved++;\n  }\n  search={status:results.length?'CANDIDATES':'INCOMPLETE',complete:false,revision:b.revision,candidates:results};\n  return {result:clone(search),matched:results.length,unresolved,total:ids.length,more:offset+page.length<ids.length};\n }\n"+'return Object.freeze({lookup,select,pmPoList,pmLoadPo,');
  replace('disconnected=false,liveWrites}={})','disconnected=false,liveWrites,reviewGet}={})');
  replace('let epoch=0,searchGeneration=0,rowGeneration=0,detail=null,disposed=false,result=null,extraEpoch=0;','let epoch=0,searchGeneration=0,rowGeneration=0,detail=null,disposed=false,result=null,extraEpoch=0,pmReview=null;');
  replace('const clear=()=>{draggedColumn=null;','const clear=()=>{pmReview?.reset();draggedColumn=null;');
@@ -416,7 +456,7 @@ export function patchPmReviewInterface(html,{hashStyle}={}){
  replace("   if(selectedDetail&&workspace)for(const [index,field]","   if(extra){const fmt=v=>v===undefined?'Not supplied':v===null?'None':Array.isArray(v)?v.join(' · '):String(v);for(const field of ['upc','supplier','supplierCode','supplierCost','brand','category'])text('td',d?fmt(pmReview?.displayValue(d,field)): 'Not loaded',row);for(const label of ['On hand','Weight','Dimensions']){const cell=text('td','—',row);cell.className='pm-unknown';cell.title=label+' unavailable in this catalog projection';}}\n   if(selectedDetail&&workspace)for(const [index,field]");
  replace('  visibleTargets=visible;nodes.alphaCount.textContent=', '  if(pmReview)visible=pmReview.sortRows(visible,detail);visibleTargets=visible;nodes.alphaCount.textContent=');
  replace('  applyColumns();renderBulk();\n }','  applyColumns();pmReview?.bindSort();renderBulk();\n }');
- replace(" return Object.freeze({clear,dispose(){disposed=true;", " if(workspace&&extended){pmReview=installPmReviewInterface({root,connected:!disconnected&&typeof reviewGet==='function',filter:pmReviewFilter,plan:pmPlanBulk,revalidate:pmRevalidateReview,validateIntent:pmMutationIntent,readValue:pmReviewValue,readReferences:!disconnected&&reviewGet?async()=>{const out={};for(const [k,route] of [['brand','brands'],['category','categories'],['supplier','suppliers']]){const r=await reviewGet('/api/hc/v1/'+route);if(r.status!==200||r.body?.version!=='hc.alpha.read/1'||r.body.readOnly!==true||!Array.isArray(r.body.data)||r.body.data.length>5000||r.body.data.some(x=>typeof x?.id!=='string'||typeof x.name!=='string')||new Set(r.body.data.map(x=>x.id)).size!==r.body.data.length)throw Error('INVALID_REFERENCES');out[k]=r.body.data;}return out}:undefined,findProducts:async(value,namespace)=>{const lookup=reader.createProductManagerReadConsumer({get:reviewGet});const found=await lookup.lookup({kind:namespace?'exact':'name',value,...(namespace?{namespace}:{})});return {...found,verify:t=>lookup.select(t)}},appendProducts,readPoList:!disconnected&&reviewGet?after=>reader.createProductManagerReadConsumer({get:reviewGet}).pmPoList(after):undefined,loadPo:!disconnected&&reviewGet?async(id,offset,current)=>{const p=await reader.createProductManagerReadConsumer({get:reviewGet}).pmLoadPo(id,offset);if(!current())throw Error('STALE_REQUEST');return {...p,added:appendProducts(p.result,[])} }:undefined,readDetail:async t=>{if(!reviewGet||disposed)throw Error('SESSION_REQUIRED');const readerOne=reader.createReviewedProductReadConsumer({get:reviewGet,target:{productId:t.productId,variantId:t.variantId}});try{return await readerOne.read()}finally{readerOne.dispose()}},model:{addLayout:()=>{try{const next=workspace.addLayout();const option=text('option',workspace.profiles()[next-1],extra.alphaLayout);option.value=String(next-1);extra.alphaLayout.value=String(next-1);extra.alphaLayout.dispatchEvent(new doc.defaultView.Event('change'));}catch(e){status(e.message)}},detail:()=>detail,canCreate:!!liveWrites,saveDraft:liveWrites?.submitReviewed,refreshTarget:t=>{if(detail&&detail.productId===t.productId&&detail.variantId===t.variantId)return choose(t);renderRows()},removeDraft:p=>{workspace.remove(p);const active=consumer?.review();if(active&&active.productId===p.productId&&active.variantId===p.variantId&&active.field===p.field)consumer.undo();renderRows();renderShelf()},revision:()=>result?.revision,resetWidths:()=>{workspace.resetWidths();renderLayout()},resize:(i,w)=>{workspace.width(i,w);applyColumns()},applyWidths:renderLayout,discardDrafts:()=>{workspace.list().forEach(p=>workspace.remove(p));workspace.discardBulk();consumer?.undo();syncAmount();renderRows();renderShelf()},selectVisible:on=>{if(on){extra.alphaBulkVisible.click();return}for(const t of visibleTargets)bulkTargets.delete(bulkKey(t));renderRows()},candidates:()=>result?.candidates??[],selected:()=>[...bulkTargets.values()],visible:()=>visibleTargets,drafts:()=>workspace.list(),slot:()=>workspace.slot(),render:renderRows}});}\n return Object.freeze({clear,dispose(){pmReview?.dispose();disposed=true;");
+ replace(" return Object.freeze({clear,dispose(){disposed=true;", " if(workspace&&extended){pmReview=installPmReviewInterface({root,connected:!disconnected&&typeof reviewGet==='function',filter:pmReviewFilter,plan:pmPlanBulk,revalidate:pmRevalidateReview,validateIntent:pmMutationIntent,readValue:pmReviewValue,readReferences:!disconnected&&reviewGet?async(kinds=['brand','category','supplier'])=>{const out={};for(const [k,route] of [['brand','brands'],['category','categories'],['supplier','suppliers']].filter(([key])=>kinds.includes(key))){const r=await reviewGet('/api/hc/v1/'+route);if(r.status!==200||r.body?.version!=='hc.alpha.read/1'||r.body.readOnly!==true||!Array.isArray(r.body.data)||r.body.data.length>5000||r.body.data.some(x=>typeof x?.id!=='string'||typeof x.name!=='string')||new Set(r.body.data.map(x=>x.id)).size!==r.body.data.length)throw Error('INVALID_REFERENCES');out[k]=r.body.data;}return out}:undefined,findProducts:async(value,namespace)=>{const lookup=reader.createProductManagerReadConsumer({get:reviewGet});const found=await lookup.lookup({kind:namespace?'exact':'name',value,...(namespace?{namespace}:{})});return {...found,verify:t=>lookup.select(t)}},appendProducts,readPoList:!disconnected&&reviewGet?after=>reader.createProductManagerReadConsumer({get:reviewGet}).pmPoList(after):undefined,loadPo:!disconnected&&reviewGet?async(id,offset,current)=>{const p=await reader.createProductManagerReadConsumer({get:reviewGet}).pmLoadPo(id,offset);if(!current())throw Error('STALE_REQUEST');return {...p,added:appendProducts(p.result,[])} }:undefined,readDetail:async t=>{if(!reviewGet||disposed)throw Error('SESSION_REQUIRED');const readerOne=reader.createReviewedProductReadConsumer({get:reviewGet,target:{productId:t.productId,variantId:t.variantId}});try{return await readerOne.read()}finally{readerOne.dispose()}},model:{addLayout:()=>{try{const next=workspace.addLayout();const option=text('option',workspace.profiles()[next-1],extra.alphaLayout);option.value=String(next-1);extra.alphaLayout.value=String(next-1);extra.alphaLayout.dispatchEvent(new doc.defaultView.Event('change'));}catch(e){status(e.message)}},detail:()=>detail,canCreate:!!liveWrites,saveDraft:liveWrites?.submitReviewed,refreshTarget:t=>{if(detail&&detail.productId===t.productId&&detail.variantId===t.variantId)return choose(t);renderRows()},removeDraft:p=>{workspace.remove(p);const active=consumer?.review();if(active&&active.productId===p.productId&&active.variantId===p.variantId&&active.field===p.field)consumer.undo();renderRows();renderShelf()},revision:()=>result?.revision,resetWidths:()=>{workspace.resetWidths();renderLayout()},resize:(i,w)=>{workspace.width(i,w);applyColumns()},applyWidths:renderLayout,discardDrafts:()=>{workspace.list().forEach(p=>workspace.remove(p));workspace.discardBulk();consumer?.undo();syncAmount();renderRows();renderShelf()},selectVisible:on=>{if(on){extra.alphaBulkVisible.click();return}for(const t of visibleTargets)bulkTargets.delete(bulkKey(t));renderRows()},candidates:()=>result?.candidates??[],selected:()=>[...bulkTargets.values()],visible:()=>visibleTargets,drafts:()=>workspace.list(),slot:()=>workspace.slot(),render:renderRows}});}\n return Object.freeze({clear,dispose(){pmReview?.dispose();disposed=true;");
  replace('{extended:true,liveWrites,workspace:createWorkspace({buildLabelPrintRequest}),renderLabelPdf:', '{extended:true,liveWrites,reviewGet:protectedGet,workspace:createWorkspace({buildLabelPrintRequest}),renderLabelPdf:');
  replace("  reset(){Object.assign(current(),fresh());},","  resetWidths(){current().widths=fresh().widths;},\n  reset(){Object.assign(current(),fresh());},");
  replace("  extra.alphaBulkClear.disabled=locked||!bulkTargets.size;", "  extra.alphaBulkClear.disabled=locked||!bulkTargets.size;pmReview?.refreshGrid();");
@@ -443,7 +483,7 @@ export function patchPmReviewInterface(html,{hashStyle}={}){
  replace("lookup,select,pmPoList,pmLoadPo,references","lookup,select,pmPoList,pmLoadPo,references,admitResults(next){search=next;}");
  replace(" function renderRows(){",` function appendProducts(incoming,verified){
   if(disposed||!incoming.candidates.length)return 0;
-  if(result&&result.revision!==incoming.revision)throw Error('Catalog revision changed. Clear the list explicitly before loading the new revision.');
+  if(result&&result.revision!==incoming.revision)throw Error('PO_CATALOG_CHANGED');
   const members=new Map((result?.candidates??[]).map(t=>[bulkKey(t),t])),before=members.size;
   for(const t of incoming.candidates)members.set(bulkKey(t),t);
   result={revision:incoming.revision,status:'CANDIDATES',complete:false,candidates:[...members.values()]};

@@ -50,3 +50,20 @@ test('PO filters preserve blank dates and show unknown statuses only under All',
  assert.deepEqual(filterPurchaseOrders(orders,'all','2026-12-10','2026-12-10','recent').map(x=>x.poId),['b','c']);
  assert.equal(filterPurchaseOrders(orders,'all','','','recent').at(-1).poId,'d');
 });
+
+import {productNameProbes,searchPmMatches} from './demo-review-interface.mjs';
+test('open PO view includes sent and dispatched supplier orders',()=>{
+ const p=(poId,status)=>({poId,status});
+ assert.deepEqual(filterPurchaseOrders([p('a','SENT'),p('b','DISPATCHED'),p('c','RECEIVED')],'open','','','recent').map(x=>x.poId),['a','b']);
+});
+test('name search broadens only an empty phrase result and verifies through the originating lookup',async()=>{
+ const target={productId:'p',variantId:null},seen=[];
+ const lookup=async(q,namespace)=>{seen.push([q,namespace]);if(q==='Spir')throw Error('Unavailable');
+  return {revision:'r1',candidates:q==='Time'?[target]:[],verify:t=>[q,t]};};
+ const r=await searchPmMatches('Time spiral','',lookup);
+ assert.deepEqual(productNameProbes('Time spiral'),['Time','spir']);
+ assert.deepEqual(r.candidates,[target]);assert.deepEqual(r.verify(target),['Time',target]);
+ seen.length=0;
+ await searchPmMatches('0010','SKU',lookup);
+ assert.deepEqual(seen,[['0010','SKU']]);
+});
