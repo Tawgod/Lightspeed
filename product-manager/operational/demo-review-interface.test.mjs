@@ -27,3 +27,17 @@ test('one reviewed field binds the original, exact variant, product and revision
  }
  assert.throws(()=>pmDraftIntent({...draft,field:'wholesale'},detail,intent));
 });
+
+import {buildPmGridDraft} from './demo-review-interface.mjs';
+import {pmMutationIntent} from '../../shared-web/native-pm-writes.mjs';
+test('live partial detail can stage and review an exact retail original without upgrading coverage',()=>{
+ const detail={productId:'10000000-0000-4000-8000-000000000001',variantId:null,revision:'r1',complete:false,
+  observedAt:'2026-12-11T13:00:00.000Z',retail:{currency:'USD',basis:'price_excluding_tax',amount:'0'}};
+ const draft=buildPmGridDraft(detail,'retail',' 4.75 ',pmMutationIntent);
+ assert.equal(draft.proposed.amount,'4.75');
+ assert.equal(draft.original.amount,'0');
+ assert.equal(detail.complete,false);
+ assert.deepEqual(pmDraftIntent(draft,detail,pmMutationIntent),{operation:'product.retail',input:{
+  productId:detail.productId,variantId:null,before:'0',value:'4.75'}});
+ assert.throws(()=>buildPmGridDraft(detail,'sku','0012',pmMutationIntent));
+});

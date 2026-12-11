@@ -48,8 +48,8 @@ export function decorateSharedToolShell(path,html,csp){
  if(!tool&&!labels)return {html,csp};
  if(typeof html!=='string'||typeof csp!=='string'||!csp.includes("connect-src 'none'")||!/<body(?:\s[^>]*)?>/i.test(html)||!/<\/body>/i.test(html)||!/<\/head>/i.test(html))throw Error('REVIEWED_TOOL_SHELL_REQUIRED');
  const session=!!tool&&!admin;
- const toolScript=tool==='orders'?ordersSessionScript:sharedToolSessionScript;
- const sessionHash=session?(tool==='orders'?hash(ordersSessionScript):sharedToolSessionHash):headerScriptHash;
+ const toolScript=(tool==='orders'||tool==='products')?ordersSessionScript:sharedToolSessionScript;
+ const sessionHash=session?(tool==='orders'||tool==='products'?hash(toolScript):sharedToolSessionHash):headerScriptHash;
  const extend=p=>{
   if(!p.includes("connect-src 'none'")||!/(?:^|; )script-src [^;]+/.test(p)||!/(?:^|; )style-src [^;]+/.test(p))throw Error('REVIEWED_TOOL_CSP_REQUIRED');
   let out=p.replace(/((?:^|; )style-src )([^;]+)/,(_m,prefix,value)=>prefix+(value==="'none'"?sharedToolUiStyleHash:value+' '+sharedToolUiStyleHash));

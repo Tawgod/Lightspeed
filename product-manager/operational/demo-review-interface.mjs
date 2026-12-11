@@ -115,6 +115,14 @@ function mountPmExpandedCreate({root,doc,review,creation,available,get,closed}){
 
 // Only one reviewed field may use the existing individual writer. Batch proposals
 // stay review-only until the shared batch contract supplies per-item receipts.
+export function buildPmGridDraft(detail, field, raw, validate) {
+ const value = field === 'description' && !raw.trim() ? null : raw.trim();
+ const {input} = validate(detail, field, value);
+ return {status:'PREVIEW_ONLY',executionEnabled:false,productId:detail.productId,
+  variantId:detail.variantId,revision:detail.revision,observedAt:detail.observedAt,
+  field,original:detail[field],proposed:field==='retail'?{...detail.retail,amount:input.value}:input.value};
+}
+
 export function pmDraftIntent(draft, detail, validate) {
  if (!draft || !detail || draft.productId !== detail.productId ||
      draft.variantId !== detail.variantId || draft.revision !== detail.revision ||
@@ -155,11 +163,12 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
  function showFilterRows(){rulesHost.replaceChildren();for(const [i,r] of draft.entries()){
   const line=put(rulesHost,'div');line.className='pm-rule';const field=select(line,labels),op=select(line,opLabels),v=put(line,'input');field.value=r.field;op.value=r.op;v.value=r.value;v.setAttribute('aria-label','Filter value '+(i+1));field.onchange=()=>r.field=field.value;op.onchange=()=>{r.op=op.value;v.disabled=['empty','notEmpty'].includes(op.value)};v.disabled=['empty','notEmpty'].includes(r.op);v.oninput=()=>r.value=v.value;btn(line,'Remove',()=>{draft.splice(i,1);showFilterRows()});
  }}
- filterButton.onclick=()=>{draft=rules.map(x=>({...x}));mode.value=activeMode;showFilterRows();filters.d.showModal()};
+ const filterStatus=put(filters.body,'p');filterStatus.setAttribute('role','status');
+ filterButton.onclick=()=>{filterStatus.textContent='';draft=rules.map(x=>({...x}));mode.value=activeMode;showFilterRows();filters.d.showModal()};
  btn(filters.body,'Add condition',()=>{if(draft.length<20){draft.push({field:'name',op:'contains',value:''});showFilterRows()}});
  btn(filters.body,'Clear',()=>{draft=[];showFilterRows()});
- btn(filters.body,'Apply',()=>{try{filter({},draft,mode.value,displayValue);if(draft.some(r=>!['empty','notEmpty'].includes(r.op)&&!r.value))throw Error('Enter a value for each condition');rules=draft.map(x=>({...x}));activeMode=mode.value;profileFilters.set(model.slot(),filterState());filterButton.textContent='Filters ('+rules.length+')';currentPlan=null;model.render();filters.d.close()}catch(e){msg.textContent=e.message}});
- const oldLayout=$('alphaLayout');if(oldLayout){oldLayout.addEventListener('change',()=>{profileSort.set(activeProfile,{sortField,sortAsc,issues:issues.checked,active:$('alphaActiveOnly')?.checked??false});activeProfile=model.slot();const p=profileFilters.get(activeProfile),order=profileSort.get(activeProfile);rules=p?.rules??[];activeMode=p?.combine??'AND';sortField=order?.sortField??null;sortAsc=order?.sortAsc??true;issues.checked=order?.issues??false;if($('alphaActiveOnly'))$('alphaActiveOnly').checked=order?.active??false;currentPlan=null;filterButton.textContent='Filters ('+rules.length+')';model.render();bindDetails()})}
+ btn(filters.body,'Apply',()=>{try{filter({},draft,mode.value,displayValue);if(draft.some(r=>!['empty','notEmpty'].includes(r.op)&&!r.value))throw Error('Enter a value for each condition');rules=draft.map(x=>({...x}));activeMode=mode.value;profileFilters.set(model.slot(),filterState());filterButton.textContent='Filters ('+rules.length+')';currentPlan=null;model.render();filters.d.close()}catch(e){filterStatus.textContent=e.message}});
+ const oldLayout=$('alphaLayout');if(oldLayout){oldLayout.addEventListener('change',()=>{profileSort.set(activeProfile,{sortField,sortAsc,issues:issues.checked,active:$('alphaActiveOnly')?.checked??false,local:$('alphaFilter').value,sort:$('alphaSort').value});activeProfile=model.slot();const p=profileFilters.get(activeProfile),order=profileSort.get(activeProfile);rules=p?.rules??[];activeMode=p?.combine??'AND';sortField=order?.sortField??null;sortAsc=order?.sortAsc??true;issues.checked=order?.issues??false;if($('alphaActiveOnly'))$('alphaActiveOnly').checked=order?.active??false;$('alphaFilter').value=order?.local??'';$('alphaSort').value=order?.sort??'source';filterButton.textContent='Filters ('+rules.length+')';model.render();bindDetails()})}
  const issueLabel=put(top,'label','Known issues only '),issues=put(issueLabel,'input');issues.type='checkbox';issues.onchange=()=>{currentPlan=null;model.render()};
  const checked=$('alphaCheckedOnly');if(checked){const label=put(top,'label','Selected only ');label.append(checked)}
  const selectVisible=btn(top,'Select visible',()=>{$('alphaBulkVisible')?.click()});btn(top,'Clear selection',()=>{$('alphaBulkClear')?.click();currentPlan=null});
@@ -167,10 +176,10 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
  const ensureNames=()=>nameLoad??=(refButton.disabled?Promise.resolve():Promise.resolve(refButton.onclick()));
  const hydrate=btn(top,'Load next 20 product details',async()=>{
   if(!connected||closed)return;const targets=getRows().filter(t=>!cache.has(key(t))).slice(0,20);if(!targets.length)return;
-  const n=hydrateEpoch,revision=model.revision();hydrate.disabled=true;msg.textContent='Loading product details…';
+  if(hydrate.disabled)return;const n=hydrateEpoch,revision=model.revision();hydrate.disabled=true;msg.textContent='Loading product details…';
   try{for(let i=0;i<targets.length;i+=4){const group=targets.slice(i,i+4),loaded=await Promise.all(group.map(readDetail));if(closed||n!==hydrateEpoch)return;for(const d of loaded){if(d.revision!==revision)throw Error('Catalog changed');cache.set(key(d),d)}}
   if(!closed&&n===hydrateEpoch){model.render();msg.textContent=cache.size+' products loaded for comparison.'}}
-  catch{if(!closed&&n===hydrateEpoch)msg.textContent='Some details unavailable. Unknown values are excluded.'}finally{if(!closed&&n===hydrateEpoch)hydrate.disabled=false}
+  catch{if(!closed&&n===hydrateEpoch){model.render();msg.textContent='Some details are unavailable. Filters requiring those values exclude those rows.'}}finally{if(!closed&&n===hydrateEpoch)hydrate.disabled=false}
  });
  const field=select(bulk.body,labels.filter(([f])=>['name','sku','description','retail','brandId','categoryId','supplierCode','supplierCost'].includes(f))),action=select(bulk.body,[['set','Set value'],['prefix','Ensure prefix'],['suffix','Ensure suffix'],['replace','Find and replace']]),find=put(bulk.body,'input'),value=put(bulk.body,'input'),supplier=put(bulk.body,'input'),bulkStatus=put(bulk.body,'p');
  for(const [el,label] of [[find,'Find literal text'],[value,'New value / prefix / suffix'],[supplier,'Exact supplier ID for cost or code']]){el.placeholder=label;el.setAttribute('aria-label',label)}
@@ -179,7 +188,7 @@ export function installPmReviewInterface({root,model,filter,plan,revalidate,vali
  const bulkButton=btn(top,'Bulk edit selected',()=>{includeHidden.checked=false;bulkStatus.textContent=model.selected().length+' explicitly selected · '+hiddenCount()+' hidden by filters.';bulk.d.showModal()});
  const reviewButton=btn(top,'Review changes',()=>{renderReview();review.d.showModal()});reviewButton.className='primary';
  const reviewTable=put(review.body,'div'),reviewStatus=put(review.body,'p');
- function renderReview(){reviewTable.replaceChildren();const p=currentPlan,legacy=model.drafts();if(legacy.length){
+ function renderReview(){reviewTable.replaceChildren();const p=planSignature===signature()?currentPlan:null,legacy=model.drafts();if(legacy.length){
   const t=put(reviewTable,'table'),h=put(put(t,'thead'),'tr');
   for(const title of ['Product','Field','Previous','Proposed',''])put(h,'th',title);
   const rows=put(t,'tbody'),format=v=>v&&typeof v==='object'?(v.amount!==undefined?v.currency+' '+v.amount:JSON.stringify(v)):String(v??'—');
@@ -279,7 +288,7 @@ export function patchPmReviewInterface(html,{hashStyle}={}){
  const styleMatches=[...html.matchAll(/<style>([\s\S]*?)<\/style>/g)];if(styleMatches.length!==1)throw Error('PM_REVIEW_STYLE_SEAM_CHANGED');
  const oldStyleHash=hashStyle(styleMatches[0][1]);if(typeof oldStyleHash!=='string'||html.split(oldStyleHash).length!==2)throw Error('PM_REVIEW_STYLE_CSP_CHANGED');
  const replace=(from,to)=>{if(html.split(from).length!==2)throw Error('PM_REVIEW_SEAM_CHANGED '+from.slice(0,80));html=html.replace(from,()=>to)};
- const funcs=[arrangeProductGrid,pmDraftIntent,pmReviewValue,pmReviewFilter,pmPlanBulk,pmRevalidateReview,pmBuildCreateIntent,pmVerifiedReceipt,mountPmExpandedCreate,installPmReviewInterface].map(f=>f.toString()).join('\n');
+ const funcs=[arrangeProductGrid,buildPmGridDraft,pmDraftIntent,pmReviewValue,pmReviewFilter,pmPlanBulk,pmRevalidateReview,pmBuildCreateIntent,pmVerifiedReceipt,mountPmExpandedCreate,installPmReviewInterface].map(f=>f.toString()).join('\n');
  replace('const reader=(()=>{',funcs+'\nconst reader=(()=>{');
  const oldCols="['Product','Product ID','Variant','Active','Selection','Primary SKU','Retail','Wholesale','Category ID','Brand ID','Identifiers','Detail evidence','Description','Tag IDs','Supplier links']",newCols=oldCols.slice(0,-1)+",'UPC','Supplier','Supplier item code','Supplier cost','Brand','Category','On hand','Weight (lb)','Dimensions']";if(html.split(oldCols).length!==3)throw Error('PM_REVIEW_COLUMN_SEAM_CHANGED');html=html.split(oldCols).join(newCols);
  replace('<th>Supplier links</th></tr>','<th>Supplier links</th><th>UPC</th><th>Supplier</th><th>Supplier item code</th><th>Supplier cost</th><th>Brand</th><th>Category</th><th>On hand</th><th>Weight (lb)</th><th>Dimensions</th></tr>');
@@ -317,7 +326,7 @@ export function patchPmReviewInterface(html,{hashStyle}={}){
  replace("b.onclick=()=>{if(!disposed&&searchId===searchGeneration", "cell.className='pm-select-cell';b.hidden=true;row.tabIndex=0;row.setAttribute('aria-label',t.name);const activate=e=>{if(e.target.closest('button,input,textarea,select,a')||row.classList.contains('selected'))return;b.click()};row.onclick=activate;row.onkeydown=e=>{if(e.target===row&&e.key==='Enter'){e.preventDefault();b.click()}};b.onclick=()=>{if(!disposed&&searchId===searchGeneration");
  replace("if(selectedDetail&&workspace)for(const [index,field]", "for(const c of row.children){if(['Not loaded','Not supplied','Unknown','Select to verify'].includes(c.textContent)){c.title=c.textContent;c.textContent='—';c.classList.add('pm-unknown')}}if(selectedDetail&&workspace)for(const [index,field]");
  replace("const money=v=>v===undefined?'Not supplied':v===null?'Unknown':`${v.currency} ${v.amount} (${v.basis})`;", "const money=v=>v===undefined?'Not supplied':v===null?'Unknown':(v.currency==='USD'?'$':v.currency+' ')+v.amount;");
- replace("liveWrites.addEditor(cell,d,field,current,()=>choose(d));return;", "if(!editable(d,field)){liveWrites.addEditor(cell,d,field,current,()=>choose(d));const button=cell.querySelector('button');if(button){button.className='pm-edit';button.textContent='✎';button.setAttribute('aria-label','Edit '+field);cell.ondblclick=()=>button.click()}return;}");
+ replace("liveWrites.addEditor(cell,d,field,current,()=>choose(d));return;", "if(['name','sku','retail','description'].includes(field)){try{const original=field==='retail'?d.retail?.amount:d[field];const sample=field==='retail'?(Number(original)===0?'1':'0'):(original==='test'?'other':'test');pmMutationIntent(d,field,sample);}catch{return;}if(workspace.bulk())return;}else if(!editable(d,field)){liveWrites.addEditor(cell,d,field,current,()=>choose(d));const button=cell.querySelector('button');if(button){button.className='pm-edit';button.textContent='✎';button.setAttribute('aria-label','Edit '+field);cell.ondblclick=()=>button.click()}return;}");
  replace("edit.onclick=()=>{\n   if(!current()", "edit.className='pm-edit';edit.textContent='✎';cell.ondblclick=()=>edit.click();edit.onclick=()=>{\n   if(!current()");
  replace("Product Manager | Hobby Corner — disconnected shell","Product Manager | Hobby Corner");
  replace("Product details will appear after authorized product retrieval. No records are loaded.","Select a product to view its details.");
@@ -326,6 +335,13 @@ export function patchPmReviewInterface(html,{hashStyle}={}){
  replace("0:240,5:115,19:130,20:145,17:125,18:105,6:105,15:135,12:260","0:188,5:98,19:94,20:105,17:110,18:86,6:82,15:108,12:150,21:72,22:78,23:108");
  replace("renderRows();}catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}}\n\n const bulkKey", "renderRows();pmReview?.loadGrid();}catch(e){if(!disposed&&n===epoch){clear();status(error(e));}}}\n\n const bulkKey");
  replace("return {addEditor,addReference,addSupplier,addCodes,mountCreate,", "return {submitReviewed:submit,addEditor,addReference,addSupplier,addCodes,mountCreate,");
+ replace("if(!stageValue(field,input.value)&&live())","if(!(liveWrites&&['name','sku','retail','description'].includes(field)?stageVerifiedCell(d,field,input.value):stageValue(field,input.value))&&live())");
+ replace(" function stageValue(field,value){",` function stageVerifiedCell(d,field,value){
+  try{workspace.stage(buildPmGridDraft(d,field,value,pmMutationIntent));renderShelf();renderRows();status('Change staged for review.');return true;}
+  catch(e){status(e.message);return false;}
+ }
+ function stageValue(field,value){`);
+ replace("nodes.alphaActiveOnly.checked||t.active===true","nodes.alphaActiveOnly.checked||t.active!==false");
  const css='.hc-pm .pm-review-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%}.hc-pm .pm-review-modal{width:min(850px,92vw);max-height:85vh;padding:0;border:1px solid #cbd5e1;border-radius:10px;background:white;color:#243244}.hc-pm .pm-review-modal::backdrop{background:rgba(25,43,60,.48)}.hc-pm .pm-review-modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px;border-bottom:1px solid #dce3ea}.hc-pm .pm-review-modal-body{padding:16px;overflow:auto;display:grid;gap:10px}.hc-pm .pm-capability-note{background:#fff7e4;border:1px solid #f1d9a0;border-radius:6px;padding:10px;color:#795a24}.hc-pm .pm-picture-slot{border:1px solid #d1d9e5;border-radius:8px;padding:9px;margin:10px 0}.hc-pm .pm-picture-preview{height:115px;display:grid;place-items:center;background:#f4f6f8;border-radius:5px;margin:8px 0;color:#788596}.hc-pm .pm-picture-slot button{font-size:11px;margin-right:4px}.hc-pm .pm-detail-grip{padding:2px 4px;font-size:12px;cursor:grab;color:#58799b}.hc-pm .pm-create-fields{display:grid;gap:7px;margin:8px 0}.hc-pm .pm-create-fields label{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,1fr);align-items:center;gap:6px}.hc-pm .pm-create-fields input,.hc-pm .pm-create-fields select,.hc-pm .pm-create-fields textarea{min-width:0;width:100%}.hc-pm .pm-create-codes .pm-rule{grid-template-columns:90px minmax(80px,1fr) auto}.hc-pm #alphaDetails .detail-row{grid-template-columns:auto minmax(90px,1fr) minmax(90px,1fr);align-items:center}.hc-pm #alphaDetails .detail-row button:not(.pm-detail-grip){grid-column:2/-1;justify-self:end}.hc-pm .pm-review-toolbar span[role=status]{font-size:12px;color:#526276}.hc-pm .pm-rule{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;margin:6px 0}.hc-pm [hidden]{display:none!important}.hc-pm .workspace{align-items:start}.hc-pm .table-wrap{overflow:auto}.hc-pm aside{max-height:calc(100vh - 180px);overflow:auto}.hc-pm .pm-review-modal #alphaColumns{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}.hc-pm .pm-review-modal #alphaColumns label{background:#f4f6fa;padding:8px;border-radius:6px}.hc-pm .pm-review-modal table{width:100%;border-collapse:collapse}.hc-pm .pm-review-modal td,.hc-pm .pm-review-modal th{padding:8px;text-align:left;border-bottom:1px solid #ddd}@media(max-width:700px){.hc-pm .pm-rule{grid-template-columns:1fr}.hc-pm aside{max-height:none}}';
  replace('</style>',css+workspaceCss+'</style>');
  const newStyleHash=hashStyle([...html.matchAll(/<style>([\s\S]*?)<\/style>/g)][0][1]);if(typeof newStyleHash!=='string'||newStyleHash===oldStyleHash)throw Error('PM_REVIEW_STYLE_HASH_UNCHANGED');replace(oldStyleHash,newStyleHash);
