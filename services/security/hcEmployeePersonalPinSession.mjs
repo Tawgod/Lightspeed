@@ -26,8 +26,8 @@ const cleanName=x=>typeof x==='string'&&x.trim().length>0&&x.trim().length<=80&&
 // ingress verifier must validate the Security-approved gateway proof and derive
 // employeeId and webSessionId from the current shared session cookie; never from
 // request JSON, query parameters or browser-supplied identity fields.
-export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmployee,verifyIngress,attempts,store,now=Date.now,randomToken=()=>randomBytes(32).toString('base64url')}={}){
- if(![verifyPin,verifyActiveEmployee,verifyIngress,now,randomToken].every(x=>typeof x==='function')||typeof attempts?.reserve!=='function'||typeof store?.insert!=='function'||typeof store?.get!=='function'||typeof store?.revoke!=='function')throw Error('PERSONAL_PIN_DEPENDENCIES_REQUIRED');
+export function createHcEmployeePersonalPinSession({verifyPin,authenticatePin,runOperation,verifyActiveEmployee,verifyIngress,attempts,store,now=Date.now,randomToken=()=>randomBytes(32).toString('base64url')}={}){
+ if(![verifyActiveEmployee,verifyIngress,now,randomToken].every(x=>typeof x==='function')||(typeof authenticatePin!=='function'&&(typeof verifyPin!=='function'||typeof attempts?.reserve!=='function'))||typeof store?.insert!=='function'||typeof store?.get!=='function'||typeof store?.revoke!=='function')throw Error('PERSONAL_PIN_DEPENDENCIES_REQUIRED');
  const result=async context=>{
   try{
    if(!context||typeof context!=='object')return reply(400,'INVALID');
@@ -37,7 +37,7 @@ export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmploy
    const {method,path,query,body,requestOrigin,contentType}=context;
    if(typeof path!=='string'||!path.startsWith(base)||query!==''||typeof body!=='string'||Buffer.byteLength(body)>1024)return reply(400,'INVALID');
    const route=path.slice(base.length);
-   if(![['POST','unlock'],['GET','session'],['POST','logout']].some(([m,r])=>method===m&&route===r))return reply(404,'NOT_FOUND');
+   if(![['POST','unlock'],['GET','session'],['POST','logout'],['POST','operation']].some(([m,r])=>method===m&&route===r))return reply(404,'NOT_FOUND');
    if(method==='POST'&&(requestOrigin!==origin||contentType!=='application/json'))return reply(403,'DENIED');
    if(method==='GET'&&body!=='')return reply(400,'INVALID');
    const raw=parseCookie(context.cookie??'');if(raw===null)return reply(400,'INVALID');
@@ -45,8 +45,17 @@ export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmploy
     let payload;try{payload=JSON.parse(body)}catch{return reply(400,'INVALID')}
     if(!exact(payload,['pin'])||typeof payload.pin!=='string'||!/^[0-9]{4}$/.test(payload.pin))return reply(400,'INVALID');
     const deviceKey=context.verifiedGateway.proof?.fingerprint??[context.verifiedGateway.device.site,context.verifiedGateway.device.device,context.verifiedGateway.device.generation].join(':');
-    if(await attempts.reserve({pin:payload.pin,deviceKey})!==true)return reply(429,'RATE_LIMITED');
-    const check=await verifyPin(payload.pin);
+    let check;
+    if(typeof authenticatePin==='function'){
+     const verified=await authenticatePin(payload.pin,context);
+     if(verified?.status==='RATE_LIMITED')return reply(429,'RATE_LIMITED');
+     if(verified?.status==='NOT_VERIFIED')return reply(401,'NOT_VERIFIED');
+     if(verified?.status!=='VERIFIED')return reply(503,'UNAVAILABLE');
+     check=verified.employee;
+    }else{
+     if(await attempts.reserve({pin:payload.pin,deviceKey})!==true)return reply(429,'RATE_LIMITED');
+     check=await verifyPin(payload.pin);
+    }
     if(!exact(check,['employeeId','name'])||!employeeId(check.employeeId)||check.employeeId!==bound.employeeId||!cleanName(check.name))return reply(401,'NOT_VERIFIED');
     const t=now(),token=randomToken();if(!Number.isSafeInteger(t)||t<0||!tokenOk(token))return reply(503,'UNAVAILABLE');
     const key=digest(token),record={key,employeeId:bound.employeeId,webSessionDigest:digest(bound.webSessionId),createdAt:t,expiresAt:t+lifetime,revoked:false};
@@ -65,6 +74,17 @@ export function createHcEmployeePersonalPinSession({verifyPin,verifyActiveEmploy
    const active=await verifyActiveEmployee(rec.employeeId);
    if(!exact(active,['employeeId','name'])||active.employeeId!==rec.employeeId||!cleanName(active.name)){await store.revoke(rec.key);return reply(401,'LOCKED',{},cookie(''))}
    if(!sameBinding(await verifyIngress(context),bound))return reply(401,'LOCKED',{},cookie(''));
+   if(route==='operation'){
+    if(typeof runOperation!=='function')return reply(503,'UNAVAILABLE');
+    let input;try{input=JSON.parse(body)}catch{return reply(400,'INVALID')}
+    if(!exact(input,['operation','input'])||!['read','schedule','pto','clock-in','clock-out'].includes(input.operation)||!input.input||Object.getPrototypeOf(input.input)!==Object.prototype)return reply(400,'INVALID');
+    const deadline=Math.min(rec.expiresAt,context.verifiedGateway.deadline??now()+6500,now()+6500);
+    if(deadline<=now())return reply(401,'LOCKED',{},cookie(''));
+    const data=await runOperation({employeeId:rec.employeeId,operation:input.operation,input:input.input,deadline});
+    const current=await store.get(rec.key);
+    if(now()>=deadline||!current||current.revoked||current.expiresAt<=now()||!sameBinding(await verifyIngress(context),bound))return reply(401,'LOCKED',{},cookie(''));
+    return reply(200,'AUTHORIZED',{data});
+   }
    return reply(200,'AUTHORIZED',{employee:{employeeId:rec.employeeId,name:cleanName(active.name)},expiresAt:rec.expiresAt});
   }catch{return reply(503,'UNAVAILABLE')}
  };
