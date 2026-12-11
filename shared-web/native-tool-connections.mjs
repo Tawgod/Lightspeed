@@ -1,3 +1,4 @@
+import {mountOrdersSettings, moveOrdersSettingsOutOfAdmin, ordersSettingsScript} from './orders-settings-panel.mjs';
 import {readFileSync} from 'node:fs';
 // Native workflow adapters owned by each tool, not shared navigation.
 // Only explicit current session events enable controls; no PIN or actor handling.
@@ -20,11 +21,12 @@ function compactSaveBundle(){
 }
 export function connectNativeWorkflow(file,html){
  if(file==='scanner.html'){const mark='<section id="capture">';if(html.split(mark).length!==2)throw Error('SCANNER_CREATE_SEAM_CHANGED');return html.replace(mark,scannerCreateForm+mark).replace('</body>', '<script>'+scanner+'\n'+scannerProductIntent.toString()+'\n('+connectScannerCreate.toString()+')();</script></body>');}
+ if(file==='settings.html')return moveOrdersSettingsOutOfAdmin(html);
  if(file==='orders.html'){
   const old='<button type="button" disabled>New customer</button></div><div id="customerResults">';
   if(html.split(old).length!==2)throw Error('ORDERS_CUSTOMER_SEAM_CHANGED');
-  html=compactOrdersShell(html);
-  return html.replace(old,'<button type="button" disabled id="hc-new-customer">New customer</button></div><div id="hc-customer-create" hidden><h3>Create customer</h3><form autocomplete="off"><div class="toolbar"><label class="field">First name<input name="first_name" required maxlength="128" disabled></label><label class="field">Last name<input name="last_name" required maxlength="128" disabled></label><label class="field">Email (optional)<input name="email" type="email" maxlength="256" disabled></label><label class="field">Phone (optional)<input name="phone" maxlength="64" disabled></label><button type="submit" disabled>Create customer</button></div></form><button type="button" data-check disabled>Check saved receipt</button><p role="status"></p></div><div id="customerResults">').replace('</body>','<script>'+orders+'\n'+scannerProductIntent.toString()+'\n('+connectScannerCreate.toString()+')(\'orders\');\n'+compactSaveBundle()+'\n('+connectOrdersSelection.toString()+')(mountCompactOrderSave);</script></body>');
+  html=mountOrdersSettings(compactOrdersShell(html));
+  return html.replace(old,'<button type="button" disabled id="hc-new-customer">New customer</button></div><div id="hc-customer-create" hidden><h3>Create customer</h3><form autocomplete="off"><div class="toolbar"><label class="field">First name<input name="first_name" required maxlength="128" disabled></label><label class="field">Last name<input name="last_name" required maxlength="128" disabled></label><label class="field">Email (optional)<input name="email" type="email" maxlength="256" disabled></label><label class="field">Phone (optional)<input name="phone" maxlength="64" disabled></label><button type="submit" disabled>Create customer</button></div></form><button type="button" data-check disabled>Check saved receipt</button><p role="status"></p></div><div id="customerResults">').replace('</body>','<script>'+orders+'\n'+scannerProductIntent.toString()+'\n('+connectScannerCreate.toString()+')(\'orders\');\n'+compactSaveBundle()+'\n('+connectOrdersSelection.toString()+')(mountCompactOrderSave);'+ordersSettingsScript()+'</script></body>');
  }
  return html;
 }
@@ -145,7 +147,7 @@ function connectOrdersSelection(mountSave){
  customerSearch.oninput=()=>{if(!lines.length){clearCustomer();clearProduct()}};customerSearch.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();if(!e.repeat)findCustomer.click()}};
  async function chooseProduct(t,active,epoch){
   if(!c||c!==active||epoch!==pe||!member(t)||!customerId)return;const n=++pe,owner=customerId,quantity=Number(qty.value),status=type.value,itemNotes=notes.value;
-  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>2147483647||!['OOS','PREORDER'].includes(status)||itemNotes.length>2000||lines.length>=50){label.textContent='Review quantity and notes; maximum 50 draft lines.';busy=false;update();return}
+  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>2147483647||!['OOS','PREORDER'].includes(status)||itemNotes.length>2000||!resolving&&lines.length>=50){label.textContent='Review quantity and notes; maximum 50 draft lines.';busy=false;update();return}
   busy=true;update();closeMatches();label.textContent='Verifying selected product…';
   try{const s=await active.get('/api/hc/v1/catalog/selection?'+new URLSearchParams({productId:t.productId,variantId:t.variantId??''}));if(c!==active||n!==pe||customerId!==owner)return;const a=s.body?.data;if(!valid(s)||!s.body.complete||a?.status!=='VERIFIED_SELECTION'||a.candidates?.length!==1||a.candidates[0].productId!==t.productId||a.candidates[0].variantId!==t.variantId)throw Error();
    const r=await active.get('/api/hc/v1/products/'+encodeURIComponent(t.productId)+'?'+new URLSearchParams({variantId:t.variantId??''}));if(c!==active||n!==pe||customerId!==owner)return;const d=r.body?.data;if(!valid(r)||!member(d)||d.productId!==t.productId||d.variantId!==t.variantId)throw Error();
@@ -166,7 +168,7 @@ function connectOrdersSelection(mountSave){
    if(!a.length){const words=q.split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>=3),probes=[...words.map(x=>x.slice(0,4)),...words.filter(x=>x.length>=7).map(x=>x.slice(-4))].filter((x,i,z)=>x.length>=3&&x.toLowerCase()!==q.toLowerCase()&&z.findIndex(y=>y.toLowerCase()===x.toLowerCase())===i).slice(0,3);
     if(probes.length){label.textContent='Trying shorter search terms…';const responses=await Promise.allSettled(probes.map(read));if(c!==active||n!==pe||customerId!==owner)return;if(responses.some(x=>x.status==='rejected'&&x.reason?.message==='INVALID_RESULTS'))throw Error();const seen=new Set();a=responses.flatMap(x=>x.status==='fulfilled'?x.value:[]).filter(x=>{const k=JSON.stringify([x.productId,x.variantId]);if(seen.has(k))return false;seen.add(k);return true}).slice(0,100)}
    }
-   if(query.name&&query.identifier){const needle=query.identifier.toLocaleLowerCase();a=a.filter(x=>typeof x.sku==='string'&&x.sku.toLocaleLowerCase()===needle)}
+   if(query.name&&query.identifier){const needle=query.identifier.toLocaleLowerCase();a.sort((x,y)=>Number(y.sku?.toLocaleLowerCase()===needle)-Number(x.sku?.toLocaleLowerCase()===needle))}
    // Explicit selection is required: the current sources are partial and a
    // matching SKU does not establish barcode or supplier-code completeness.
    label.textContent=a.length?'Review matching items.':'No verified match returned.';
