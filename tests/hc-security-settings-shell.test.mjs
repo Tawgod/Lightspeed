@@ -70,8 +70,17 @@ test('Chromium Owner login loads real role records and preserves the posted Alph
  await page.getByRole('button',{name:'Sign in as Owner'}).click();
  await page.getByText('Fixture manager',{exact:true}).waitFor();
  assert.equal(await page.locator('#security-admin-live').getByText(/Owner session active/).count(),1);
+ await page.getByRole('heading',{name:'Employee assignments'}).waitFor();
+ await page.getByText('Fixture employee',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Sign out Owner'}).isVisible(),true);
+ assert.equal(await page.getByRole('button',{name:'Sign in as Owner'}).isVisible(),false);
  await page.getByRole('button',{name:'Edit',exact:true}).click();
  await page.getByText(/Live Alpha 2/).waitFor();
+ await page.getByLabel('Tool',{exact:true}).selectOption('products');
+ await page.getByLabel('Rule type',{exact:true}).selectOption('restrict');
+ assert.equal(await page.locator('#security-admin-live input[type=checkbox]:visible').count(),0);
+ await page.getByLabel('Rule type',{exact:true}).selectOption('grant');
+ assert.equal(await page.locator('#security-admin-live input[type=checkbox]:checked').count(),1);
  await page.getByLabel('Reason').fill('Browser fixture preview');
  await page.getByRole('button',{name:'Review change'}).click();
  await page.getByRole('heading',{name:'Confirm security change'}).waitFor();
