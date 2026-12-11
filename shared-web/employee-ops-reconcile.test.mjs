@@ -25,6 +25,7 @@ test('same PIN entry on Employee Home; no ordinary tool session unlock; denied p
  const server=createCommissioningDashboard({gatewaySession:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  const base='http://127.0.0.1:'+server.address().port+'/HobbyCorner';
  const response=await fetch(base+'/employee/');const body=await response.text();assert.match(body,/same four-digit Timeclock PIN/);assert.match(body,/id="hc-personal-pin"/);assert.match(body,/pattern="\[0-9\]\{4\}"/);assert.match(body,/private\/employee\/personal\//);assert.doesNotMatch(body,/hc:tool-session-ready/);
+ console.log('EMPLOYEE_HOME_PIN_POLICY '+JSON.stringify({path:'/HobbyCorner/employee/',type:'text/html',csp:response.headers.get('content-security-policy'),sha256:createHash('sha256').update(body).digest('hex')}));
  for(const path of ['/private/employee/personal/unlock','/private/employee/personal/session','/private/employee/personal/logout','/employee/schedule/api/hc/v1/self','/employee/pto/api/hc/v1/self','/admin/payroll/api/hc/v1/report','/private/security/owner/session'])assert.equal((await fetch(base+path)).status,503,path);
  for(const m of body.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.ok(response.headers.get('content-security-policy').includes("'sha256-"+createHash('sha256').update(m[1]).digest('base64')+"'"));
 });

@@ -1,6 +1,7 @@
 name: Current Hobby Corner employee and admin reconciliation
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [release/hc-product-edit-db-link-20261211]
     paths: ['shared-web/**','tests/hc-security-settings-*.mjs','.github/workflows/hc-employee-ops-reconcile.yml']
 permissions:
