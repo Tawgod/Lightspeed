@@ -1,0 +1,35 @@
+name: Personal employee Timeclock
+on:
+  push:
+    branches: [feature/timeclock-personal-employee-20261211]
+    paths: ['.github/workflows/hc-personal-employee-timeclock.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hc_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: hc_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hc_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HC_TEST_DATABASE_URL: postgres://hc_test:disposable_ci_only@localhost:5432/hc_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1f8148fcaea0f2f202a34dae84c59ef6eee0f9cf
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+        working-directory: timeclock
+      - run: node --check timeclock/server.js
+      - run: node --test timeclock/management/employee-timeclock-owner.test.mjs
